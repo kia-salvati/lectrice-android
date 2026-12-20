@@ -1,3 +1,4 @@
+import com.android.build.api.artifact.SingleArtifact
 import java.util.Properties
 
 // The composition root: MainActivity, the navigator and AppContainer (hand-written dependency injection).
@@ -38,6 +39,19 @@ val checkReleaseSigning = tasks.register("checkReleaseSigning") {
     }
 }
 tasks.configureEach { if (name == "preReleaseBuild") dependsOn(checkReleaseSigning) }
+
+/** A release APK with debug-only code in it (the download override for tests, the debug start options) fails the build. */
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        val apkFolder = variant.artifacts.get(SingleArtifact.APK)
+        val checkReleaseApk = tasks.register<Exec>("checkReleaseApk") {
+            inputs.dir(apkFolder)
+            executable = rootProject.file("scripts/check-release-apk.sh").path
+            argumentProviders.add(CommandLineArgumentProvider { apkFolder.get().asFileTree.matching { include("*.apk") }.map { it.path } })
+        }
+        tasks.configureEach { if (name == "assembleRelease") dependsOn(checkReleaseApk) }
+    }
+}
 
 android {
     namespace = "app.lectrice"
