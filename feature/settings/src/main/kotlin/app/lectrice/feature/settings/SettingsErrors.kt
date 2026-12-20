@@ -22,5 +22,7 @@ internal fun ErrorName.importFailedBody(): Int = when (this) {
 @StringRes
 internal fun ErrorName.downloadFailedMessage(): Int = when (this) {
     ErrorName.ModelChecksumMismatch -> R.string.download_damaged
-    else -> R.string.download_failed
+    ErrorName.ModelDownloadFailed -> R.string.download_failed
+    // Everything else happens after the last byte (ModelInstaller.install).
+    else -> R.string.download_install_failed
 }

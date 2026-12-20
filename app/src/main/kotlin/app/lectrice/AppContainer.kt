@@ -70,7 +70,7 @@ class AppContainer(context: Context, debug: Boolean) {
     val playback: PlaybackController = media3
     val voiceSamples: VoiceSamplePlayer = CoreVoiceSamplePlayer(appContext, core, engine, media3, scope)
     private val conditions = DeviceConditions(appContext)
-    val installer = ModelInstaller(models, AndroidInstallerDevice(appContext))
+    val installer = ModelInstaller(models, AndroidInstallerDevice(appContext), modelConnection(appContext))
     val exports = CoreExportRepository(appContext, core, core.dataDir, engine)
     val prepare = PrepareCenter(appContext, core, scope)
     val work = WorkCenter(appContext, installer, exports, prepare, engine, playback, settings, scope)

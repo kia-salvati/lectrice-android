@@ -18,7 +18,15 @@ data class VoiceModelInfo(
 sealed interface ModelInstallState {
     data object NotInstalled : ModelInstallState
 
-    data class Downloading(val doneBytes: Long, val totalBytes: Long, val paused: Boolean, val waitingForNetwork: Boolean, val waitingForWifi: Boolean) : ModelInstallState
+    data class Downloading(
+        val doneBytes: Long,
+        val totalBytes: Long,
+        val paused: Boolean,
+        val waitingForNetwork: Boolean,
+        val waitingForWifi: Boolean,
+        /** The connection was cut or the server had a problem: the next try comes by itself. */
+        val retryingSoon: Boolean = false,
+    ) : ModelInstallState
 
     /** Checking the archive's SHA-256, then unpacking. */
     data object Installing : ModelInstallState
