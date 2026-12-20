@@ -86,9 +86,9 @@
     <string name="download_waiting_network">Waiting for a network. The download continues on its own.</string>
     <string name="download_waiting_wifi">Waiting for Wi-Fi. The download starts by itself when you connect.</string>
     <string name="download_damaged">The download was damaged, so Lectrice stopped. Check your connection and try again.</string>
-    <string name="download_failed">The download failed: the server didn’t send the file. Try again in a moment.</string>
+    <string name="download_failed">The download stopped: the server couldn’t be reached or didn’t send the file. What was loaded is kept, so “Try again” goes on from there.</string>
     <string name="download_install_failed">The download is complete, but installing the voice failed. Try again; it won’t be downloaded again.</string>
-    <string name="download_retrying_soon">The connection was lost or the server has a problem. Lectrice tries again by itself.</string>
+    <string name="download_retrying_soon">The download got stuck, or the connection or the server has a problem. Lectrice tries again by itself.</string>
 
     <!-- S4 -->
     <string name="ready_title">The voice is ready</string>

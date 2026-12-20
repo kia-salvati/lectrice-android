@@ -24,6 +24,8 @@ import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.URL
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 
 /**
  * Download, resume, checksum, unpack and install through real HTTP with the real Fast archive: the catalog pins its
@@ -38,6 +40,10 @@ class ModelDownloadOverHttpTest {
     private val offsets = mutableListOf<Long>()
     private var cutAt: Long? = null
 
+    /** The connection that is cut or complete stays open instead of closing. */
+    private var staysOpen = false
+    private val release = CountDownLatch(1)
+
     @Before
     fun startServer() {
         assumeTrue("the Fast archive isn't here", archive?.isFile == true)
@@ -48,11 +54,13 @@ class ModelDownloadOverHttpTest {
             exchange.close()
         }
         server.createContext("/asset", ::sendArchive)
+        server.executor = Executors.newCachedThreadPool()
         server.start()
     }
 
     @After
     fun stopServer() {
+        release.countDown()
         if (::server.isInitialized) server.stop(0)
     }
 
@@ -61,7 +69,9 @@ class ModelDownloadOverHttpTest {
         val from = exchange.requestHeaders.getFirst("Range")?.removePrefix("bytes=")?.removeSuffix("-")?.toLong() ?: 0
         offsets += from
         val end = cutAt?.takeIf { from < it } ?: size
-        exchange.sendResponseHeaders(if (from > 0) HttpURLConnection.HTTP_PARTIAL else HttpURLConnection.HTTP_OK, size - from)
+        // Length 0 means "not announced" here.
+        val announced = if (staysOpen && cutAt == null) 0 else size - from
+        exchange.sendResponseHeaders(if (from > 0) HttpURLConnection.HTTP_PARTIAL else HttpURLConnection.HTTP_OK, announced)
         archive.inputStream().use { input ->
             input.channel.position(from)
             val buffer = ByteArray(BUFFER_BYTES)
@@ -73,6 +83,7 @@ class ModelDownloadOverHttpTest {
             }
             exchange.responseBody.flush()
         }
+        if (staysOpen && end != size || announced == 0L) release.await()
         // Closing before every announced byte was sent breaks the connection.
         exchange.close()
     }
@@ -118,6 +129,34 @@ class ModelDownloadOverHttpTest {
         assertTrue(store.isInstalled(spec))
         assertEquals(listOf(0L, spec.info.downloadBytes - 1), offsets)
         assertTrue(states.any { it is ModelInstallState.Downloading && it.retryingSoon })
+    }
+
+    @Test
+    fun `last bytes that hang come over a new connection`() = runTest {
+        val store = ModelStore(folder.root)
+        cutAt = spec.info.downloadBytes - 100_000
+        staysOpen = true
+
+        installer(store).install(spec, wifiOnly = false)
+
+        assertTrue(store.isInstalled(spec))
+        assertEquals(listOf(0L, spec.info.downloadBytes - 100_000), offsets)
+    }
+
+    @Test
+    fun `a connection that stays open after the last byte is a finished download`() = runTest {
+        val store = ModelStore(folder.root)
+        staysOpen = true
+        val states = mutableListOf<ModelInstallState>()
+        val installer = installer(store)
+        val watching = CoroutineScope(Dispatchers.Unconfined).launch { installer.progress.collect { progress -> progress?.let { states += it.state } } }
+
+        installer.install(spec, wifiOnly = false)
+        watching.cancel()
+
+        assertTrue(store.isInstalled(spec))
+        assertEquals(listOf(0L), offsets)
+        assertFalse(states.any { it is ModelInstallState.Downloading && it.retryingSoon })
     }
 
     @Test

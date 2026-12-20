@@ -15,11 +15,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import uniffi.lectrice_ffi.unpackModelArchive
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.security.MessageDigest
 
@@ -77,6 +80,9 @@ class ModelInstaller(
     private val progressState = MutableStateFlow<DownloadProgress?>(null)
     val progress: StateFlow<DownloadProgress?> = progressState.asStateFlow()
 
+    /** A paused download can hang in a read for some seconds more; a resumed one must not write the part file meanwhile. */
+    private val installing = Mutex()
+
     private val partsDir: File get() = File(models.root, ".download")
 
     fun partFile(spec: ModelSpec): File = File(partsDir, "${spec.info.id}.tar.bz2.part")
@@ -98,23 +104,39 @@ class ModelInstaller(
 
     /**
      * Downloads (resuming), checks and installs. Suspends while there's no (allowed) network. Throws [LectriceError]:
-     * `StorageFull`, `ModelChecksumMismatch` (after one retry), `ModelDownloadFailed`; any other name means the download
-     * is complete but couldn't be installed. Cancelling keeps the part file
-     * (pause); [discard] deletes it.
+     * `StorageFull`, `ModelChecksumMismatch` (after one retry), `ModelDownloadFailed` (refused, or [MAX_FAILED_TRIES] tries
+     * without a new byte; the part file stays); any other name means the download is complete but couldn't be installed.
+     * Cancelling keeps the part file (pause); [discard] deletes it.
      */
-    suspend fun install(spec: ModelSpec, wifiOnly: Boolean) {
+    suspend fun install(spec: ModelSpec, wifiOnly: Boolean) = installing.withLock { installLocked(spec, wifiOnly) }
+
+    private suspend fun installLocked(spec: ModelSpec, wifiOnly: Boolean) {
         partsDir.mkdirs()
         var mismatches = 0
-        var transientFailures = 0
+        var failedTries = 0
         var backoff = FIRST_BACKOFF_MS
+
+        suspend fun waitForNextTry(error: IOException) {
+            // A read that was stuck while the user paused ends here, too: the screen already says "Paused".
+            currentCoroutineContext().ensureActive()
+            if (++failedTries >= MAX_FAILED_TRIES) throw LectriceError(ErrorName.ModelDownloadFailed, error)
+            Log.w(SCOPE, "download interrupted, next try in ${backoff / MS_PER_SECOND} s, failed=$failedTries", error)
+            report(spec, wifiOnly, retryingSoon = true)
+            delay(backoff)
+            backoff = (backoff * 2).coerceAtMost(MAX_BACKOFF_MS)
+        }
+
         while (true) {
             currentCoroutineContext().ensureActive()
             if (freeBytes() < spaceNeeded(spec)) throw LectriceError(ErrorName.StorageFull, bytes = spaceNeeded(spec))
             if (!hasNetwork(wifiOnly)) {
                 report(spec, wifiOnly, waitingForNetwork = true)
                 delay(NETWORK_POLL_MS)
+                failedTries = 0
+                backoff = FIRST_BACKOFF_MS
                 continue
             }
+            val before = downloadedBytes(spec)
             try {
                 download(spec, wifiOnly)
             } catch (error: CancellationException) {
@@ -125,31 +147,27 @@ class ModelInstaller(
                     if (++mismatches >= MAX_MISMATCHES) throw LectriceError(ErrorName.ModelChecksumMismatch, error)
                     continue
                 }
-                if (error.status in SERVER_ERRORS && ++transientFailures <= MAX_TRANSIENT_FAILURES) {
-                    report(spec, wifiOnly, retryingSoon = true)
-                    delay(backoff)
-                    backoff = (backoff * 2).coerceAtMost(MAX_BACKOFF_MS)
-                    continue
-                }
-                throw LectriceError(ErrorName.ModelDownloadFailed, error)
-            } catch (error: TooLargeException) {
-                partFile(spec).delete()
-                Log.w(SCOPE, "download larger than the archive, dropped id=${spec.info.id}")
-                throw LectriceError(ErrorName.ModelChecksumMismatch, error)
+                if (error.status !in SERVER_ERRORS) throw LectriceError(ErrorName.ModelDownloadFailed, error)
+                waitForNextTry(error)
+                continue
             } catch (error: IOException) {
                 if (CoreLibraryRepository.isOutOfSpace(error)) throw LectriceError(ErrorName.StorageFull, error, spaceNeeded(spec))
-                Log.w(SCOPE, "download interrupted, retrying", error)
-                report(spec, wifiOnly, retryingSoon = true)
-                delay(backoff)
-                backoff = (backoff * 2).coerceAtMost(MAX_BACKOFF_MS)
+                if (downloadedBytes(spec) > before) {
+                    failedTries = 0
+                    backoff = FIRST_BACKOFF_MS
+                }
+                waitForNextTry(error)
                 continue
             }
+            currentCoroutineContext().ensureActive()
+            progressState.update { it?.copy(state = ModelInstallState.Installing) }
             if (storageErrors(spec) { sha256(partFile(spec)) } != spec.archiveSha256) {
                 partFile(spec).delete()
                 if (++mismatches >= MAX_MISMATCHES) throw LectriceError(ErrorName.ModelChecksumMismatch)
                 Log.w(SCOPE, "archive hash mismatch, retrying id=${spec.info.id}")
                 continue
             }
+            Log.i(SCOPE, "archive checked id=${spec.info.id} bytes=${spec.info.downloadBytes}")
             storageErrors(spec) { installArchive(spec, partFile(spec)) }
             partFile(spec).delete()
             return
@@ -197,46 +215,59 @@ class ModelInstaller(
         val part = partFile(spec)
         val before = part.length()
         var done = before
-        if (done >= spec.info.downloadBytes) return
+        val total = spec.info.downloadBytes
+        if (done >= total) return
+        val started = System.currentTimeMillis()
         val connection = connect(spec.url).apply {
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
             instanceFollowRedirects = true
             if (done > 0) setRequestProperty("Range", "bytes=$done-")
         }
+        var offset = done
+        var ended = "failed"
         try {
             val status = connection.responseCode
             val append = status == HttpURLConnection.HTTP_PARTIAL
-            if (status != HttpURLConnection.HTTP_OK && !append) throw HttpStatusException(status)
+            if (status != HttpURLConnection.HTTP_OK && !append) {
+                ended = "status $status"
+                throw HttpStatusException(status)
+            }
             if (!append) done = 0
-            Log.i(SCOPE, "download id=${spec.info.id} from=$done status=$status")
+            offset = done
+            Log.i(SCOPE, "download id=${spec.info.id} from=$done status=$status length=${connection.contentLengthLong}")
             val speed = SpeedMeter()
             connection.inputStream.use { input ->
                 java.io.FileOutputStream(part, append).use { output ->
                     val buffer = ByteArray(BUFFER_BYTES)
                     var lastReport = 0L
-                    while (true) {
+                    // The archive's size is known: at that size the download is complete, whatever the connection does.
+                    while (done < total) {
                         currentCoroutineContext().ensureActive()
-                        val read = input.read(buffer)
+                        val read = input.read(buffer, 0, minOf(total - done, buffer.size.toLong()).toInt())
                         if (read < 0) break
-                        // The archive's size is known: a server that sends more is wrong or hostile. Stop before the phone fills up.
-                        if (done + read > spec.info.downloadBytes) throw TooLargeException(spec.info.downloadBytes)
+                        currentCoroutineContext().ensureActive()
                         output.write(buffer, 0, read)
                         done += read
                         speed.add(read.toLong())
                         val now = System.currentTimeMillis()
-                        if (now - lastReport >= REPORT_INTERVAL_MS) {
+                        if (now - lastReport >= REPORT_INTERVAL_MS && done < total) {
                             lastReport = now
-                            progressState.value = DownloadProgress(spec, done, spec.info.downloadBytes, speed.bytesPerSecond(), downloadingState(done, spec), wifiOnly)
+                            progressState.value = DownloadProgress(spec, done, total, speed.bytesPerSecond(), downloadingState(done, spec), wifiOnly)
                         }
                         if (wifiOnly && !hasNetwork(wifiOnly = true)) throw IOException("left Wi-Fi")
                     }
                 }
             }
             // A connection that ended early goes on from here; one that brought nothing new leaves a file the checksum refuses.
-            if (done < spec.info.downloadBytes && done > before) throw IOException("the connection ended early")
+            ended = if (done < total) "closed early" else "complete"
+            if (done < total && done > before) throw IOException("the connection ended early")
+        } catch (error: SocketTimeoutException) {
+            ended = "stalled"
+            throw error
         } finally {
             connection.disconnect()
+            Log.i(SCOPE, "connection ended id=${spec.info.id} result=$ended received=${done - offset} done=$done expected=$total ms=${System.currentTimeMillis() - started}")
         }
     }
 
@@ -316,13 +347,16 @@ class ModelInstaller(
         const val SCOPE = "ModelDownload"
         const val WORK_MARGIN_BYTES = 200L * 1_000_000
         const val CONNECT_TIMEOUT_MS = 15_000
-        const val READ_TIMEOUT_MS = 30_000
+        /** A connection that brings nothing for this long is given up; a new one goes on from the same byte. */
+        const val READ_TIMEOUT_MS = 10_000
         const val BUFFER_BYTES = 1 shl 16
         const val REPORT_INTERVAL_MS = 250L
         const val NETWORK_POLL_MS = 3_000L
-        const val FIRST_BACKOFF_MS = 30_000L
-        const val MAX_BACKOFF_MS = 5 * 60_000L
-        const val MAX_TRANSIENT_FAILURES = 3
+        const val FIRST_BACKOFF_MS = 1_000L
+        const val MAX_BACKOFF_MS = 30_000L
+        /** In a row and without a new byte: about a minute and a half of waits. */
+        const val MAX_FAILED_TRIES = 8
+        const val MS_PER_SECOND = 1_000L
         const val MAX_MISMATCHES = 2
         const val RANGE_NOT_SATISFIABLE = 416
         val SERVER_ERRORS = 500..599

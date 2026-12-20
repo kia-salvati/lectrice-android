@@ -2,10 +2,16 @@ package app.lectrice.core.data
 
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
+import app.lectrice.core.model.ModelInstallState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -14,6 +20,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 
 class ModelInstallerTest {
@@ -27,7 +34,7 @@ class ModelInstallerTest {
     }
 
     /** Answers each request with the next of [answers] (status, body), recording the Range header asked for. */
-    private class Server(private val answers: List<Pair<Int, ByteArray>>) {
+    private class Server(private val answers: List<Pair<Int, ByteArray>>, private val body: (ByteArray) -> InputStream = ::ByteArrayInputStream) {
         val ranges = mutableListOf<String?>()
 
         fun connect(url: String): HttpURLConnection = object : HttpURLConnection(URL(url)) {
@@ -38,7 +45,7 @@ class ModelInstallerTest {
             }
 
             override fun getResponseCode() = answer.first
-            override fun getInputStream(): InputStream = ByteArrayInputStream(answer.second)
+            override fun getInputStream(): InputStream = body(answer.second)
             override fun connect() = Unit
             override fun disconnect() = Unit
             override fun usingProxy() = false
@@ -88,13 +95,64 @@ class ModelInstallerTest {
     }
 
     @Test
-    fun `server errors are retried three times, then the download fails`() = runTest {
+    fun `eight tries that bring nothing end the download and keep what was loaded`() = runTest {
+        val stuck = object : InputStream() {
+            override fun read(): Int = throw SocketTimeoutException("stuck")
+        }
+        val server = Server(listOf(HttpURLConnection.HTTP_PARTIAL to ByteArray(0))) { stuck }
+        val installer = installer(server)
+        installer.partFile(spec).apply { parentFile.mkdirs() }.writeBytes(ByteArray(5))
+
+        val name = failure { installer.install(spec, wifiOnly = false) }
+
+        assertEquals(ErrorName.ModelDownloadFailed, name)
+        assertEquals(List(8) { "bytes=5-" }, server.ranges)
+        assertEquals(5L, installer.downloadedBytes(spec))
+        assertTrue("took ${currentTime / 1000} s of waits", currentTime in 60_000..120_000)
+    }
+
+    @Test
+    fun `at the full size the download is complete although the connection stays open`() = runTest {
+        // Right size, wrong bytes: the checksum refuses both copies, and no state in between says that a try failed.
+        val server = Server(listOf(HttpURLConnection.HTTP_OK to ByteArray(0))) { HeldOpen(spec.info.downloadBytes) }
+        val installer = installer(server)
+        val states = mutableListOf<ModelInstallState>()
+        installer.publish(DownloadProgress(spec, 0, spec.info.downloadBytes, null, ModelInstallState.NotInstalled, wifiOnly = false))
+        val watching = CoroutineScope(Dispatchers.Unconfined).launch { installer.progress.collect { progress -> progress?.let { states += it.state } } }
+
+        val name = failure { installer.install(spec, wifiOnly = false) }
+        watching.cancel()
+
+        assertEquals(ErrorName.ModelChecksumMismatch, name)
+        assertEquals(listOf(null, null), server.ranges)
+        val downloading = states.filterIsInstance<ModelInstallState.Downloading>()
+        assertFalse(downloading.any { it.retryingSoon || it.doneBytes == it.totalBytes })
+        assertEquals("checking shows after each copy", ModelInstallState.Installing, states.last())
+    }
+
+    /** Sends [size] zero bytes and then hangs until the read times out. */
+    private class HeldOpen(private val size: Long) : InputStream() {
+        private var sent = 0L
+
+        override fun read(): Int = throw UnsupportedOperationException()
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            if (sent == size) throw SocketTimeoutException("held open")
+            val count = minOf(length.toLong(), size - sent).toInt()
+            buffer.fill(0, offset, offset + count)
+            sent += count
+            return count
+        }
+    }
+
+    @Test
+    fun `server errors are retried, then the download fails`() = runTest {
         val server = Server(listOf(HttpURLConnection.HTTP_UNAVAILABLE to ByteArray(0)))
 
         val name = failure { installer(server).install(spec, wifiOnly = false) }
 
         assertEquals(ErrorName.ModelDownloadFailed, name)
-        assertEquals(4, server.ranges.size)
+        assertEquals(8, server.ranges.size)
     }
 
     @Test

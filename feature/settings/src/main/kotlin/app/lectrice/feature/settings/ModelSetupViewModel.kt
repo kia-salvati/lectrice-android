@@ -175,7 +175,7 @@ class ModelSetupViewModel(
         return DownloadUi(
             modelId = info.modelId,
             modelName = statuses.firstOrNull { it.model.id == info.modelId }?.model?.name.orEmpty(),
-            progressLine = "${Sizes.format(info.doneBytes)} of ${Sizes.format(info.totalBytes)} · $percent %",
+            progressLine = "${doneText(info)} of ${Sizes.format(info.totalBytes)} · $percent %",
             percent = percent,
             speedLine = speed,
             paused = downloading?.paused == true,
@@ -187,6 +187,12 @@ class ModelSetupViewModel(
             error = failed?.name,
             neededBytes = if (failed?.name == ErrorName.StorageFull) models.spaceNeeded(info.modelId) else null,
         )
+    }
+
+    /** "almost 140 MB" while the missing bytes are too few to show. */
+    private fun doneText(info: DownloadInfo): String {
+        val done = Sizes.format(info.doneBytes)
+        return if (info.doneBytes < info.totalBytes && done == Sizes.format(info.totalBytes)) "almost $done" else done
     }
 
     override fun skip() {
