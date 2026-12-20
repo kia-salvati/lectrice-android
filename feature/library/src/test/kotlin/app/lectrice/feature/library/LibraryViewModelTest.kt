@@ -113,6 +113,21 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun `the card reads the book's place again once it moved on, not on every reload`() = runTest(dispatcher) {
+        library.lastSentenceId = 3
+        val model = viewModel()
+        model.reload()
+        advanceUntilIdle()
+        assertEquals(1, library.opened)
+
+        library.lastSentenceId = 90
+        model.reload()
+        advanceUntilIdle()
+
+        assertEquals(2, library.opened)
+    }
+
+    @Test
     fun `a shared file is imported under the name its question showed`() = runTest(dispatcher) {
         val model = viewModel()
         incoming.offer("content://sender/7", IncomingKind.Pdf, "Copper lamps.pdf")

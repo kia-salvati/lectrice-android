@@ -140,7 +140,8 @@ class LibraryViewModel(
                 recent = summaries.filter { it.id != card?.id }.map(::row),
             )
         }
-        if (card != null && card.id != cardSummary?.id) fillCard(card)
+        // Again when the book moved on (back from the reader), so the card shows the place it is at now.
+        if (card != null && card != cardSummary) fillCard(card)
         cardSummary = card
     }
 

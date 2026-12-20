@@ -96,7 +96,7 @@ fun LibraryScreen(state: LibraryUiState, actions: LibraryActions, onPickPdf: () 
         }
     }
     Box(Modifier.fillMaxSize().background(c.bg)) {
-        if (state.isEmpty) EmptyLibrary() else LibraryList(state, actions)
+        if (state.isEmpty) EmptyLibrary(actions::openSettings) else LibraryList(state, actions)
         if (importMenuOpen) {
             Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null) { importMenuOpen = false })
             ImportMenu(
@@ -325,10 +325,10 @@ private fun PlaceholderRow() {
 }
 
 @Composable
-private fun EmptyLibrary() {
+private fun EmptyLibrary(onSettings: () -> Unit) {
     val c = LectriceTheme.colors
     Column(Modifier.fillMaxSize()) {
-        LibraryHeader(onSettings = {})
+        LibraryHeader(onSettings)
         Column(
             Modifier.weight(1f).fillMaxWidth().padding(horizontal = LectriceTheme.space.l),
             horizontalAlignment = Alignment.CenterHorizontally,
