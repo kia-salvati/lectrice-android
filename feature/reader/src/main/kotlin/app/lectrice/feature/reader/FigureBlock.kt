@@ -53,7 +53,12 @@ import kotlinx.coroutines.withContext
 
 /** A decoded picture; [sample] is how far it was reduced, [capped] that it was reduced more than asked to fit the memory. */
 internal class FigureBitmap(val bitmap: Bitmap, val sample: Int, private val capped: Boolean) {
-    fun wideEnoughFor(drawnWidth: Int): Boolean = sample == 1 || capped || bitmap.width >= drawnWidth
+    /** Scaling while decoding can end a pixel or two short of the width asked for. */
+    fun wideEnoughFor(drawnWidth: Int): Boolean = sample == 1 || capped || bitmap.width >= drawnWidth - ROUNDING
+
+    private companion object {
+        const val ROUNDING = 2
+    }
 }
 
 /**
@@ -79,19 +84,24 @@ internal class FigurePictures(
 
     /** The picture for the text, [drawnWidth] px wide; null when it can't be shown. */
     suspend fun inText(image: FigureImage, drawnWidth: Int): FigureBitmap? =
-        cached(image, drawnWidth) ?: load(image) { width, _ -> FigureMath.sampleForWidth(width, drawnWidth) }?.also { cache.put(image.id, it) }
+        cached(image, drawnWidth) ?: load(image, { width -> FigureMath.exactWidth(width, drawnWidth) }) { width, _ -> FigureMath.sampleForWidth(width, drawnWidth) }?.also { cache.put(image.id, it) }
 
     /** The viewer's own larger picture (long side at most 2400 px). */
-    suspend fun forViewer(image: FigureImage): FigureBitmap? = load(image) { width, height -> FigureMath.sampleForLongSide(width, height) }
+    suspend fun forViewer(image: FigureImage): FigureBitmap? = load(image, { null }) { width, height -> FigureMath.sampleForLongSide(width, height) }
 
     /** The screen went or memory is low. Pictures on screen stay until their items go. */
     fun clear() = cache.evictAll()
 
-    private suspend fun load(image: FigureImage, sample: (width: Int, height: Int) -> Int): FigureBitmap? = loads.withPermit {
-        FigureMath.load(image, fetch) { bytes -> withContext(decoding) { decode(bytes, sample) } }
+    /** [exactWidth] gives the width to scale to from the file's width, or null to keep the halved size. */
+    private suspend fun load(
+        image: FigureImage,
+        exactWidth: (sourceWidth: Int) -> Int?,
+        sample: (width: Int, height: Int) -> Int,
+    ): FigureBitmap? = loads.withPermit {
+        FigureMath.load(image, fetch) { bytes -> withContext(decoding) { decode(bytes, exactWidth, sample) } }
     }
 
-    private fun decode(bytes: ByteArray, sample: (width: Int, height: Int) -> Int): FigureBitmap? {
+    private fun decode(bytes: ByteArray, exactWidth: (sourceWidth: Int) -> Int?, sample: (width: Int, height: Int) -> Int): FigureBitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
@@ -99,6 +109,12 @@ internal class FigurePictures(
         val used = FigureMath.sampleWithinBudget(wanted, bounds.outWidth, bounds.outHeight)
         val options = BitmapFactory.Options().apply {
             inSampleSize = used
+            // Halving alone can leave four times the pixels that are drawn; the rest of the way is scaled while decoding.
+            exactWidth(bounds.outWidth)?.let { width ->
+                inScaled = true
+                inDensity = bounds.outWidth
+                inTargetDensity = width * used
+            }
             // Photos have no transparency and take half the memory this way.
             inPreferredConfig = if (bounds.outMimeType == JPEG_MIME) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
         }

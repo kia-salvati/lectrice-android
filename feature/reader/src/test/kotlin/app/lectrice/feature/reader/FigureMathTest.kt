@@ -39,6 +39,16 @@ class FigureMathTest {
     }
 
     @Test
+    fun aFigureFarLongerThanWideHasALimit() {
+        val tower = FigureImage("fig-4", width = 1, height = 2400, columnShare = 1f)
+        assertEquals(FigureMath.MAX_HEIGHT, FigureMath.inText(columnWidth = 2400, tower).height)
+        assertEquals(FigureMath.MAX_HEIGHT, FigureMath.inText(2400, tower.copy(height = Int.MAX_VALUE)).height)
+        assertNull(FigureMath.drawable(tower))
+        assertNull(FigureMath.drawable(tower.copy(width = 2400, height = 1)))
+        assertEquals(50, FigureMath.drawable(tower.copy(width = 1, height = 50))?.height)
+    }
+
+    @Test
     fun theTextBitmapIsTheSmallestPowerOfTwoStillAsWideAsDrawn() {
         assertEquals(1, FigureMath.sampleForWidth(sourceWidth = 1280, drawnWidth = 984))
         assertEquals(2, FigureMath.sampleForWidth(sourceWidth = 2000, drawnWidth = 1000))
@@ -47,6 +57,14 @@ class FigureMathTest {
         assertEquals(16, FigureMath.sampleForWidth(sourceWidth = 4800, drawnWidth = 300))
         assertEquals(1, FigureMath.sampleForWidth(sourceWidth = 200, drawnWidth = 984))
         assertEquals(1, FigureMath.sampleForWidth(sourceWidth = 4000, drawnWidth = 0))
+    }
+
+    @Test
+    fun aPictureIsScaledDownToItsWidthButNeverUp() {
+        assertEquals(984, FigureMath.exactWidth(sourceWidth = 1900, drawnWidth = 984))
+        assertNull(FigureMath.exactWidth(sourceWidth = 984, drawnWidth = 984))
+        assertNull(FigureMath.exactWidth(sourceWidth = 600, drawnWidth = 984))
+        assertNull(FigureMath.exactWidth(sourceWidth = 600, drawnWidth = 0))
     }
 
     @Test

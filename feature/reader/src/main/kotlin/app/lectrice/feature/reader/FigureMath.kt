@@ -10,6 +10,9 @@ import kotlin.math.roundToInt
 /** The sizes and sample sizes of figures. Pure, so the JVM tests cover it. */
 internal object FigureMath {
     const val VIEWER_LONG_SIDE = 2400
+    /** Compose can't lay out anything much higher. */
+    const val MAX_HEIGHT = 16_000
+    private const val MAX_SIDE_RATIO = 50
     private const val MIN_SHARE = 0.05f
     private const val CACHE_SHARE = 16
     private const val CACHE_MAX_BYTES = 24 * 1024 * 1024
@@ -17,14 +20,15 @@ internal object FigureMath {
 
     class Size(val width: Int, val height: Int)
 
-    /** A file without a size can't hold its place, so it is drawn as the "couldn't be shown" line. */
-    fun drawable(image: FigureImage?): FigureImage? = image?.takeIf { it.width > 0 && it.height > 0 }
+    /** A file without a size, or far longer than wide, can't hold its place, so it is drawn as the "couldn't be shown" line. */
+    fun drawable(image: FigureImage?): FigureImage? =
+        image?.takeIf { it.width > 0 && it.height > 0 && max(it.width, it.height) / MAX_SIDE_RATIO <= min(it.width, it.height) }
 
     /** The figure in the text: its share of the column wide, the file's proportions high. */
     fun inText(columnWidth: Int, image: FigureImage): Size {
         val share = if (image.columnShare.isNaN()) 1f else image.columnShare.coerceIn(MIN_SHARE, 1f)
         val width = (columnWidth * share).roundToInt().coerceIn(1, max(1, columnWidth))
-        val height = (width.toLong() * image.height / image.width).toInt().coerceAtLeast(1)
+        val height = (width.toLong() * image.height / image.width).coerceIn(1L, MAX_HEIGHT.toLong()).toInt()
         return Size(width, height)
     }
 
@@ -34,6 +38,9 @@ internal object FigureMath {
         while (drawnWidth > 0 && sourceWidth / (sample * 2) >= drawnWidth) sample *= 2
         return sample
     }
+
+    /** The width to scale a picture to for the text, or null when the file is no wider than that. */
+    fun exactWidth(sourceWidth: Int, drawnWidth: Int): Int? = drawnWidth.takeIf { it in 1 until sourceWidth }
 
     /** The smallest power-of-two reduction that brings the longer side down to [longSide]. */
     fun sampleForLongSide(sourceWidth: Int, sourceHeight: Int, longSide: Int = VIEWER_LONG_SIDE): Int {
