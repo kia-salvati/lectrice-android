@@ -10,11 +10,11 @@ import app.lectrice.core.data.ModelStore
 import app.lectrice.core.model.DownloadInfo
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
+import app.lectrice.core.model.ModelImport
 import app.lectrice.core.model.ModelInstallState
 import app.lectrice.core.model.ModelStatus
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.SettingsStore
-import app.lectrice.core.model.VoiceModelInfo
 import app.lectrice.core.model.VoiceModelRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,13 +24,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.InputStream
 
 /**
  * The three voice models on this phone (files 01, 11 §3.2). Measured real-time factors are remembered per model;
- * before any is measured the spike's numbers for this phone class are used (S10+ class: 4 big cores; S26 class: 8).
+ * before any is measured the numbers measured on a phone of this class are used (S10+ class: 4 big cores; S26 class: 8),
+ * so the first run and Settings say the same thing.
  */
 class AndroidVoiceModels(
     private val context: Context,
@@ -96,14 +98,17 @@ class AndroidVoiceModels(
         refresh()
     }
 
-    override suspend fun importArchive(uri: String): VoiceModelInfo = withContext(Dispatchers.IO) {
-        val spec = installer.importArchive { open(Uri.parse(uri)) }
+    override suspend fun importArchive(uri: String): ModelImport = withContext(Dispatchers.IO) {
+        val job = coroutineContext.job
+        val imported = installer.importArchive({ open(Uri.parse(uri)) }, cancelled = { !job.isActive })
+        val spec = imported.spec
+        if (imported.alreadyInstalled) return@withContext ModelImport(spec.info, alreadyInstalled = true)
         // A paused or failed download of the same model has nothing left to do.
         if (installer.progress.value?.spec == spec) work.cancelDownload() else installer.discard(spec)
         if (settings.settings.value.activeModelId == null || engine.activeModel() == null) settings.update { it.copy(activeModelId = spec.info.id) }
         engine.modelChanged()
         refresh()
-        spec.info
+        ModelImport(spec.info, alreadyInstalled = false)
     }
 
     /** Another app's provider can refuse with any exception, not only an [java.io.IOException]. */
@@ -137,7 +142,7 @@ class AndroidVoiceModels(
         if (measured > 0f) return measured
         val slowClass = DeviceProfile.defaultThreads() <= SLOW_CLASS_THREADS
         return when (spec(modelId)) {
-            ModelSpec.Fast -> if (slowClass) 1.11f else 0.38f
+            ModelSpec.Fast -> if (slowClass) SLOW_CLASS_FAST_RTF else 0.38f
             ModelSpec.Full, ModelSpec.Small -> if (slowClass) 1.76f else 0.58f
         }
     }
@@ -151,5 +156,7 @@ class AndroidVoiceModels(
         const val RTF_PREFIX = "rtf."
         /** Phones with 4 or fewer big cores are the S10+ class in the spike (variants-cores). */
         const val SLOW_CLASS_THREADS = 4
+        /** Fast on the S10+ with the current engine (QA round 5: 0.7–0.8; the spike measured 1.11 with an older one). */
+        const val SLOW_CLASS_FAST_RTF = 0.8f
     }
 }

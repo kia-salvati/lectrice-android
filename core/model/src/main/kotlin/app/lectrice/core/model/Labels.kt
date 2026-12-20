@@ -18,12 +18,16 @@ data class PlaceLabels(
     /** Listening seconds left in the current chapter. */
     val chapterSecondsLeft: Double?,
 ) {
+    /** "of 18" counts PDF pages, so it only follows a printed label that is the PDF page's number. */
+    private val labelIsPdfNumber: Boolean get() = pageLabel == pdfPage.toString()
+
     /** Pill: "Ch. 7 · p. 265", "Preface · p. xi", "p. 12 of 18", "p. iii" (before the first entry of a book with a TOC). */
     fun pillLocation(hasToc: Boolean): List<StatusPart> = when {
         chapter?.number != null -> listOf(StatusPart("Ch. ${chapter.number}"), StatusPart("p. $pageLabel"))
         chapter != null -> listOf(StatusPart(chapter.name, shrinks = true), StatusPart("p. $pageLabel"))
         hasToc -> listOf(StatusPart("p. $pageLabel"))
-        else -> listOf(StatusPart("p. $pageLabel of $pageCount"))
+        labelIsPdfNumber -> listOf(StatusPart("p. $pageLabel of $pageCount"))
+        else -> listOf(StatusPart("p. $pageLabel"))
     }
 
     /** Continue card: "Ch. 7 · Long Documents · p. 265", "Preface · p. xi", "p. 265". */
@@ -50,11 +54,12 @@ data class PlaceLabels(
     /** Listen view top line 2: the section title, else the chapter title, else "p. 12". */
     fun listenTitle(): String = sectionTitle ?: chapterTitle ?: "p. $pageLabel"
 
-    /** Player sheet chapter line 1: "7. Long Documents › 7.3 Tables …", no TOC: "Page 12 of 18 · PDF page 12". */
+    /** Player sheet chapter line 1: "7. Long Documents › 7.3 Tables …", no TOC: "Page 12 of 18" or "Page 11 · PDF page 1 of 4". */
     fun chapterLineTitle(): String = when {
         chapterTitle != null && sectionTitle != null -> "$chapterTitle › $sectionTitle"
         chapterTitle != null -> chapterTitle
-        else -> "Page $pageLabel of $pageCount · PDF page $pdfPage"
+        labelIsPdfNumber -> "Page $pageLabel of $pageCount"
+        else -> "Page $pageLabel · PDF page $pdfPage of $pageCount"
     }
 
     /** Player sheet chapter line 2: "38 % of this chapter · 9 min left in it · Page 265 · PDF page 279 of 589". */

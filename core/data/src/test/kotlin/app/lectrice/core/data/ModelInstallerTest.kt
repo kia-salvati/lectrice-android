@@ -55,7 +55,7 @@ class ModelInstallerTest {
     }
 
     private fun installer(server: Server, unpacked: MutableList<ModelSpec> = mutableListOf()) =
-        ModelInstaller(ModelStore(folder.root), Device(), server::connect) { _, spec, _ -> unpacked += spec }
+        ModelInstaller(ModelStore(folder.root), Device(), server::connect, unpack = { _, spec, _ -> unpacked += spec })
 
     private suspend fun failure(block: suspend () -> Unit): ErrorName {
         try {
@@ -162,7 +162,7 @@ class ModelInstallerTest {
         val installer = installer(Server(emptyList()))
 
         val name = try {
-            installer.importArchive { ByteArrayInputStream(ByteArray(64)) }
+            installer.importArchive({ ByteArrayInputStream(ByteArray(64)) })
             null
         } catch (error: LectriceError) {
             error.name
@@ -181,7 +181,7 @@ class ModelInstallerTest {
         val broken = object : InputStream() {
             override fun read(): Int = throw java.io.IOException("gone")
         }
-        val names = listOf(endless, broken).map { input -> runCatching { installer(Server(emptyList())).importArchive { input } }.exceptionOrNull() as LectriceError }
+        val names = listOf(endless, broken).map { input -> runCatching { installer(Server(emptyList())).importArchive({ input }) }.exceptionOrNull() as LectriceError }
 
         assertEquals(listOf(ErrorName.ModelChecksumMismatch, ErrorName.FileUnreadable), names.map { it.name })
         assertNull(folder.root.resolve("models/.download").listFiles()?.firstOrNull())
@@ -199,7 +199,7 @@ class ModelInstallerTest {
                 return -1
             }
         }
-        val importing = kotlin.concurrent.thread { runCatching { installer.importArchive { input } } }
+        val importing = kotlin.concurrent.thread { runCatching { installer.importArchive({ input }) } }
         stalled.await()
 
         val install = kotlin.concurrent.thread { synchronized(installer) {} }
@@ -211,6 +211,56 @@ class ModelInstallerTest {
         install.join()
     }
 
+    /** Any file counts as [spec]'s archive. */
+    private fun importer(unpacked: MutableList<ModelSpec>) =
+        ModelInstaller(ModelStore(folder.root), Device(), Server(emptyList())::connect, { _, spec, target -> unpacked += spec; target.resolve("model.onnx").writeText("x") }) { spec.archiveSha256 }
+
+    @Test
+    fun `importing a model that is installed leaves the installed one as it is`() {
+        val store = ModelStore(folder.root)
+        store.dir(spec).mkdirs()
+        store.markInstalled(spec)
+        val unpacked = mutableListOf<ModelSpec>()
+
+        val imported = importer(unpacked).importArchive({ ByteArrayInputStream(ByteArray(64)) })
+
+        assertEquals(ImportedArchive(spec, alreadyInstalled = true), imported)
+        assertEquals(emptyList<ModelSpec>(), unpacked)
+        assertTrue(store.isInstalled(spec))
+        assertNull(folder.root.resolve("models/.download").listFiles()?.firstOrNull())
+    }
+
+    @Test
+    fun `a cancelled import, while copying or after unpacking, leaves nothing behind`() {
+        val unpacked = mutableListOf<ModelSpec>()
+        var asked = 0
+        val whileCopying = runCatching { importer(unpacked).importArchive({ ByteArrayInputStream(ByteArray(64)) }) { true } }.exceptionOrNull()
+        val afterUnpacking = runCatching { importer(unpacked).importArchive({ ByteArrayInputStream(ByteArray(64)) }) { ++asked > 2 } }.exceptionOrNull()
+
+        assertTrue(whileCopying is kotlinx.coroutines.CancellationException)
+        assertTrue(afterUnpacking is kotlinx.coroutines.CancellationException)
+        assertEquals(listOf(spec), unpacked)
+        assertFalse(ModelStore(folder.root).isInstalled(spec))
+        assertEquals(listOf(".download"), folder.root.resolve("models").list()?.toList())
+        assertNull(folder.root.resolve("models/.download").listFiles()?.firstOrNull())
+    }
+
+    @Test
+    fun `what a killed import left is removed, a paused download is kept`() {
+        val installer = installer(Server(emptyList()))
+        val models = folder.root.resolve("models")
+        models.resolve(".download").mkdirs()
+        models.resolve(".download/import.tar.bz2").writeBytes(ByteArray(8))
+        installer.partFile(spec).writeBytes(ByteArray(8))
+        models.resolve("${spec.info.id}.unpacking/espeak-ng-data").mkdirs()
+        models.resolve(spec.info.id).mkdirs()
+
+        installer.removeLeftovers()
+
+        assertEquals(listOf(installer.partFile(spec).name), models.resolve(".download").list()?.toList())
+        assertEquals(setOf(".download", spec.info.id), models.list()?.toSet())
+    }
+
     /** The released archive itself; skipped unless `LECTRICE_MODEL_ARCHIVES` names the folder that holds it. */
     @Test
     fun `an imported released archive is the model its checksum says`() {
@@ -218,7 +268,7 @@ class ModelInstallerTest {
         assumeTrue(archive?.isFile == true)
         val unpacked = mutableListOf<ModelSpec>()
 
-        assertEquals(spec, installer(Server(emptyList()), unpacked).importArchive { archive!!.inputStream() })
+        assertEquals(ImportedArchive(spec, alreadyInstalled = false), installer(Server(emptyList()), unpacked).importArchive({ archive!!.inputStream() }))
 
         assertEquals(listOf(spec), unpacked)
         assertEquals(listOf(spec), ModelStore(folder.root).installed())

@@ -36,6 +36,8 @@ sealed interface ModelInstallState {
     data class Failed(val name: ErrorName) : ModelInstallState
 }
 
+data class ModelImport(val model: VoiceModelInfo, val alreadyInstalled: Boolean)
+
 data class ModelStatus(val model: VoiceModelInfo, val state: ModelInstallState, val inUse: Boolean)
 
 /** S3's numbers (file 01 §3.3). */
@@ -61,8 +63,11 @@ interface VoiceModelRepository {
 
     fun cancelDownload()
 
-    /** "Import from a file…": returns the model it was. */
-    suspend fun importArchive(uri: String): VoiceModelInfo
+    /**
+     * "Import from a file…": the model the file is. One already installed is left as it is (it may be in use).
+     * Cancelling stops the import and leaves nothing behind.
+     */
+    suspend fun importArchive(uri: String): ModelImport
 
     /** "Use this": the next play loads it (playback reloads at the same sentence if it is playing). */
     fun use(modelId: String)

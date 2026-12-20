@@ -142,7 +142,7 @@ fun ChooseModelScreen(state: ModelSetupUiState, actions: ModelSetupActions, onIm
                 onClick = { selected?.let { actions.download(it.id) } },
                 enabled = selected != null,
             )
-            ImportFromFile(state, onImportFile)
+            ImportFromFile(state, onImportFile, actions::cancelImport)
         }
         StatusBarScrim(Modifier.align(Alignment.TopCenter))
         state.dialog?.let { SetupDialogView(it, actions) }
@@ -151,7 +151,7 @@ fun ChooseModelScreen(state: ModelSetupUiState, actions: ModelSetupActions, onIm
 
 /** "Import from a file…" and, while a file is being installed, the line that says so. */
 @Composable
-private fun ImportFromFile(state: ModelSetupUiState, onImportFile: () -> Unit, modifier: Modifier = Modifier) {
+private fun ImportFromFile(state: ModelSetupUiState, onImportFile: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         LectriceTextButton(
             stringResource(R.string.choose_import),
@@ -162,6 +162,7 @@ private fun ImportFromFile(state: ModelSetupUiState, onImportFile: () -> Unit, m
         Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
             if (state.importing) Text(stringResource(R.string.choose_importing), style = LectriceTheme.type.bodyS, color = LectriceTheme.colors.fg2, textAlign = TextAlign.Center)
         }
+        if (state.importing) LectriceTextButton(stringResource(R.string.common_cancel), onCancel, modifier = Modifier.padding(top = LectriceTheme.space.xs))
     }
 }
 
@@ -243,6 +244,20 @@ private fun SetupDialogView(dialog: SetupDialog, actions: ModelSetupActions) {
                 }
             }
         }
+        is SetupDialog.AlreadyInstalled -> {
+            val title = stringResource(R.string.import_already_title, dialog.modelName)
+            BottomSheet(actions::dismissDialog, contentDescription = title) {
+                Column(Modifier.padding(horizontal = LectriceTheme.space.l)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.m), verticalAlignment = Alignment.CenterVertically) {
+                        LectriceIcon(LectriceIcons.CheckCircle, null, tint = c.okFg)
+                        Text(title, Modifier.weight(1f), style = LectriceTheme.type.titleM)
+                    }
+                    Text(stringResource(R.string.import_already_body), Modifier.padding(top = LectriceTheme.space.m), style = LectriceTheme.type.body)
+                    PrimaryButton(stringResource(R.string.common_ok), actions::dismissDialog, Modifier.padding(top = LectriceTheme.space.xl))
+                    SheetBottomSpacer()
+                }
+            }
+        }
     }
 }
 
@@ -279,7 +294,8 @@ private fun DownloadingView(download: DownloadUi?, actions: ModelSetupActions, o
             Text(label, Modifier.padding(top = LectriceTheme.space.m), style = LectriceTheme.type.labelL)
             download?.speedLine?.let { Text(it, Modifier.padding(top = LectriceTheme.space.xs), style = LectriceTheme.type.bodyS, color = c.fg2) }
             if (download != null) DownloadBanner(download, Modifier.padding(top = LectriceTheme.space.l))
-            InfoCard(stringResource(R.string.download_reassure), Modifier.padding(top = LectriceTheme.space.xl))
+            // Only while it really goes on by itself: not under "stopped" or "Paused".
+            if (download == null || (download.error == null && !download.paused)) InfoCard(stringResource(R.string.download_reassure), Modifier.padding(top = LectriceTheme.space.xl))
         }
         BottomButtons(Modifier.align(Alignment.BottomCenter)) {
             LectriceTextButton(stringResource(R.string.download_meanwhile), onOpenPdf, Modifier.align(Alignment.CenterHorizontally))
@@ -351,7 +367,7 @@ fun ModelPageScreen(state: ModelSetupUiState, actions: ModelSetupActions, onImpo
                     ModelCardView(card) { ModelCardState(card, state.download?.takeIf { it.modelId == card.id }, actions) }
                 }
             }
-            ImportFromFile(state, onImportFile, Modifier.padding(start = LectriceTheme.space.l, top = LectriceTheme.space.m, end = LectriceTheme.space.l))
+            ImportFromFile(state, onImportFile, actions::cancelImport, Modifier.padding(start = LectriceTheme.space.l, top = LectriceTheme.space.m, end = LectriceTheme.space.l))
             Spacer(Modifier.navigationBarsPadding().height(48.dp))
         }
         StatusBarScrim(Modifier.align(Alignment.TopCenter))

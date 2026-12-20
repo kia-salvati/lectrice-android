@@ -38,6 +38,9 @@ data class DownloadProgress(
     val wifiOnly: Boolean,
 )
 
+/** What "Import from a file…" found: the model the file is, and whether it was already installed (then nothing changed). */
+data class ImportedArchive(val spec: ModelSpec, val alreadyInstalled: Boolean)
+
 /** What a download needs from the phone: space and the network. */
 interface InstallerDevice {
     fun freeBytes(): Long
@@ -76,6 +79,7 @@ class ModelInstaller(
     private val unpack: (archive: File, spec: ModelSpec, target: File) -> Unit = { archive, spec, target ->
         RustCore.function("unpack_model_archive") { unpackModelArchive(archive.path, spec.archiveRoot, spec.keep, target.path) }
     },
+    private val checksum: (File) -> String = ::sha256,
 ) {
     private val progressState = MutableStateFlow<DownloadProgress?>(null)
     val progress: StateFlow<DownloadProgress?> = progressState.asStateFlow()
@@ -162,7 +166,7 @@ class ModelInstaller(
             }
             currentCoroutineContext().ensureActive()
             progressState.update { it?.copy(state = ModelInstallState.Installing) }
-            if (storageErrors(spec) { sha256(partFile(spec)) } != spec.archiveSha256) {
+            if (storageErrors(spec) { checksum(partFile(spec)) } != spec.archiveSha256) {
                 partFile(spec).delete()
                 if (++mismatches >= MAX_MISMATCHES) throw LectriceError(ErrorName.ModelChecksumMismatch)
                 Log.w(SCOPE, "archive hash mismatch, retrying id=${spec.info.id}")
@@ -176,21 +180,31 @@ class ModelInstaller(
     }
 
     /**
-     * "Import from a file…": a model archive the user picked, identified by its SHA-256. Returns the model it is.
-     * A file larger than the largest known archive can't be one, so the copy stops there. One import at a time: they
-     * share the copy's file. Their lock is not the one of [installArchive]: another app that stalls while it hands over the
-     * file holds up the next import, but not a download that is ready to be installed.
+     * "Import from a file…": a model archive the user picked, identified by its SHA-256. A model that is already
+     * installed is left as it is (it may be in use). A file larger than the largest known archive can't be one, so the
+     * copy stops there. [cancelled] is asked while copying and after unpacking: a cancelled import throws
+     * [CancellationException] and leaves nothing behind. One import at a time: they share the copy's file. Their lock is
+     * not the one of [installArchive]: another app that stalls while it hands over the file holds up the next import,
+     * but not a download that is ready to be installed.
      */
-    fun importArchive(input: () -> InputStream): ModelSpec = synchronized(importing) {
+    fun importArchive(input: () -> InputStream, cancelled: () -> Boolean = { false }): ImportedArchive = synchronized(importing) {
         partsDir.mkdirs()
-        val temp = File(partsDir, "import.tar.bz2")
+        val temp = importFile
         try {
-            input().use { source -> temp.outputStream().use { CappedCopy.copy(source, it, ModelSpec.entries.maxOf { spec -> spec.info.downloadBytes }) } }
-            val hash = sha256(temp)
+            input().use { source ->
+                temp.outputStream().use { CappedCopy.copy(source, it, ModelSpec.entries.maxOf { spec -> spec.info.downloadBytes }) { stopIf(cancelled) } }
+            }
+            val hash = checksum(temp)
             val spec = ModelSpec.entries.firstOrNull { it.archiveSha256 == hash } ?: throw LectriceError(ErrorName.ModelChecksumMismatch)
-            if (freeBytes() < spec.info.installedBytes + WORK_MARGIN_BYTES) throw LectriceError(ErrorName.StorageFull, bytes = spec.info.installedBytes + WORK_MARGIN_BYTES)
-            installArchive(spec, temp)
-            spec
+            if (models.isInstalled(spec)) {
+                Log.i(SCOPE, "import of an installed model id=${spec.info.id}")
+                ImportedArchive(spec, alreadyInstalled = true)
+            } else {
+                if (freeBytes() < spec.info.installedBytes + WORK_MARGIN_BYTES) throw LectriceError(ErrorName.StorageFull, bytes = spec.info.installedBytes + WORK_MARGIN_BYTES)
+                stopIf(cancelled)
+                installArchive(spec, temp, cancelled)
+                ImportedArchive(spec, alreadyInstalled = false)
+            }
         } catch (error: TooLargeException) {
             throw LectriceError(ErrorName.ModelChecksumMismatch, error)
         } catch (error: IOException) {
@@ -198,6 +212,20 @@ class ModelInstaller(
         } finally {
             temp.delete()
         }
+    }
+
+    /** A kill during an import or an unpack leaves the copy and the half-unpacked folder: removed when the app starts. */
+    fun removeLeftovers() {
+        synchronized(importing) { importFile.delete() }
+        synchronized(this) {
+            models.root.listFiles { file -> file.isDirectory && file.name.endsWith(UNPACKING_SUFFIX) }?.forEach { it.deleteRecursively() }
+        }
+    }
+
+    private val importFile: File get() = File(partsDir, IMPORT_FILE)
+
+    private fun stopIf(cancelled: () -> Boolean) {
+        if (cancelled()) throw CancellationException("import cancelled")
     }
 
     /** After the last byte an [IOException] is about this phone's storage, not the network. */
@@ -274,15 +302,16 @@ class ModelInstaller(
 
     /** Synchronized: a download and an import of the same model would share the unpacking folder. */
     @Synchronized
-    private fun installArchive(spec: ModelSpec, archive: File) {
+    private fun installArchive(spec: ModelSpec, archive: File, cancelled: () -> Boolean = { false }) {
         progressState.update { it?.copy(state = ModelInstallState.Installing) }
         val target = models.dir(spec)
-        val staging = File(models.root, "${spec.info.id}.unpacking")
+        val staging = File(models.root, "${spec.info.id}$UNPACKING_SUFFIX")
         staging.deleteRecursively()
         staging.mkdirs()
         try {
             unpack(archive, spec, staging)
-        } catch (error: LectriceError) {
+            stopIf(cancelled)
+        } catch (error: Exception) {
             staging.deleteRecursively()
             throw error
         }
@@ -303,19 +332,6 @@ class ModelInstaller(
 
     private fun downloadingState(done: Long, spec: ModelSpec) =
         ModelInstallState.Downloading(done, spec.info.downloadBytes, paused = false, waitingForNetwork = false, waitingForWifi = false)
-
-    private fun sha256(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(BUFFER_BYTES)
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                digest.update(buffer, 0, read)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
-    }
 
     /** Bytes per second over the last 5 s, after 3 s of data (file 01 §3.4). */
     private class SpeedMeter {
@@ -361,5 +377,22 @@ class ModelInstaller(
         const val MAX_MISMATCHES = 2
         const val RANGE_NOT_SATISFIABLE = 416
         val SERVER_ERRORS = 500..599
+        const val IMPORT_FILE = "import.tar.bz2"
+        const val UNPACKING_SUFFIX = ".unpacking"
     }
+}
+
+private const val HASH_BUFFER_BYTES = 1 shl 16
+
+private fun sha256(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().use { input ->
+        val buffer = ByteArray(HASH_BUFFER_BYTES)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            digest.update(buffer, 0, read)
+        }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
 }

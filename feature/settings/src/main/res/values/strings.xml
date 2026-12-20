@@ -48,7 +48,7 @@
     <string name="welcome_mark">L</string>
     <string name="welcome_title">Lectrice</string>
     <string name="welcome_tagline">Your PDFs, read aloud.</string>
-    <string name="welcome_point_clean">Cleans up the text: no running headers, page numbers or footnotes.</string>
+    <string name="welcome_point_clean">Cleans up the text: no running headers or page numbers. Footnotes stay as small notes.</string>
     <string name="welcome_point_voice">Reads with a natural voice that runs on this phone.</string>
     <string name="welcome_point_offline">Works offline. Your books never leave your device.</string>
     <string name="welcome_get_voice">Get the voice</string>
@@ -72,6 +72,8 @@
     <string name="import_failed_body">Pick the .tar.bz2 file you downloaded for Lectrice. If this is that file, its download may be incomplete: download it again.</string>
     <string name="import_install_failed">The voice couldn’t be installed from this file. Restart Lectrice and try again.</string>
     <string name="import_unreadable">This file couldn’t be opened.</string>
+    <string name="import_already_title">The %1$s voice is already installed</string>
+    <string name="import_already_body">Nothing was changed. Choose it in the list above to use it.</string>
     <string name="space_short">Not enough space. The voice needs %1$s free. Free up space and try again.</string>
     <string name="space_short_unknown">Not enough space. Free up space and try again.</string>
 
@@ -87,7 +89,7 @@
     <string name="download_waiting_network">Waiting for a network. The download continues on its own.</string>
     <string name="download_waiting_wifi">Waiting for Wi-Fi. The download starts by itself when you connect.</string>
     <string name="download_damaged">The download was damaged, so Lectrice stopped. Check your connection and try again.</string>
-    <string name="download_failed">The download stopped: the server couldn’t be reached or didn’t send the file. What was loaded is kept, so “Try again” goes on from there.</string>
+    <string name="download_failed">The download stopped: the connection broke off, or the server didn’t send the file. What was loaded is kept, so “Try again” goes on from there.</string>
     <string name="download_install_failed">The download is complete, but installing the voice failed. Try again; it won’t be downloaded again.</string>
     <string name="download_retrying_soon">The download got stuck, or the connection or the server has a problem. Lectrice tries again by itself.</string>
 

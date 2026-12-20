@@ -14,6 +14,7 @@ import app.lectrice.core.model.VoiceSamplePlayer
 import app.lectrice.core.model.VoiceSampleState
 import app.lectrice.core.model.Voices
 import app.lectrice.core.model.suspendRunCatching
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -67,6 +68,9 @@ sealed interface SetupDialog {
 
     /** The import picked a file that isn't one of our models (or couldn't be read / no space). */
     data class ImportFailed(val name: ErrorName, val neededBytes: Long?) : SetupDialog
+
+    /** The imported file is a model that is already installed: nothing was changed. */
+    data class AlreadyInstalled(val modelName: String) : SetupDialog
 }
 
 data class ModelSetupUiState(
@@ -100,6 +104,9 @@ interface ModelSetupActions {
     fun cancel()
     fun retry()
     fun importPicked(uri: String)
+
+    /** Stops the import; nothing of it stays on the phone. */
+    fun cancelImport()
     fun use(modelId: String)
     fun askDelete(modelId: String)
     fun confirmDelete()
@@ -128,6 +135,7 @@ class ModelSetupViewModel(
 
     /** A file was imported and no download was started since (a finished download says so itself). */
     private var imported = false
+    private var importJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -243,9 +251,13 @@ class ModelSetupViewModel(
     override fun importPicked(uri: String) {
         if (!state.value.canImport) return
         state.update { it.copy(importing = true) }
-        viewModelScope.launch {
+        importJob = viewModelScope.launch {
             try {
-                models.importArchive(uri)
+                val result = models.importArchive(uri)
+                if (result.alreadyInstalled) {
+                    state.update { it.copy(importing = false, dialog = SetupDialog.AlreadyInstalled(result.model.name)) }
+                    return@launch
+                }
                 settings.update { it.copy(firstRunDone = true) }
                 imported = true
                 state.update { it.copy(importing = false, ready = true) }
@@ -255,6 +267,12 @@ class ModelSetupViewModel(
                 state.update { it.copy(importing = false, dialog = SetupDialog.ImportFailed(error.name, error.bytes)) }
             }
         }
+    }
+
+    override fun cancelImport() {
+        importJob?.cancel()
+        importJob = null
+        state.update { it.copy(importing = false) }
     }
 
     override fun use(modelId: String) = models.use(modelId)

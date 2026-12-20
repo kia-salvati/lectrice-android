@@ -4,6 +4,7 @@ import app.lectrice.core.model.AppSettings
 import app.lectrice.core.model.DownloadInfo
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
+import app.lectrice.core.model.ModelImport
 import app.lectrice.core.model.ModelInstallState
 import app.lectrice.core.model.ModelStatus
 import app.lectrice.core.model.SettingsStore
@@ -62,7 +63,7 @@ class ModelImportTest {
         model.importPicked("content://files/model")
         assertTrue(model.uiState.value.importing)
         assertFalse(model.uiState.value.canImport)
-        models.answer.complete(MODEL)
+        models.answer.complete(ModelImport(MODEL, alreadyInstalled = false))
         advanceUntilIdle()
 
         assertEquals(listOf("imported"), navigation.calls)
@@ -85,6 +86,34 @@ class ModelImportTest {
         assertEquals(SetupDialog.ImportFailed(ErrorName.ModelChecksumMismatch, null), model.uiState.value.dialog)
         assertFalse(model.uiState.value.ready)
         assertTrue(model.uiState.value.canImport)
+        assertEquals(emptyList<String>(), navigation.calls)
+    }
+
+    @Test
+    fun `a model that is already installed is named and nothing moves on`() = runTest(dispatcher) {
+        val model = viewModel()
+
+        model.importPicked("content://files/model")
+        models.answer.complete(ModelImport(MODEL, alreadyInstalled = true))
+        advanceUntilIdle()
+
+        assertEquals(SetupDialog.AlreadyInstalled(MODEL.name), model.uiState.value.dialog)
+        assertFalse(model.uiState.value.ready)
+        assertEquals(emptyList<String>(), navigation.calls)
+    }
+
+    @Test
+    fun `a cancelled import stops at once and can be started again`() = runTest(dispatcher) {
+        val model = viewModel()
+        model.importPicked("content://files/model")
+        advanceUntilIdle()
+
+        model.cancelImport()
+        advanceUntilIdle()
+
+        assertTrue(models.cancelled)
+        assertTrue(model.uiState.value.canImport)
+        assertEquals(null, model.uiState.value.dialog)
         assertEquals(emptyList<String>(), navigation.calls)
     }
 
@@ -114,11 +143,17 @@ private inline fun <reified T : Any> unused(): T =
     T::class.java.cast(Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, _ -> error("not used: ${method.name}") })!!
 
 private class FakeModels : VoiceModelRepository by unused() {
-    val answer = CompletableDeferred<VoiceModelInfo>()
+    val answer = CompletableDeferred<ModelImport>()
     override val statuses = MutableStateFlow(listOf(ModelStatus(MODEL, ModelInstallState.NotInstalled, inUse = false)))
     override val download = MutableStateFlow<DownloadInfo?>(null)
     override fun startDownload(modelId: String, wifiOnly: Boolean) = Unit
-    override suspend fun importArchive(uri: String) = answer.await()
+    var cancelled = false
+    override suspend fun importArchive(uri: String): ModelImport = try {
+        answer.await()
+    } catch (error: kotlinx.coroutines.CancellationException) {
+        cancelled = true
+        throw error
+    }
     override fun isMetered() = false
     override suspend fun freeBytes() = 1_000L
     override fun spaceNeeded(modelId: String) = 0L
