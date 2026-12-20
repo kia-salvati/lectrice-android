@@ -21,6 +21,7 @@ object IncomingRules {
     private val AUDIOBOOK_TYPES = setOf("audio/mp4", "audio/x-m4b", "audio/m4b")
     private const val MAX_NAME_CHARS = 80
     private const val ELLIPSIS = "…"
+    private val FILE_NAME = Regex(""".+\.(pdf|m4b|m4a)""", RegexOption.IGNORE_CASE)
 
     /**
      * The kind of file, or null when it is dropped: only `content:` URIs (not `file:` or `android.resource:`, which
@@ -37,6 +38,16 @@ object IncomingRules {
             in AUDIOBOOK_TYPES -> IncomingKind.Audiobook
             else -> null
         }
+    }
+
+    /**
+     * The best name for a file from another app: what its provider says, what the sender wrote in the intent, or the end
+     * of the URI when that is a file name (not a number or an opaque id).
+     */
+    fun bestName(provider: String?, sender: String?, uriPath: String?, fallback: String): String {
+        val fromPath = uriPath?.substringAfterLast('/')?.takeIf { FILE_NAME.matches(it) }
+        val named = listOf(provider, sender, fromPath).firstOrNull { displayName(it, "").isNotEmpty() }
+        return displayName(named, fallback)
     }
 
     /** A file name from another app, safe to show: one line, no control or direction-override characters, cut short. */

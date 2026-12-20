@@ -7,6 +7,8 @@ import app.lectrice.core.model.AudiobookImport
 import app.lectrice.core.model.AudiobookRepository
 import app.lectrice.core.model.Covers
 import app.lectrice.core.model.DocumentSummary
+import app.lectrice.core.model.ExportRepository
+import app.lectrice.core.model.ExportStatus
 import app.lectrice.core.model.ImportOutcome
 import app.lectrice.core.model.ImportQueue
 import app.lectrice.core.model.IncomingFiles
@@ -53,6 +55,7 @@ class LibraryViewModel(
     private val audiobooks: AudiobookRepository,
     private val incoming: IncomingFiles,
     private val notices: LibraryNotices,
+    private val exports: ExportRepository,
     private val now: () -> Long = { System.currentTimeMillis() / MS_PER_SECOND },
 ) : ViewModel(), LibraryActions {
     private val state = MutableStateFlow(LibraryUiState())
@@ -144,6 +147,8 @@ class LibraryViewModel(
     /** Loads the card's document only, for its location and time left (file 02 §3.2). */
     private fun fillCard(summary: DocumentSummary) {
         viewModelScope.launch {
+            // Loading an outdated book cleans it again, which takes long: that waits until the person opens it.
+            if (summary.cleanerVersion < (suspendRunCatching { library.currentCleanerVersion() }.getOrNull() ?: return@launch)) return@launch
             val document = suspendRunCatching { library.getDocument(summary.id, markOpened = false) }.getOrNull() ?: return@launch
             val listening = settings.bookListening(summary.id)
             val order = PlaybackOrder(library.playbackOrder(summary.id, settings.settings.value.readSkipped), document)
@@ -167,7 +172,7 @@ class LibraryViewModel(
         title = summary.title,
         initials = Covers.initials(summary.title),
         hue = Covers.hue(summary.title),
-        meta = "${summary.pageCount} pages · opened ${Progress.formatRelativeTime(summary.lastOpenedAtEpochS, now())}",
+        meta = "${Pages.count(summary.pageCount)} · opened ${Progress.formatRelativeTime(summary.lastOpenedAtEpochS, now())}",
         percent = percent,
         finished = Progress.isFinished(percent),
     ) }
@@ -180,8 +185,10 @@ class LibraryViewModel(
         if (playing.documentId == card.documentId) playback.togglePlayPause() else navigation.openReader(card.documentId, play = true)
     }
 
-    override fun pickedPdf(uri: String) {
-        if (!imports.enqueue(PdfSource(uri))) state.update { it.copy(snackbar = LibrarySnackbar.ImportsFull) }
+    override fun pickedPdf(uri: String) = importPdf(PdfSource(uri))
+
+    private fun importPdf(source: PdfSource) {
+        if (!imports.enqueue(source)) state.update { it.copy(snackbar = LibrarySnackbar.ImportsFull) }
     }
 
     override fun pickedAudiobook(uri: String) = importAudiobook(uri, fromAnotherApp = false)
@@ -189,7 +196,7 @@ class LibraryViewModel(
     override fun acceptIncoming(key: Long) {
         val file = incoming.take(key) ?: return
         when (file.kind) {
-            IncomingKind.Pdf -> pickedPdf(file.uri)
+            IncomingKind.Pdf -> importPdf(PdfSource(file.uri, file.displayName))
             IncomingKind.Audiobook -> importAudiobook(file.uri, fromAnotherApp = true)
         }
     }
@@ -263,20 +270,31 @@ class LibraryViewModel(
     override fun askRemove(documentId: String) {
         val sheet = state.value.bookSheet
         val summary = summaries.firstOrNull { it.id == documentId } ?: return
-        val playing = playback.state.value
-        state.update {
-            it.copy(
-                bookSheet = null,
-                removeConfirm = RemoveConfirm(
-                    documentId = documentId,
-                    title = summary.title,
-                    freesBytes = sheet?.let { s -> (s.libraryBytes ?: 0) + (s.audioBytes ?: 0) },
-                    isPlaying = playing.documentId == documentId && playing.isPlaying,
-                    hasRunningExport = false,
-                    exportCount = 0,
-                    exportBytes = 0,
-                ),
-            )
+        viewModelScope.launch {
+            suspendRunCatching { exports.refresh() }
+            val freesBytes = if (sheet?.libraryBytes != null) {
+                sheet.libraryBytes + (sheet.audioBytes ?: 0)
+            } else {
+                suspendRunCatching { library.storageUsage() }.getOrNull()?.documents?.firstOrNull { it.documentId == documentId }?.let { it.libraryBytes + it.cacheBytes }
+            }
+            val ofBook = exports.exports.value.filter { it.documentId == documentId }
+            // Files saved to Audiobooks are outside Lectrice and never touched (file 21 §3.1).
+            val finished = ofBook.filter { it.status == ExportStatus.Done && it.sharedUri == null }
+            val playing = playback.state.value
+            state.update {
+                it.copy(
+                    bookSheet = null,
+                    removeConfirm = RemoveConfirm(
+                        documentId = documentId,
+                        title = summary.title,
+                        freesBytes = freesBytes,
+                        isPlaying = playing.documentId == documentId && playing.isPlaying,
+                        hasRunningExport = ofBook.any { export -> export.isUnfinished },
+                        exportCount = finished.size,
+                        exportBytes = finished.sumOf { export -> export.fileBytes ?: 0 },
+                    ),
+                )
+            }
         }
     }
 

@@ -81,6 +81,8 @@
     <string name="remove_playback_stops">Playback stops.</string>
     <string name="remove_also_one">Also delete its exported audiobook (%1$s)</string>
     <string name="remove_also_many">Also delete its %1$d exported audiobooks (%2$s)</string>
+    <string name="remove_exports_stay_one">Otherwise it stays in Lectrice, under Settings → Storage.</string>
+    <string name="remove_exports_stay_many">Otherwise they stay in Lectrice, under Settings → Storage.</string>
     <string name="remove_cancel">Cancel</string>
     <string name="remove_confirm">Remove</string>
 </resources>

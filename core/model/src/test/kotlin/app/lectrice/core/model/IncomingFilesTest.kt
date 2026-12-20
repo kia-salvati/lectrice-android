@@ -55,6 +55,16 @@ class IncomingFilesTest {
     }
 
     @Test
+    fun `the best name is the provider's, then the sender's, then a file name in the URI`() {
+        fun best(provider: String?, sender: String?, path: String?) = IncomingRules.bestName(provider, sender, path, "document.pdf")
+        assertEquals("Lamps.pdf", best("Lamps.pdf", "Other", "files/9.pdf"))
+        assertEquals("Lamps", best(" ", "Lamps", "files/9.pdf"))
+        assertEquals("Copper lamps.PDF", best(null, null, "primary:Books/Copper lamps.PDF"))
+        assertEquals("document.pdf", best(null, null, "external/file/1234"))
+        assertEquals("document.pdf", best(null, null, null))
+    }
+
+    @Test
     fun `the waiting list is capped and ignores a repeated file`() {
         val files = IncomingFiles(maxWaiting = 2)
         assertTrue(files.offer("content://a/1", IncomingKind.Pdf, "one.pdf"))

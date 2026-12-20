@@ -16,7 +16,7 @@ internal fun ErrorName.importFailedTitle(): Int? = when (this) {
 internal fun ErrorName.importFailedBody(): Int = when (this) {
     ErrorName.FileUnreadable -> R.string.import_unreadable
     ErrorName.ModelChecksumMismatch -> R.string.import_failed_body
-    else -> R.string.common_something_wrong
+    else -> R.string.import_install_failed
 }
 
 @StringRes

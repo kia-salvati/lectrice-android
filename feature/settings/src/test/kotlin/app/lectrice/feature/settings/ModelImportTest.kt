@@ -1,0 +1,139 @@
+package app.lectrice.feature.settings
+
+import app.lectrice.core.model.AppSettings
+import app.lectrice.core.model.DownloadInfo
+import app.lectrice.core.model.ErrorName
+import app.lectrice.core.model.LectriceError
+import app.lectrice.core.model.ModelInstallState
+import app.lectrice.core.model.ModelStatus
+import app.lectrice.core.model.SettingsStore
+import app.lectrice.core.model.VoiceModelInfo
+import app.lectrice.core.model.VoiceModelRepository
+import app.lectrice.core.model.VoiceSamplePlayer
+import app.lectrice.core.model.VoiceSampleState
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.lang.reflect.Proxy
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ModelImportTest {
+    private val dispatcher = StandardTestDispatcher()
+    private val models = FakeModels()
+    private val navigation = RecordingNavigation()
+
+    @Before
+    fun setUp() = Dispatchers.setMain(dispatcher)
+
+    @After
+    fun tearDown() = Dispatchers.resetMain()
+
+    private fun TestScope.viewModel(): ModelSetupViewModel {
+        val settings = object : SettingsStore by unused() {
+            override val settings = MutableStateFlow(AppSettings())
+            override fun update(change: (AppSettings) -> AppSettings) {
+                settings.value = change(settings.value)
+            }
+        }
+        val samples = object : VoiceSamplePlayer {
+            override val state = MutableStateFlow(VoiceSampleState())
+            override fun play(voiceId: String) = Unit
+        }
+        return ModelSetupViewModel(models, settings, samples, navigation).also { advanceUntilIdle() }
+    }
+
+    @Test
+    fun `an imported model makes the voice ready, until a download starts`() = runTest(dispatcher) {
+        val model = viewModel()
+
+        model.importPicked("content://files/model")
+        assertTrue(model.uiState.value.importing)
+        assertFalse(model.uiState.value.canImport)
+        models.answer.complete(MODEL)
+        advanceUntilIdle()
+
+        assertEquals(listOf("imported"), navigation.calls)
+        assertTrue(model.uiState.value.ready && model.uiState.value.canImport)
+
+        models.download.value = download(ModelInstallState.Downloading(1, 10, paused = false, waitingForNetwork = false, waitingForWifi = false))
+        model.download(MODEL.id)
+        advanceUntilIdle()
+        assertFalse(model.uiState.value.ready)
+    }
+
+    @Test
+    fun `a refused file is explained and can be tried again`() = runTest(dispatcher) {
+        val model = viewModel()
+
+        model.importPicked("content://files/model")
+        models.answer.completeExceptionally(LectriceError(ErrorName.ModelChecksumMismatch))
+        advanceUntilIdle()
+
+        assertEquals(SetupDialog.ImportFailed(ErrorName.ModelChecksumMismatch, null), model.uiState.value.dialog)
+        assertFalse(model.uiState.value.ready)
+        assertTrue(model.uiState.value.canImport)
+        assertEquals(emptyList<String>(), navigation.calls)
+    }
+
+    @Test
+    fun `importing waits only for a download that is running`() = runTest(dispatcher) {
+        val model = viewModel()
+        fun canImport(state: ModelInstallState): Boolean {
+            models.download.value = download(state)
+            advanceUntilIdle()
+            return model.uiState.value.canImport
+        }
+
+        assertFalse(canImport(ModelInstallState.Downloading(1, 10, paused = false, waitingForNetwork = false, waitingForWifi = false)))
+        assertFalse(canImport(ModelInstallState.Installing))
+        assertTrue(canImport(ModelInstallState.Downloading(1, 10, paused = true, waitingForNetwork = false, waitingForWifi = false)))
+        assertTrue(canImport(ModelInstallState.Failed(ErrorName.ModelDownloadFailed)))
+        assertTrue(canImport(ModelInstallState.Installed))
+    }
+}
+
+private val MODEL = VoiceModelInfo("fast", "engine", "Fast", "Invented model", 10, 20)
+
+private fun download(state: ModelInstallState) = DownloadInfo(MODEL.id, 1, 10, null, state, wifiOnly = false)
+
+/** Every call fails: the fakes override only what the tests use. */
+private inline fun <reified T : Any> unused(): T =
+    T::class.java.cast(Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, _ -> error("not used: ${method.name}") })!!
+
+private class FakeModels : VoiceModelRepository by unused() {
+    val answer = CompletableDeferred<VoiceModelInfo>()
+    override val statuses = MutableStateFlow(listOf(ModelStatus(MODEL, ModelInstallState.NotInstalled, inUse = false)))
+    override val download = MutableStateFlow<DownloadInfo?>(null)
+    override fun startDownload(modelId: String, wifiOnly: Boolean) = Unit
+    override suspend fun importArchive(uri: String) = answer.await()
+    override fun isMetered() = false
+    override suspend fun freeBytes() = 1_000L
+    override fun spaceNeeded(modelId: String) = 0L
+    override fun rtf(modelId: String) = 0.5f
+    override fun isSlowPhone() = false
+}
+
+private class RecordingNavigation : ModelSetupNavigation {
+    val calls = mutableListOf<String>()
+    override fun toLibrary() = Unit
+    override fun toDownload() {
+        calls += "download"
+    }
+    override fun imported() {
+        calls += "imported"
+    }
+    override fun pickPdf() = Unit
+}

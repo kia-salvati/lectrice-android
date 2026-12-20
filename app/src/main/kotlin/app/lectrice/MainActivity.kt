@@ -154,6 +154,7 @@ class MainActivity : ComponentActivity() {
         } ?: return
         val action = intent?.action
         val declaredType = intent?.type
+        val senderName = suspendRunCatching { intent?.getStringExtra(Intent.EXTRA_TITLE) }.getOrNull()
         lifecycleScope.launch {
             // Asking the sender's provider for the type and the name can block or throw: off the main thread, and guarded.
             val (type, name) = withContext(Dispatchers.IO) {
@@ -166,14 +167,17 @@ class MainActivity : ComponentActivity() {
                 return@launch
             }
             val fallback = if (kind == IncomingKind.Pdf) DEFAULT_PDF_NAME else DEFAULT_AUDIOBOOK_NAME
-            val waiting = container.incoming.offer(uri.toString(), kind, IncomingRules.displayName(name, fallback))
+            val waiting = container.incoming.offer(uri.toString(), kind, IncomingRules.bestName(name, senderName, uri.lastPathSegment, fallback))
             app.lectrice.core.data.Log.i(SCOPE, "incoming file kind=$kind waiting=$waiting")
             if (waiting) navigator.resetTo(Screen.Library)
         }
     }
 
     private fun displayName(uri: Uri): String? =
-        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            // A provider may ignore the projection, so the column is looked up by its name.
+            cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 && cursor.moveToFirst() }?.let(cursor::getString)
+        }
 
     /** Debug builds: `--es lectrice.export <docId> --ei lectrice.speed 150` starts an export with the model in use. */
     private fun debugExport(documentId: String, speedPercent: Int) {
@@ -252,7 +256,7 @@ private fun LibraryRoute(navigator: Navigator, container: AppContainer) {
         }
     }
     val viewModel: LibraryViewModel = viewModel {
-        LibraryViewModel(container.library, container.playback, container.imports, container.removal, container.settings, container.engine, navigation, container.audiobooks, container.incoming, container.libraryNotices)
+        LibraryViewModel(container.library, container.playback, container.imports, container.removal, container.settings, container.engine, navigation, container.audiobooks, container.incoming, container.libraryNotices, container.exports)
     }
     LaunchedEffect(viewModel) { viewModel.reload() }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -346,20 +350,25 @@ private fun ModelRoute(screen: Screen, navigator: Navigator, container: AppConta
         object : ModelSetupNavigation {
             override fun toLibrary() = navigator.resetTo(Screen.Library)
             override fun toDownload() = navigator.replaceTop(Screen.Download)
+            /** The model page shows the new model itself; the first-run screens go on to "The voice is ready". */
+            override fun imported() {
+                if (navigator.top == Screen.ChooseModel) navigator.replaceTop(Screen.Download)
+            }
             override fun pickPdf() = navigator.resetTo(Screen.Library)
         }
     }
     val viewModel: ModelSetupViewModel = viewModel(key = "models") { ModelSetupViewModel(container.voiceModels, container.settings, container.voiceSamples, navigation) }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { viewModel.importPicked(it.toString()) } }
+    val importFile = { importer.launch(arrayOf(ANY_MIME)) }
     // A cancelled download leaves nothing to show on S3: back to the choice.
     if (screen == Screen.Download && state.download == null && !state.ready && !state.importing) {
         LaunchedEffect(Unit) { navigator.replaceTop(Screen.ChooseModel) }
     }
     when (screen) {
-        Screen.ChooseModel -> ChooseModelScreen(state, viewModel, onImportFile = { importer.launch(arrayOf("application/x-bzip2", "application/octet-stream")) }, onBack = { navigator.pop() })
+        Screen.ChooseModel -> ChooseModelScreen(state, viewModel, onImportFile = importFile, onBack = { navigator.pop() })
         Screen.Download -> DownloadScreen(state, viewModel, onOpenPdf = { navigator.resetTo(Screen.Library) }, onLibrary = { navigator.resetTo(Screen.Library) })
-        else -> ModelPageScreen(state, viewModel, onBack = { navigator.pop() })
+        else -> ModelPageScreen(state, viewModel, onImportFile = importFile, onBack = { navigator.pop() })
     }
 }
 
@@ -388,6 +397,8 @@ fun StorageRoute(screen: Screen.Storage, navigator: Navigator?, container: AppCo
 private const val PDF_MIME = "application/pdf"
 private const val EXPORT_MIME = "audio/mp4"
 private const val AUDIO_MIME = "audio/*"
+/** File managers name a .tar.bz2 in many ways, and a wrong guess greys it out; the import checks the file itself. */
+private const val ANY_MIME = "*/*"
 private const val TRANSITION_MS = 220
 private const val SLIDE_DIVISOR = 6
 

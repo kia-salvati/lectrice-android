@@ -43,7 +43,17 @@ data class StorageSegment(val label: String, val bytes: Long, val hue: Int)
 
 data class StorageModelRow(val id: String, val name: String, val meta: String)
 
-data class StorageBookRow(val documentId: String, val title: String, val initials: String, val hue: Int, val libraryBytes: Long, val audioBytes: Long, val meta: String)
+data class StorageBookRow(
+    val documentId: String,
+    val title: String,
+    val initials: String,
+    val hue: Int,
+    val libraryBytes: Long,
+    val audioBytes: Long,
+    val meta: String,
+    /** Finished exports still in Lectrice: removing the book here keeps them. */
+    val exportCount: Int,
+)
 
 data class StorageExportRow(val id: String, val title: String, val meta: String, val inAudiobooks: Boolean, val unfinished: Boolean, val export: AudioExport)
 
@@ -121,7 +131,8 @@ class StorageViewModel(
             val modelBytes = models.statuses.value.filter { it.state == ModelInstallState.Installed }.sumOf { it.model.installedBytes }
             val books = usage?.documents.orEmpty().mapNotNull { book ->
                 val title = titles[book.documentId] ?: return@mapNotNull null
-                StorageBookRow(book.documentId, title, Covers.initials(title), Covers.hue(title), book.libraryBytes, book.cacheBytes, "PDF and text ${Sizes.format(book.libraryBytes)} · audio ${Sizes.format(book.cacheBytes)}")
+                val exportCount = exports.exports.value.count { it.documentId == book.documentId && it.status == ExportStatus.Done && it.sharedUri == null }
+                StorageBookRow(book.documentId, title, Covers.initials(title), Covers.hue(title), book.libraryBytes, book.cacheBytes, "PDF and text ${Sizes.format(book.libraryBytes)} · audio ${Sizes.format(book.cacheBytes)}", exportCount)
             }
             val exportRows = exports.exports.value.filter { it.status == ExportStatus.Done || it.isUnfinished }.map(::exportRow)
             val total = suspendRunCatching { platform.totalBytes() }.getOrDefault(0)

@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.InputStream
 
 /**
  * The three voice models on this phone (files 01, 11 §3.2). Measured real-time factors are remembered per model;
@@ -96,12 +97,21 @@ class AndroidVoiceModels(
     }
 
     override suspend fun importArchive(uri: String): VoiceModelInfo = withContext(Dispatchers.IO) {
-        val spec = installer.importArchive { context.contentResolver.openInputStream(Uri.parse(uri)) ?: throw LectriceError(ErrorName.FileUnreadable) }
+        val spec = installer.importArchive { open(Uri.parse(uri)) }
+        // A paused or failed download of the same model has nothing left to do.
+        if (installer.progress.value?.spec == spec) work.cancelDownload() else installer.discard(spec)
         if (settings.settings.value.activeModelId == null || engine.activeModel() == null) settings.update { it.copy(activeModelId = spec.info.id) }
         engine.modelChanged()
         refresh()
         spec.info
     }
+
+    /** Another app's provider can refuse with any exception, not only an [java.io.IOException]. */
+    private fun open(uri: Uri): InputStream = try {
+        context.contentResolver.openInputStream(uri)
+    } catch (error: RuntimeException) {
+        throw LectriceError(ErrorName.FileUnreadable, error)
+    } ?: throw LectriceError(ErrorName.FileUnreadable)
 
     override fun use(modelId: String) {
         settings.update { it.copy(activeModelId = modelId) }

@@ -444,7 +444,7 @@ fun RadioMark(selected: Boolean, modifier: Modifier = Modifier, enabled: Boolean
 }
 
 @Composable
-fun CheckboxRow(checked: Boolean, text: String, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+fun CheckboxRow(checked: Boolean, text: String, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier, note: String? = null) {
     val c = LectriceTheme.colors
     Row(
         modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, role = Role.Checkbox, onValueChange = onCheckedChange),
@@ -452,7 +452,10 @@ fun CheckboxRow(checked: Boolean, text: String, onCheckedChange: (Boolean) -> Un
         verticalAlignment = Alignment.CenterVertically,
     ) {
         LectriceIcon(if (checked) LectriceIcons.CheckBox else LectriceIcons.CheckBoxOutlineBlank, null, tint = if (checked) c.accent else c.fg2)
-        Text(text, style = LectriceTheme.type.bodyS)
+        Column {
+            Text(text, style = LectriceTheme.type.bodyS)
+            if (note != null) Text(note, style = LectriceTheme.type.bodyS, color = c.fg2)
+        }
     }
 }
 

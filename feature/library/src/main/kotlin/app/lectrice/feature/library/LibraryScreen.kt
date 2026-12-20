@@ -498,7 +498,8 @@ private fun RemoveDialog(confirm: RemoveConfirm, actions: LibraryActions) {
             if (confirm.exportCount > 0) {
                 val size = Sizes.format(confirm.exportBytes)
                 val label = if (confirm.exportCount == 1) stringResource(R.string.remove_also_one, size) else stringResource(R.string.remove_also_many, confirm.exportCount, size)
-                CheckboxRow(deleteExports, label, { deleteExports = it }, Modifier.padding(top = LectriceTheme.space.m))
+                val note = stringResource(if (confirm.exportCount == 1) R.string.remove_exports_stay_one else R.string.remove_exports_stay_many)
+                CheckboxRow(deleteExports, label, { deleteExports = it }, Modifier.padding(top = LectriceTheme.space.m), note = note)
             }
         },
     ) {

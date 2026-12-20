@@ -1,0 +1,168 @@
+package app.lectrice.feature.library
+
+import app.lectrice.core.model.AudioExport
+import app.lectrice.core.model.AudiobookRepository
+import app.lectrice.core.model.Document
+import app.lectrice.core.model.DocumentSummary
+import app.lectrice.core.model.DocumentUsage
+import app.lectrice.core.model.ErrorName
+import app.lectrice.core.model.ExportRepository
+import app.lectrice.core.model.ExportStatus
+import app.lectrice.core.model.ImportQueue
+import app.lectrice.core.model.IncomingFiles
+import app.lectrice.core.model.IncomingKind
+import app.lectrice.core.model.LectriceError
+import app.lectrice.core.model.LibraryNotices
+import app.lectrice.core.model.LibraryRepository
+import app.lectrice.core.model.PdfInfo
+import app.lectrice.core.model.PdfSource
+import app.lectrice.core.model.PlaybackController
+import app.lectrice.core.model.PlaybackSpeed
+import app.lectrice.core.model.PlaybackState
+import app.lectrice.core.model.RemovalController
+import app.lectrice.core.model.SettingsStore
+import app.lectrice.core.model.StorageUsage
+import app.lectrice.core.model.SummaryPage
+import app.lectrice.core.model.VoiceAvailability
+import app.lectrice.core.model.VoiceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.lang.reflect.Proxy
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class LibraryViewModelTest {
+    private val dispatcher = StandardTestDispatcher()
+    private val library = FakeLibrary()
+    private val exports = FakeExports()
+    private val incoming = IncomingFiles()
+
+    @Before
+    fun setUp() = Dispatchers.setMain(dispatcher)
+
+    @After
+    fun tearDown() = Dispatchers.resetMain()
+
+    private fun TestScope.viewModel(): LibraryViewModel {
+        val playback = object : PlaybackController by unused() {
+            override val state = MutableStateFlow(PlaybackState())
+        }
+        val voice = object : VoiceAvailability {
+            override val state = MutableStateFlow<VoiceState>(VoiceState.Installed)
+            override fun retry() = Unit
+        }
+        val settings = unused<SettingsStore>()
+        val model = LibraryViewModel(
+            library, playback, ImportQueue(library, backgroundScope), RemovalController(library, playback, settings, backgroundScope), settings, voice,
+            unused(), unused<AudiobookRepository>(), incoming, LibraryNotices(), exports, now = { 0L },
+        )
+        advanceUntilIdle()
+        return model
+    }
+
+    @Test
+    fun `the question before a removal names the finished exports still in Lectrice`() = runTest(dispatcher) {
+        exports.exports.value = listOf(
+            export("in-lectrice", BOOK, ExportStatus.Done),
+            export("in-audiobooks", BOOK, ExportStatus.Done, sharedUri = "content://media/1"),
+            export("running", BOOK, ExportStatus.Paused),
+            export("other", "other-book", ExportStatus.Done),
+        )
+        val model = viewModel()
+
+        model.askRemove(BOOK)
+        advanceUntilIdle()
+
+        val confirm = model.uiState.value.removeConfirm!!
+        assertEquals(1 to EXPORT_BYTES, confirm.exportCount to confirm.exportBytes)
+        assertTrue(confirm.hasRunningExport)
+        assertEquals(30L, confirm.freesBytes)
+    }
+
+    @Test
+    fun `a book without exports gets no checkbox`() = runTest(dispatcher) {
+        val model = viewModel()
+
+        model.askRemove(BOOK)
+        advanceUntilIdle()
+
+        assertEquals(0, model.uiState.value.removeConfirm!!.exportCount)
+    }
+
+    @Test
+    fun `an outdated book is not cleaned again just to fill its card`() = runTest(dispatcher) {
+        library.lastSentenceId = 3
+        library.currentVersion = 2
+
+        val model = viewModel()
+
+        assertEquals(BOOK, model.uiState.value.continueCard!!.documentId)
+        assertEquals(0, library.opened)
+    }
+
+    @Test
+    fun `a shared file is imported under the name its question showed`() = runTest(dispatcher) {
+        val model = viewModel()
+        incoming.offer("content://sender/7", IncomingKind.Pdf, "Copper lamps.pdf")
+        advanceUntilIdle()
+
+        model.acceptIncoming(model.uiState.value.incomingConfirm!!.key)
+        runCurrent()
+
+        assertEquals(PdfSource("content://sender/7", "Copper lamps.pdf"), library.described.first())
+    }
+
+    @Test
+    fun `one page is counted in the singular`() = runTest(dispatcher) {
+        assertTrue(viewModel().uiState.value.recent.single().meta.startsWith("1 page ·"))
+    }
+}
+
+private const val BOOK = "book"
+private const val EXPORT_BYTES = 8_000_000L
+
+/** Every call fails: the fakes override only what the tests use. */
+private inline fun <reified T : Any> unused(): T =
+    T::class.java.cast(Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, _ -> error("not used: ${method.name}") })!!
+
+private class FakeLibrary : LibraryRepository by unused() {
+    var lastSentenceId: Int? = null
+    var currentVersion = 1
+    var opened = 0
+    val described = mutableListOf<PdfSource>()
+
+    override suspend fun listRecent(limit: Int, offset: Int) = SummaryPage(listOf(DocumentSummary(BOOK, "Copper Lamps", "lamps.pdf", 1, 100, 1, 0, 0, lastSentenceId)), 1, limit, offset)
+    override suspend fun currentCleanerVersion() = currentVersion
+    override suspend fun getDocument(documentId: String, markOpened: Boolean): Document {
+        opened++
+        throw LectriceError(ErrorName.DocumentNotFound)
+    }
+    override suspend fun storageUsage() = StorageUsage(1, 20, 10, 0, 0, 0, 0, listOf(DocumentUsage(BOOK, 20, 10)))
+    override suspend fun describe(source: PdfSource): PdfInfo {
+        described += source
+        throw LectriceError(ErrorName.FileUnreadable)
+    }
+}
+
+private class FakeExports : ExportRepository by unused() {
+    override val exports = MutableStateFlow<List<AudioExport>>(emptyList())
+    override suspend fun refresh() = Unit
+}
+
+private fun export(id: String, documentId: String, status: ExportStatus, sharedUri: String? = null) = AudioExport(
+    id = id, documentId = documentId, voiceId = "af_heart", speed = PlaybackSpeed.X1, engineId = "engine", range = null, rangeLabel = null, title = "Copper Lamps",
+    status = status, pausedBy = null, assembling = false, error = null, sentencesDone = 0, sentencesTotal = 1, partsDone = 0, partsTotal = 1, secondsLeft = null,
+    fileBytes = EXPORT_BYTES, filePath = null, sharedUri = sharedUri, waitingForEngine = false,
+)

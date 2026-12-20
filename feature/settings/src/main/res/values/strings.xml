@@ -62,12 +62,14 @@
     <string name="choose_disabled">Choose a model</string>
     <string name="choose_download">Download %1$s</string>
     <string name="choose_import">Import from a file…</string>
+    <string name="choose_importing">Checking and installing the file…</string>
     <string name="metered_title">You’re on mobile data</string>
     <string name="metered_body">This download is %1$s and may use your data plan. If you wait for Wi-Fi, it starts by itself when you connect.</string>
     <string name="metered_wait">Wait for Wi-Fi</string>
     <string name="metered_now">Download now</string>
     <string name="import_failed_title">This file isn’t a Lectrice voice model.</string>
-    <string name="import_failed_body">Pick the .tar.bz2 file you downloaded for Lectrice.</string>
+    <string name="import_failed_body">Pick the .tar.bz2 file you downloaded for Lectrice. If this is that file, its download may be incomplete: download it again.</string>
+    <string name="import_install_failed">The voice couldn’t be installed from this file. Restart Lectrice and try again.</string>
     <string name="import_unreadable">This file couldn’t be opened.</string>
     <string name="space_short">Not enough space. The voice needs %1$s free. Free up space and try again.</string>
     <string name="space_short_unknown">Not enough space. Free up space and try again.</string>
@@ -135,6 +137,8 @@
     <string name="storage_book_remove">Remove from library</string>
     <string name="storage_remove_title">Remove “%1$s”?</string>
     <string name="storage_remove_body">This removes the book, its reading place and its audio from this phone, and frees about %1$s. You can open the PDF again later.</string>
+    <string name="storage_remove_exports_stay_one">Its exported audiobook stays. You can delete it below, under Exported audiobooks.</string>
+    <string name="storage_remove_exports_stay_many">Its exported audiobooks stay. You can delete them below, under Exported audiobooks.</string>
     <string name="storage_remove_confirm">Remove</string>
     <string name="storage_export_sheet">Exported audiobook</string>
     <string name="storage_export_open">Open</string>

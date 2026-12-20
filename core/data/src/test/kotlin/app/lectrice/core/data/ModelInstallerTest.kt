@@ -7,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.fail
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -109,5 +110,33 @@ class ModelInstallerTest {
 
         assertEquals(ErrorName.ModelChecksumMismatch, name)
         assertNull(folder.root.resolve("models/.download").listFiles()?.firstOrNull())
+    }
+
+    @Test
+    fun `an imported file larger than every known archive, or one that breaks off, is refused and not kept`() {
+        val endless = object : InputStream() {
+            override fun read() = 0
+            override fun read(buffer: ByteArray, offset: Int, length: Int) = length
+        }
+        val broken = object : InputStream() {
+            override fun read(): Int = throw java.io.IOException("gone")
+        }
+        val names = listOf(endless, broken).map { input -> runCatching { installer(Server(emptyList())).importArchive { input } }.exceptionOrNull() as LectriceError }
+
+        assertEquals(listOf(ErrorName.ModelChecksumMismatch, ErrorName.FileUnreadable), names.map { it.name })
+        assertNull(folder.root.resolve("models/.download").listFiles()?.firstOrNull())
+    }
+
+    /** The released archive itself; skipped unless `LECTRICE_MODEL_ARCHIVES` names the folder that holds it. */
+    @Test
+    fun `an imported released archive is the model its checksum says`() {
+        val archive = System.getenv("LECTRICE_MODEL_ARCHIVES")?.let { java.io.File(it, "${spec.archiveRoot}.tar.bz2") }
+        assumeTrue(archive?.isFile == true)
+        val unpacked = mutableListOf<ModelSpec>()
+
+        assertEquals(spec, installer(Server(emptyList()), unpacked).importArchive { archive!!.inputStream() })
+
+        assertEquals(listOf(spec), unpacked)
+        assertEquals(listOf(spec), ModelStore(folder.root).installed())
     }
 }

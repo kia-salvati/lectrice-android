@@ -158,8 +158,10 @@ class ModelInstaller(
 
     /**
      * "Import from a file…": a model archive the user picked, identified by its SHA-256. Returns the model it is.
-     * A file larger than the largest known archive can't be one, so the copy stops there.
+     * A file larger than the largest known archive can't be one, so the copy stops there. One import at a time: they
+     * share the copy's file.
      */
+    @Synchronized
     fun importArchive(input: () -> InputStream): ModelSpec {
         partsDir.mkdirs()
         val temp = File(partsDir, "import.tar.bz2")
@@ -238,6 +240,8 @@ class ModelInstaller(
         }
     }
 
+    /** Synchronized: a download and an import of the same model would share the unpacking folder. */
+    @Synchronized
     private fun installArchive(spec: ModelSpec, archive: File) {
         progressState.update { it?.copy(state = ModelInstallState.Installing) }
         val target = models.dir(spec)

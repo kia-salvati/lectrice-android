@@ -84,7 +84,10 @@ data class ModelSetupUiState(
     val slowPhone: Boolean = false,
     /** S4's sample button: spinner while made, pause icon while playing. */
     val voiceSample: VoiceSampleState = VoiceSampleState(),
-)
+) {
+    /** "Import from a file…" waits for a running download (file 01 §3.5). */
+    val canImport: Boolean get() = !importing && (download == null || download.paused || download.error != null || download.done)
+}
 
 interface ModelSetupActions {
     /** S1 "Not now, just read". */
@@ -107,6 +110,9 @@ interface ModelSetupActions {
 interface ModelSetupNavigation {
     fun toLibrary()
     fun toDownload()
+
+    /** A model was imported from a file. */
+    fun imported()
     fun pickPdf()
 }
 
@@ -120,15 +126,20 @@ class ModelSetupViewModel(
     private val state = MutableStateFlow(ModelSetupUiState())
     val uiState: StateFlow<ModelSetupUiState> = state.asStateFlow()
 
+    /** A file was imported and no download was started since (a finished download says so itself). */
+    private var imported = false
+
     init {
         viewModelScope.launch {
             combine(models.statuses, models.download) { statuses, download -> statuses to download }.collect { (statuses, download) ->
-                state.update { it.copy(cards = statuses.map(::card), download = download?.let { info -> downloadUi(info, statuses) }, ready = download?.state == ModelInstallState.Installed || it.ready, slowPhone = models.isSlowPhone()) }
+                state.update { it.copy(cards = statuses.map(::card), download = download?.let { info -> downloadUi(info, statuses) }, ready = isReady(download), slowPhone = models.isSlowPhone()) }
             }
         }
         viewModelScope.launch { samples.state.collect { sample -> state.update { it.copy(voiceSample = sample) } } }
         refreshFree()
     }
+
+    private fun isReady(download: DownloadInfo?): Boolean = download?.state == ModelInstallState.Installed || imported
 
     private fun refreshFree() {
         viewModelScope.launch { state.update { it.copy(freeLine = "Free space: ${Sizes.format(models.freeBytes())}") } }
@@ -199,6 +210,8 @@ class ModelSetupViewModel(
 
     private fun start(modelId: String, wifiOnly: Boolean) {
         settings.update { it.copy(firstRunDone = true) }
+        imported = false
+        state.update { it.copy(ready = false) }
         models.startDownload(modelId, wifiOnly)
         navigation.toDownload()
     }
@@ -213,6 +226,7 @@ class ModelSetupViewModel(
 
     override fun resume() {
         val download = models.download.value ?: return
+        imported = false
         models.startDownload(download.modelId, download.wifiOnly)
     }
 
@@ -221,13 +235,16 @@ class ModelSetupViewModel(
     override fun retry() = resume()
 
     override fun importPicked(uri: String) {
+        if (!state.value.canImport) return
         state.update { it.copy(importing = true) }
         viewModelScope.launch {
             try {
                 models.importArchive(uri)
                 settings.update { it.copy(firstRunDone = true) }
+                imported = true
                 state.update { it.copy(importing = false, ready = true) }
-                navigation.toDownload()
+                refreshFree()
+                navigation.imported()
             } catch (error: LectriceError) {
                 state.update { it.copy(importing = false, dialog = SetupDialog.ImportFailed(error.name, error.bytes)) }
             }

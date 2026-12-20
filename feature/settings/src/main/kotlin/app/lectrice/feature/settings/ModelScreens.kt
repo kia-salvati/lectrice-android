@@ -22,14 +22,23 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.lectrice.core.designsystem.Banner
@@ -110,8 +119,11 @@ private fun BottomButtons(modifier: Modifier = Modifier, content: @Composable Co
 fun ChooseModelScreen(state: ModelSetupUiState, actions: ModelSetupActions, onImportFile: () -> Unit, onBack: () -> Unit) {
     val c = LectriceTheme.colors
     val selected = state.cards.firstOrNull { it.id == state.selectedId }
+    // The stack grows with the import line and the font size, and must never cover the last card.
+    var bottomStackPx by remember { mutableIntStateOf(0) }
+    val bottomSpace = maxOf(CHOOSE_BOTTOM_SPACE, with(LocalDensity.current) { bottomStackPx.toDp() } + LectriceTheme.space.l)
     Box(Modifier.fillMaxSize().background(c.bg)) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(bottom = CHOOSE_BOTTOM_SPACE)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(bottom = bottomSpace)) {
             Box(Modifier.padding(start = LectriceTheme.space.xs, top = LectriceTheme.space.xs)) { LectriceIconButton(LectriceIcons.ArrowBack, stringResource(R.string.common_back), onBack) }
             Column(Modifier.padding(horizontal = LectriceTheme.space.l)) {
                 Text(stringResource(R.string.choose_title), Modifier.padding(top = LectriceTheme.space.l).semantics { heading() }, style = LectriceTheme.type.titleL)
@@ -124,22 +136,32 @@ fun ChooseModelScreen(state: ModelSetupUiState, actions: ModelSetupActions, onIm
                 HintLine(LectriceIcons.Wifi, stringResource(R.string.choose_wifi), Modifier.padding(top = LectriceTheme.space.xs))
             }
         }
-        BottomButtons(Modifier.align(Alignment.BottomCenter)) {
+        BottomButtons(Modifier.align(Alignment.BottomCenter).onSizeChanged { bottomStackPx = it.height }) {
             PrimaryButton(
                 text = selected?.let { stringResource(R.string.choose_download, Sizes.format(it.downloadBytes)) } ?: stringResource(R.string.choose_disabled),
                 onClick = { selected?.let { actions.download(it.id) } },
                 enabled = selected != null,
             )
-            LectriceTextButton(
-                stringResource(R.string.choose_import),
-                onImportFile,
-                Modifier.align(Alignment.CenterHorizontally),
-                enabled = state.download == null && !state.importing,
-                leading = if (state.importing) ({ Spinner() }) else null,
-            )
+            ImportFromFile(state, onImportFile)
         }
         StatusBarScrim(Modifier.align(Alignment.TopCenter))
         state.dialog?.let { SetupDialogView(it, actions) }
+    }
+}
+
+/** "Import from a file…" and, while a file is being installed, the line that says so. */
+@Composable
+private fun ImportFromFile(state: ModelSetupUiState, onImportFile: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        LectriceTextButton(
+            stringResource(R.string.choose_import),
+            onImportFile,
+            enabled = state.canImport,
+            leading = if (state.importing) ({ Spinner() }) else null,
+        )
+        Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+            if (state.importing) Text(stringResource(R.string.choose_importing), style = LectriceTheme.type.bodyS, color = LectriceTheme.colors.fg2, textAlign = TextAlign.Center)
+        }
     }
 }
 
@@ -319,7 +341,7 @@ private fun ReadyView(state: ModelSetupUiState, actions: ModelSetupActions, onOp
 // ===== T2 =====
 
 @Composable
-fun ModelPageScreen(state: ModelSetupUiState, actions: ModelSetupActions, onBack: () -> Unit) {
+fun ModelPageScreen(state: ModelSetupUiState, actions: ModelSetupActions, onImportFile: () -> Unit, onBack: () -> Unit) {
     val c = LectriceTheme.colors
     Box(Modifier.fillMaxSize().background(c.bg)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -329,6 +351,7 @@ fun ModelPageScreen(state: ModelSetupUiState, actions: ModelSetupActions, onBack
                     ModelCardView(card) { ModelCardState(card, state.download?.takeIf { it.modelId == card.id }, actions) }
                 }
             }
+            ImportFromFile(state, onImportFile, Modifier.padding(start = LectriceTheme.space.l, top = LectriceTheme.space.m, end = LectriceTheme.space.l))
             Spacer(Modifier.navigationBarsPadding().height(48.dp))
         }
         StatusBarScrim(Modifier.align(Alignment.TopCenter))

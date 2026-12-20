@@ -34,14 +34,15 @@ class CoreLibraryRepository(private val context: Context, private val core: Rust
         try {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) {
-                    return@withContext PdfInfo(IncomingRules.displayName(cursor.string(OpenableColumns.DISPLAY_NAME), DEFAULT_NAME), cursor.long(OpenableColumns.SIZE))
+                    val name = IncomingRules.bestName(cursor.string(OpenableColumns.DISPLAY_NAME), source.displayName, uri.lastPathSegment, DEFAULT_NAME)
+                    return@withContext PdfInfo(name, cursor.long(OpenableColumns.SIZE))
                 }
             }
         } catch (error: RuntimeException) {
             // Another app's provider can answer with any exception or a cursor of another shape, not only SecurityException.
             throw LectriceError(ErrorName.FileUnreadable, error)
         }
-        PdfInfo(IncomingRules.displayName(uri.lastPathSegment?.substringAfterLast('/'), DEFAULT_NAME), null)
+        PdfInfo(IncomingRules.bestName(null, source.displayName, uri.lastPathSegment, DEFAULT_NAME), null)
     }
 
     override suspend fun importPdf(source: PdfSource, info: PdfInfo): ImportResult = withContext(Dispatchers.IO) {

@@ -40,8 +40,11 @@ interface LibraryRepository {
     suspend fun clearAudioCache(): Long
 }
 
-/** A file the user picked or shared, as the platform hands it over (a content URI string). */
-data class PdfSource(val uri: String)
+/**
+ * A file the user picked or shared, as the platform hands it over (a content URI string). [displayName]: the name the
+ * user was already shown, for a file whose provider doesn't tell one.
+ */
+data class PdfSource(val uri: String, val displayName: String? = null)
 
 data class PdfInfo(val displayName: String, val sizeBytes: Long?)
 

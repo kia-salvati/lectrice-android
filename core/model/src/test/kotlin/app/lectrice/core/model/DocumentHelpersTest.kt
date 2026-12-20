@@ -61,4 +61,9 @@ class DocumentHelpersTest {
         assertEquals("Ch. 1 · The Long Book", labels.mediaArtist("The Long Book"))
         assertEquals("33 % of chapter 1", labels.listenProgress(50))
     }
+
+    @Test
+    fun `one page is counted in the singular`() {
+        assertEquals(listOf("1 page", "2 pages"), listOf(1, 2).map(Pages::count))
+    }
 }

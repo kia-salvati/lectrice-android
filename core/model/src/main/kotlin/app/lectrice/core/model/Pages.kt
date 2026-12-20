@@ -4,6 +4,9 @@ package app.lectrice.core.model
 object Pages {
     fun labelLookup(pages: List<PageLabel>): Map<Int, String> = pages.associate { it.index to it.label }
 
+    /** "1 page", "18 pages" */
+    fun count(pages: Int): String = if (pages == 1) "1 page" else "$pages pages"
+
     /** The printed label of a PDF page, else its PDF number. */
     fun printedLabel(labels: Map<Int, String>, pageIndex: Int): String = labels[pageIndex] ?: pageIndex.toString()
 
