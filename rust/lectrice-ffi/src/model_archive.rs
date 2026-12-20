@@ -124,6 +124,29 @@ mod tests {
         assert_eq!(mode(target.join("espeak-ng-data/phontab")), FILE_MODE);
     }
 
+    /// The released archives themselves; skipped unless `LECTRICE_MODEL_ARCHIVES` names the folder that holds them.
+    #[test]
+    fn the_released_archives_unpack_to_their_kept_files() {
+        let Some(archives) = std::env::var_os("LECTRICE_MODEL_ARCHIVES").map(PathBuf::from) else { return };
+        let shared = ["voices.bin", "tokens.txt", "lexicon-us-en.txt", "lexicon-gb-en.txt", "espeak-ng-data", "LICENSE", "NOTICE", "README.md"];
+        // Root folder, model file, and the installed size in ModelCatalog.kt.
+        let models = [
+            ("kokoro-lectrice-q8-multi-lang-v1_0", "model.int8.onnx", 169_233_154),
+            ("kokoro-multi-lang-v1_0", "model.onnx", 384_089_462),
+            ("kokoro-lectrice-w8-multi-lang-v1_0", "model.int8.onnx", 169_078_421),
+        ];
+        for (root, model, bytes) in models {
+            let dir = tempfile::tempdir().unwrap();
+            let archive = archives.join(format!("{root}.tar.bz2"));
+            let keep = shared.iter().chain([&model]).map(ToString::to_string).collect();
+
+            let written = unpack_model_archive(archive.display().to_string(), root.into(), keep, dir.path().display().to_string()).unwrap();
+
+            assert_eq!(written, bytes, "{root}");
+            assert!(dir.path().join(model).is_file() && dir.path().join("espeak-ng-data/phontab").is_file(), "{root}");
+        }
+    }
+
     #[test]
     fn a_damaged_archive_is_refused() {
         let dir = tempfile::tempdir().unwrap();

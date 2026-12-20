@@ -281,6 +281,7 @@ private fun DownloadBanner(download: DownloadUi, modifier: Modifier) {
         download.error != null -> Banner(BannerKind.Err, LectriceIcons.Error, stringResource(download.error.downloadFailedMessage()), modifier)
         download.waitingForWifi -> Banner(BannerKind.Warn, LectriceIcons.Warning, stringResource(R.string.download_waiting_wifi), modifier)
         download.waitingForNetwork -> Banner(BannerKind.Warn, LectriceIcons.Warning, stringResource(R.string.download_waiting_network), modifier)
+        download.retryingSoon -> Banner(BannerKind.Warn, LectriceIcons.Warning, stringResource(R.string.download_retrying_soon), modifier)
     }
 }
 

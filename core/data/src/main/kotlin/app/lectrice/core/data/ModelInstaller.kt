@@ -98,7 +98,8 @@ class ModelInstaller(
 
     /**
      * Downloads (resuming), checks and installs. Suspends while there's no (allowed) network. Throws [LectriceError]:
-     * `StorageFull`, `ModelChecksumMismatch` (after one retry), `ModelDownloadFailed`. Cancelling keeps the part file
+     * `StorageFull`, `ModelChecksumMismatch` (after one retry), `ModelDownloadFailed`; any other name means the download
+     * is complete but couldn't be installed. Cancelling keeps the part file
      * (pause); [discard] deletes it.
      */
     suspend fun install(spec: ModelSpec, wifiOnly: Boolean) {
@@ -119,7 +120,13 @@ class ModelInstaller(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: HttpStatusException) {
+                // The server's file ends before ours does, so the part file isn't the start of the archive.
+                if (error.status == RANGE_NOT_SATISFIABLE && partFile(spec).delete()) {
+                    if (++mismatches >= MAX_MISMATCHES) throw LectriceError(ErrorName.ModelChecksumMismatch, error)
+                    continue
+                }
                 if (error.status in SERVER_ERRORS && ++transientFailures <= MAX_TRANSIENT_FAILURES) {
+                    report(spec, wifiOnly, retryingSoon = true)
                     delay(backoff)
                     backoff = (backoff * 2).coerceAtMost(MAX_BACKOFF_MS)
                     continue
@@ -132,17 +139,18 @@ class ModelInstaller(
             } catch (error: IOException) {
                 if (CoreLibraryRepository.isOutOfSpace(error)) throw LectriceError(ErrorName.StorageFull, error, spaceNeeded(spec))
                 Log.w(SCOPE, "download interrupted, retrying", error)
+                report(spec, wifiOnly, retryingSoon = true)
                 delay(backoff)
                 backoff = (backoff * 2).coerceAtMost(MAX_BACKOFF_MS)
                 continue
             }
-            if (sha256(partFile(spec)) != spec.archiveSha256) {
+            if (storageErrors(spec) { sha256(partFile(spec)) } != spec.archiveSha256) {
                 partFile(spec).delete()
                 if (++mismatches >= MAX_MISMATCHES) throw LectriceError(ErrorName.ModelChecksumMismatch)
                 Log.w(SCOPE, "archive hash mismatch, retrying id=${spec.info.id}")
                 continue
             }
-            installArchive(spec, partFile(spec))
+            storageErrors(spec) { installArchive(spec, partFile(spec)) }
             partFile(spec).delete()
             return
         }
@@ -171,13 +179,22 @@ class ModelInstaller(
         }
     }
 
+    /** After the last byte an [IOException] is about this phone's storage, not the network. */
+    private fun <T> storageErrors(spec: ModelSpec, block: () -> T): T = try {
+        block()
+    } catch (error: IOException) {
+        if (CoreLibraryRepository.isOutOfSpace(error)) throw LectriceError(ErrorName.StorageFull, error, spaceNeeded(spec))
+        throw LectriceError(ErrorName.StorageFailed, error)
+    }
+
     fun discard(spec: ModelSpec) {
         partFile(spec).delete()
     }
 
     private suspend fun download(spec: ModelSpec, wifiOnly: Boolean) {
         val part = partFile(spec)
-        var done = part.length()
+        val before = part.length()
+        var done = before
         if (done >= spec.info.downloadBytes) return
         val connection = connect(spec.url).apply {
             connectTimeout = CONNECT_TIMEOUT_MS
@@ -214,6 +231,8 @@ class ModelInstaller(
                     }
                 }
             }
+            // A connection that ended early goes on from here; one that brought nothing new leaves a file the checksum refuses.
+            if (done < spec.info.downloadBytes && done > before) throw IOException("the connection ended early")
         } finally {
             connection.disconnect()
         }
@@ -237,11 +256,11 @@ class ModelInstaller(
         Log.i(SCOPE, "model installed id=${spec.info.id}")
     }
 
-    private fun report(spec: ModelSpec, wifiOnly: Boolean, waitingForNetwork: Boolean) {
+    private fun report(spec: ModelSpec, wifiOnly: Boolean, waitingForNetwork: Boolean = false, retryingSoon: Boolean = false) {
         val done = downloadedBytes(spec)
         progressState.value = DownloadProgress(
             spec, done, spec.info.downloadBytes, null,
-            ModelInstallState.Downloading(done, spec.info.downloadBytes, paused = false, waitingForNetwork = waitingForNetwork, waitingForWifi = waitingForNetwork && wifiOnly),
+            ModelInstallState.Downloading(done, spec.info.downloadBytes, paused = false, waitingForNetwork = waitingForNetwork, waitingForWifi = waitingForNetwork && wifiOnly, retryingSoon = retryingSoon),
             wifiOnly,
         )
     }
@@ -301,6 +320,7 @@ class ModelInstaller(
         const val MAX_BACKOFF_MS = 5 * 60_000L
         const val MAX_TRANSIENT_FAILURES = 3
         const val MAX_MISMATCHES = 2
+        const val RANGE_NOT_SATISFIABLE = 416
         val SERVER_ERRORS = 500..599
     }
 }

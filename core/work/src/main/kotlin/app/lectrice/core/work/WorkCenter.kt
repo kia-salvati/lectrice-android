@@ -17,6 +17,7 @@ import app.lectrice.core.model.PauseReason
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.suspendRunCatching
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,9 +65,13 @@ class WorkCenter(
                 installer.publish(DownloadProgress(spec, spec.info.downloadBytes, spec.info.downloadBytes, null, ModelInstallState.Installed, wifiOnly))
                 if (engine.activeModel() == spec || settings.settings.value.activeModelId == null) settings.update { it.copy(activeModelId = spec.info.id) }
                 engine.modelChanged()
-            } catch (error: LectriceError) {
-                downloadError.value = error.name
-                installer.publish(DownloadProgress(spec, installer.downloadedBytes(spec), spec.info.downloadBytes, null, ModelInstallState.Failed(error.name), wifiOnly))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                // Anything unforeseen is shown too: uncaught here, it would close the app.
+                val name = (error as? LectriceError)?.name ?: ErrorName.Internal
+                downloadError.value = name
+                installer.publish(DownloadProgress(spec, installer.downloadedBytes(spec), spec.info.downloadBytes, null, ModelInstallState.Failed(name), wifiOnly))
                 engine.setDownloading(null)
                 Log.w(SCOPE, "download failed", error)
             }

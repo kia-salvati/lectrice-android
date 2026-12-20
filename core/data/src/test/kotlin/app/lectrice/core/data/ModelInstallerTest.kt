@@ -67,9 +67,23 @@ class ModelInstallerTest {
         val name = failure { installer.install(spec, wifiOnly = false) }
 
         assertEquals(ErrorName.ModelChecksumMismatch, name)
-        assertEquals(listOf("bytes=5-", null), server.ranges)
+        // Each copy is continued while it grows, and given up when the server has no more for it.
+        assertEquals(listOf("bytes=5-", "bytes=15-", "bytes=20-", null, "bytes=20-"), server.ranges)
         assertFalse(installer.partFile(spec).exists())
         assertEquals(emptyList<ModelSpec>(), unpacked)
+    }
+
+    @Test
+    fun `a server whose file ends before the part file is asked from the start again`() = runTest {
+        val server = Server(listOf(416 to ByteArray(0), HttpURLConnection.HTTP_OK to ByteArray(20)))
+        val installer = installer(server)
+        installer.partFile(spec).apply { parentFile.mkdirs() }.writeBytes(ByteArray(5))
+
+        val name = failure { installer.install(spec, wifiOnly = false) }
+
+        assertEquals(ErrorName.ModelChecksumMismatch, name)
+        assertEquals(listOf("bytes=5-", null, "bytes=20-"), server.ranges)
+        assertFalse(installer.partFile(spec).exists())
     }
 
     @Test
