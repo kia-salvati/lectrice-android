@@ -116,7 +116,17 @@ class ReaderViewModelTest {
         assertEquals(ReaderMessage.AudiobookFailed(ErrorName.AudiobookNotLectrice), model.uiState.value.message)
         assertNull(playback.source)
     }
+
+    @Test
+    fun `a figure's file comes from the library and a missing one gives nothing`() = runTest(dispatcher) {
+        val model = viewModel()
+
+        assertEquals(listOf<Byte>(7), model.figureBytes("fig-1")?.toList())
+        assertNull(model.figureBytes(GONE_IMAGE))
+    }
 }
+
+private const val GONE_IMAGE = "fig-gone"
 
 /** Records [open]; the state follows it like the real player (paused at the start sentence). */
 private class OpeningPlayback : PlaybackControllerFake() {
@@ -151,6 +161,7 @@ private class FakeLibrary(private val document: Document, private val missing: B
     override suspend fun listRecent(limit: Int, offset: Int) = SummaryPage(listOf(summary), 1, limit, offset)
     override suspend fun describe(source: PdfSource) = PdfInfo("invented.pdf", null)
     override suspend fun importPdf(source: PdfSource, info: PdfInfo) = ImportResult(summary, alreadyInLibrary = false)
+    override suspend fun figureImage(documentId: String, imageId: String): ByteArray = if (imageId == GONE_IMAGE) throw LectriceError(ErrorName.ImageNotFound) else byteArrayOf(7)
     override suspend fun getDocument(documentId: String, markOpened: Boolean): Document = if (missing) throw LectriceError(ErrorName.DocumentNotFound) else document
     override suspend fun summary(documentId: String) = if (missing) throw LectriceError(ErrorName.DocumentNotFound) else summary
     override suspend fun playbackOrder(documentId: String, readSkipped: Boolean) = (0 until 6).toList()

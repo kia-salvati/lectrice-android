@@ -4,6 +4,7 @@ import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.AudiobookKind
 import app.lectrice.core.model.AudiobookMode
 import app.lectrice.core.model.BlockKind
+import app.lectrice.core.model.FigureImage
 import app.lectrice.core.model.PrepareScope
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.PlaybackSpeed
@@ -32,7 +33,12 @@ data class ReaderBlock(
     /** Page chips: before the block (code/table), or before a sentence (sentence id → chip). */
     val chipBeforeBlock: PageChip?,
     val chipsBeforeSentence: Map<Int, PageChip>,
+    /** Figures only: what to draw. */
+    val figure: ReaderFigure? = null,
 )
+
+/** A figure as the reader draws it. Without an [image] a short note names [pageLabel] instead. */
+data class ReaderFigure(val image: FigureImage?, val caption: String?, val pageLabel: String)
 
 /** "p. 265"; TalkBack also says "PDF page 279" when [pdfPage] differs from the label. */
 data class PageChip(val label: String, val pdfPage: Int)
@@ -280,4 +286,6 @@ interface ReaderActions : PrepareActions, AudiobookSourceActions {
     fun openModelSetup()
     /** The helper row (or its "Fix") opens Settings → Computer helper. */
     fun openComputerHelper()
+    /** The file of one of this book's figures (PNG or JPEG); null when it can't be read. */
+    suspend fun figureBytes(imageId: String): ByteArray?
 }

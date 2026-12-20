@@ -12,6 +12,11 @@
     <string name="reader_back_to_current_a11y">Back to current sentence</string>
     <string name="reader_code_block_a11y">Code example</string>
     <string name="reader_table_block_a11y">Table</string>
+    <string name="reader_figure_missing">This image couldn’t be shown. It’s on page %1$s of the PDF.</string>
+    <string name="reader_figure_a11y">Figure on page %1$s</string>
+    <string name="reader_figure_enlarge">Enlarge</string>
+    <string name="reader_figure_close">Close</string>
+    <string name="reader_figure_zoom_hint">Pinch or double-tap to zoom</string>
     <string name="reader_snack_skipped">Couldn’t read one sentence, so it was skipped.</string>
     <string name="reader_snack_prepare_queued">Lectrice will prepare this chapter while the phone charges.</string>
     <string name="reader_snack_book_gone">This book isn’t in the library any more.</string>

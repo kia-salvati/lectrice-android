@@ -50,6 +50,12 @@ data class TokenSet(
     val tiles: List<Long>,
     val onTiles: List<Long>,
     val isDark: Boolean,
+    /** Figures: the paper under a picture and the viewer's backdrop, text and Close button. The same in every theme. */
+    val figurePaper: Long = 0xFFFFFFFF,
+    val viewerBackdrop: Long = 0xE0000000,
+    val viewerFg: Long = 0xFFE8E6E1,
+    val viewerControl: Long = 0x66000000,
+    val viewerControlLine: Long = 0x66FFFFFF,
 )
 
 object Tokens {
@@ -115,6 +121,11 @@ class LectriceColors(set: TokenSet) {
     val tiles = set.tiles.map(::Color)
     val onTiles = set.onTiles.map(::Color)
     val isDark = set.isDark
+    val figurePaper = Color(set.figurePaper)
+    val viewerBackdrop = Color(set.viewerBackdrop)
+    val viewerFg = Color(set.viewerFg)
+    val viewerControl = Color(set.viewerControl)
+    val viewerControlLine = Color(set.viewerControlLine)
 
     fun tile(hue: Int): Color = tiles[hue.mod(tiles.size)]
 

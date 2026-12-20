@@ -1,6 +1,8 @@
 package app.lectrice.feature.reader
 
 import android.app.KeyguardManager
+import android.content.ComponentCallbacks2
+import android.content.res.Configuration
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -125,6 +127,22 @@ fun ReaderScreen(
     val scrubber = remember(density) { ScrubberState(density) }
     val listState = rememberLazyListState()
     val layouts = remember { ReaderLayouts() }
+    val pictures = remember(actions) { FigurePictures({ actions.figureBytes(it) }) }
+    DisposableEffect(context, pictures) {
+        val app = context.applicationContext
+        // Any trim call (low memory, or the app is no longer on screen) empties the cache: it is rebuilt from the files.
+        val callbacks = object : ComponentCallbacks2 {
+            override fun onTrimMemory(level: Int) = pictures.clear()
+            @Deprecated("Deprecated in Java")
+            override fun onLowMemory() = pictures.clear()
+            override fun onConfigurationChanged(newConfig: Configuration) = Unit
+        }
+        app.registerComponentCallbacks(callbacks)
+        onDispose {
+            app.unregisterComponentCallbacks(callbacks)
+            pictures.clear()
+        }
+    }
 
     val player = state.player
     val playing = player?.isPlaying == true
@@ -252,9 +270,9 @@ fun ReaderScreen(
         val pillHeight = if (tall) PILL_HEIGHT_TALL else PILL_HEIGHT
         val abovePill = navInset + PILL_BOTTOM + pillHeight + 12.dp
 
-        // Everything the open Listen view covers stays out of the accessibility tree.
-        val listenCovers = state.listen != null && ui.listenFullyOpen
-        Box(Modifier.fillMaxSize().then(if (listenCovers) Modifier.clearAndSetSemantics { } else Modifier)) {
+        // Everything the open Listen view or the figure viewer covers stays out of the accessibility tree.
+        val covered = (state.listen != null && ui.listenFullyOpen) || ui.openFigure != null
+        Box(Modifier.fillMaxSize().then(if (covered) Modifier.clearAndSetSemantics { } else Modifier)) {
             when (content) {
                 ReaderContent.Loading -> LoadingView()
                 ReaderContent.Recleaning -> RecleaningView()
@@ -276,6 +294,8 @@ fun ReaderScreen(
                     scrollConnection = scrollConnection,
                     onTapSentence = { ui.follow = true; actions.jumpToSentence(it) },
                     onTapBlock = { ui.follow = true; actions.tapBlock(it) },
+                    pictures = pictures,
+                    onOpenFigure = { ui.openFigure = it },
                 )
             }
             // Opaque behind the status bar, then a short fade, so the text never meets the clock.
@@ -320,6 +340,7 @@ fun ReaderScreen(
 
         ListenLayer(state, actions, ui, scrubber, ::whenUnlocked)
         ReaderSheets(state, actions, ui, scrubber, onPickAudiobook, exportPage)
+        FigureLayer(ready?.blocks, ui, pictures)
 
         if (scrubber.open) {
             BackHandler { scrubber.close() }
@@ -407,6 +428,20 @@ private fun ListenLayer(state: ReaderUiState, actions: ReaderActions, ui: Reader
             )
         },
     )
+}
+
+/** The figure viewer over everything else. The open figure is kept by block id, so it comes back after a rotation. */
+@Composable
+private fun FigureLayer(blocks: List<ReaderBlock>?, ui: ReaderScreenState, pictures: FigurePictures) {
+    val blockId = ui.openFigure ?: return
+    if (blocks == null) return
+    val figure = remember(blocks, blockId) { blocks.firstOrNull { it.id == blockId }?.figure }
+    val image = FigureMath.drawable(figure?.image)
+    if (figure == null || image == null) {
+        LaunchedEffect(blockId) { ui.openFigure = null }
+        return
+    }
+    FigureViewer(figure, image, pictures, onClose = { ui.openFigure = null })
 }
 
 @Composable

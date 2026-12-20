@@ -107,6 +107,9 @@ internal fun ReaderText(
     scrollConnection: NestedScrollConnection,
     onTapSentence: (Int) -> Unit,
     onTapBlock: (Int) -> Unit,
+    pictures: FigurePictures,
+    /** A tap on a figure, by block id. */
+    onOpenFigure: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val styles = rememberReaderStyles(textSize)
@@ -122,6 +125,7 @@ internal fun ReaderText(
                 }
                 when (block.kind) {
                     BlockKind.Code, BlockKind.Table -> BoxBlock(block, styles, readSkipped, highlighted, layouts, onTapBlock)
+                    BlockKind.Figure -> FigureBlock(block, pictures, onOpenFigure)
                     else -> TextBlock(block, styles, readSkipped, highlighted, layouts, onTapSentence, onTapBlock)
                 }
             }
@@ -403,8 +407,8 @@ private const val CHIP_HEIGHT_SP = 20
 private const val BULLET = "•"
 /** A no-break space: the number never wraps away from "p.". */
 private const val PAGE_PREFIX = "p.\u00A0"
-private val SIDE_PADDING = 16.dp
-private val PARAGRAPH_GAP = 16.dp
+internal val SIDE_PADDING = 16.dp
+internal val PARAGRAPH_GAP = 16.dp
 private val LIST_INDENT = 24.dp
 private val LIST_BULLET_OFFSET = 8.dp
 private val CHIP_MARGIN = 6.dp

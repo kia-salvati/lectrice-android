@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
 internal enum class ReaderSheet { None, Player, Chapters, Speed, Sleep, AudioSource }
 
 /**
- * The reader's screen state: which sheet is open, follow-scroll, the collapsed pill and the Listen view. The values
+ * The reader's screen state: which sheet or figure is open, follow-scroll, the collapsed pill and the Listen view. The values
  * handed in are saved with the screen, so the reader and the Listen view come back after the process was killed.
  */
 @Stable
@@ -38,6 +38,7 @@ internal class ReaderScreenState(
     follow: MutableState<Boolean>,
     voiceFailedHidden: MutableState<Boolean>,
     hintShown: MutableState<Boolean>,
+    openFigure: MutableState<Int?>,
     private val scope: CoroutineScope,
     private val reducedMotion: State<Boolean>,
     private val onListenViewChanged: State<(Boolean) -> Unit>,
@@ -50,6 +51,9 @@ internal class ReaderScreenState(
     var follow by follow
     var voiceFailedHidden by voiceFailedHidden
     var hintShown by hintShown
+
+    /** The block id of the figure the viewer shows, if any. */
+    var openFigure by openFigure
 
     // A restored screen comes back with the Listen view already open, so it starts fully open instead of at the pill.
     val listenProgress = Animatable(if (listenOpen.value) 1f else 0f)
@@ -107,8 +111,9 @@ internal fun rememberReaderScreenState(onListenViewChanged: (Boolean) -> Unit): 
     val follow = rememberSaveable { mutableStateOf(true) }
     val voiceFailedHidden = rememberSaveable { mutableStateOf(false) }
     val hintShown = rememberSaveable { mutableStateOf(false) }
+    val openFigure = rememberSaveable { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
     val reducedMotion = rememberUpdatedState(LocalReducedMotion.current)
     val listenChanged = rememberUpdatedState(onListenViewChanged)
-    return remember { ReaderScreenState(sheet, exportOpen, listenOpen, collapsed, follow, voiceFailedHidden, hintShown, scope, reducedMotion, listenChanged) }
+    return remember { ReaderScreenState(sheet, exportOpen, listenOpen, collapsed, follow, voiceFailedHidden, hintShown, openFigure, scope, reducedMotion, listenChanged) }
 }

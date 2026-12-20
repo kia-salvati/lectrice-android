@@ -327,6 +327,8 @@ class ReaderViewModel(
 
     override fun jumpToSentence(sentenceId: Int) = jump(order?.resolvePlayable(sentenceId) ?: sentenceId)
 
+    override suspend fun figureBytes(imageId: String): ByteArray? = suspendRunCatching { library.figureImage(documentId, imageId) }.getOrNull()
+
     override fun tapBlock(blockIndex: Int) {
         val currentOrder = order ?: return
         currentOrder.firstPlayableFromBlock(blockIndex)?.let(::jump)

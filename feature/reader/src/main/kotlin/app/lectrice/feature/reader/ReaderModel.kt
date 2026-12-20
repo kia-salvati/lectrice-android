@@ -1,5 +1,6 @@
 package app.lectrice.feature.reader
 
+import app.lectrice.core.model.Block
 import app.lectrice.core.model.BlockKind
 import app.lectrice.core.model.Document
 import app.lectrice.core.model.Pages
@@ -23,10 +24,15 @@ internal object ReaderModel {
                 boxText = if (isBox) block.text ?: block.sentences.joinToString(" ") { it.text } else null,
                 cue = block.cue?.let { ReaderSentence(it.id, it.text) },
                 chipBeforeBlock = if (block.id in plan.beforeBlock) chip(block.pageIndex) else null,
+                figure = if (block.kind == BlockKind.Figure) ReaderFigure(block.image, captionAfter(document.blocks, index), Pages.printedLabel(pageLabels, block.pageIndex)) else null,
                 chipsBeforeSentence = if (isBox) emptyMap() else block.sentences.filter { it.id in plan.beforeSentence }.associate { it.id to chip(it.pageIndex) },
             )
         }
     }
+
+    /** The caption right after a figure is also its description for TalkBack. */
+    private fun captionAfter(blocks: List<Block>, index: Int): String? =
+        blocks.getOrNull(index + 1)?.takeIf { it.kind == BlockKind.Caption }?.sentences?.joinToString(" ") { it.text }?.takeIf { it.isNotBlank() }
 
     fun outline(document: Document, pageLabels: Map<Int, String>, currentSentenceId: Int?): List<OutlineRow> {
         val path = Toc.location(document.toc, currentSentenceId)?.path.orEmpty().toSet()
