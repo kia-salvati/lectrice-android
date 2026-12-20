@@ -73,6 +73,21 @@ class PositionSaverTest {
         assertEquals(listOf("d" to 1, "d" to 3, "other" to 7), library.saves)
     }
 
+    /** The app can be killed at any moment; the place on disk is then the sentence that was playing. */
+    @Test
+    fun whateverMomentTheAppIsKilledTheSavedPlaceIsTheSentencePlaying() = runTest {
+        val library = RecordingLibrary(writeMs = WRITE_MS)
+        val saver = PositionSaver(library, backgroundScope)
+        for (sentence in 1..5) {
+            saver.playingAt("d", sentence)
+            advanceTimeBy(WRITE_MS + 1)
+            repeat(30) {
+                assertEquals("d" to sentence, library.saves.last())
+                advanceTimeBy(100)
+            }
+        }
+    }
+
     @Test
     fun saveNowFlushesAtOnceAndSkipsRepeats() = runTest {
         val library = RecordingLibrary()
@@ -86,6 +101,9 @@ class PositionSaverTest {
     }
 }
 
+/** What a write to disk takes. */
+private const val WRITE_MS = 20L
+
 /** A repository whose calls fail: tests override only what they use. */
 object NotUsed : LibraryRepository {
     override suspend fun listRecent(limit: Int, offset: Int) = error("unused")
@@ -94,7 +112,7 @@ object NotUsed : LibraryRepository {
     override suspend fun getDocument(documentId: String, markOpened: Boolean) = error("unused")
     override suspend fun figureImage(documentId: String, imageId: String) = error("unused")
     override suspend fun summary(documentId: String) = error("unused")
-    override suspend fun playbackOrder(documentId: String, readSkipped: Boolean) = error("unused")
+    override suspend fun playbackOrder(documentId: String, readAloud: ReadAloud) = error("unused")
     override suspend fun savePosition(documentId: String, sentenceId: Int) = error("unused")
     override suspend fun currentCleanerVersion() = error("unused")
     override suspend fun removeDocument(documentId: String) = error("unused")

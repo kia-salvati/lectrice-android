@@ -20,6 +20,7 @@ import app.lectrice.core.model.PauseReason
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.Progress
+import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.Sizes
 import app.lectrice.core.model.SystemPauseCause
@@ -96,7 +97,7 @@ data class ExportUiState(
     /** "This export uses the full-quality model. While you listen, it waits and continues when you stop." */
     val qualityNote: String? = null,
     val speed: PlaybackSpeed = PlaybackSpeed.X1,
-    val readSkipped: Boolean = false,
+    val readAloud: ReadAloud = ReadAloud(),
     val footer: ExportFooter? = null,
     val rangeChoices: List<RangeChoice> = emptyList(),
     val rangeFrom: Int = 0,
@@ -127,6 +128,7 @@ interface ExportActions {
     fun downloadModel(modelId: String)
     fun setSpeed(speed: PlaybackSpeed)
     fun setReadSkipped(readSkipped: Boolean)
+    fun setReadFootnotes(readFootnotes: Boolean)
     fun start()
     fun openPart()
     fun backToChoose()
@@ -180,7 +182,7 @@ class ExportViewModel(
     init {
         val listening = settings.bookListening(document.id)
         val active = models.statuses.value.firstOrNull { it.inUse }?.model?.id ?: models.statuses.value.firstOrNull()?.model?.id.orEmpty()
-        state.update { it.copy(voiceId = listening.voiceId, modelId = active, readSkipped = settings.settings.value.readSkipped) }
+        state.update { it.copy(voiceId = listening.voiceId, modelId = active, readAloud = settings.settings.value.readAloud) }
         viewModelScope.launch { state.update { it.copy(voices = suspendRunCatching { voices.listVoices() }.getOrDefault(emptyList())) } }
         viewModelScope.launch { platform.sampleState.collect { sample -> state.update { it.copy(voiceSample = sample) } } }
         viewModelScope.launch {
@@ -355,7 +357,7 @@ class ExportViewModel(
         documentId = document.id,
         voiceId = current.voiceId,
         modelId = current.modelId,
-        readSkipped = current.readSkipped,
+        readAloud = current.readAloud,
         speed = current.speed,
         range = range,
         rangeLabel = range?.let { rangeLabel(current.rangeFrom, current.rangeTo) },
@@ -382,7 +384,12 @@ class ExportViewModel(
     }
 
     override fun setReadSkipped(readSkipped: Boolean) {
-        state.update { it.copy(readSkipped = readSkipped) }
+        state.update { it.copy(readAloud = it.readAloud.copy(skippedBlocks = readSkipped)) }
+        recompute()
+    }
+
+    override fun setReadFootnotes(readFootnotes: Boolean) {
+        state.update { it.copy(readAloud = it.readAloud.copy(footnotes = readFootnotes)) }
         recompute()
     }
 

@@ -8,6 +8,7 @@ import app.lectrice.core.model.FigureImage
 import app.lectrice.core.model.PrepareScope
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.PlaybackSpeed
+import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.VoiceSampleState
 import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.SleepTimer
@@ -89,7 +90,7 @@ data class PlayerInfo(
     val canPreviousSection: Boolean,
     val canNextSection: Boolean,
     val voice: Voice?,
-    val readSkipped: Boolean,
+    val readAloud: ReadAloud,
     /** File 23: the book's linked audiobook (the sheet's "Audio" row and the B2 sheet); null when it has none. */
     val audiobook: AudiobookUi? = null,
 )
@@ -275,6 +276,7 @@ interface ReaderActions : PrepareActions, AudiobookSourceActions {
     fun setVoice(voiceId: String)
     fun playVoiceSample(voiceId: String)
     fun setReadSkipped(readSkipped: Boolean)
+    fun setReadFootnotes(readFootnotes: Boolean)
     fun setSleep(timer: SleepTimer)
     fun searchOutline(query: String): List<OutlineRow>
     fun pillHintDone()

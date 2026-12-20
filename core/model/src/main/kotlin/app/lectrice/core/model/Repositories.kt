@@ -20,7 +20,7 @@ interface LibraryRepository {
     suspend fun summary(documentId: String): DocumentSummary
 
     /** The ids the player reads, in order (core `playback_order`). */
-    suspend fun playbackOrder(documentId: String, readSkipped: Boolean): List<Int>
+    suspend fun playbackOrder(documentId: String, readAloud: ReadAloud): List<Int>
 
     suspend fun savePosition(documentId: String, sentenceId: Int)
 

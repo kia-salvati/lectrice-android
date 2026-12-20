@@ -82,6 +82,7 @@ class ModelInstaller(
 
     /** A paused download can hang in a read for some seconds more; a resumed one must not write the part file meanwhile. */
     private val installing = Mutex()
+    private val importing = Any()
 
     private val partsDir: File get() = File(models.root, ".download")
 
@@ -177,10 +178,10 @@ class ModelInstaller(
     /**
      * "Import from a file…": a model archive the user picked, identified by its SHA-256. Returns the model it is.
      * A file larger than the largest known archive can't be one, so the copy stops there. One import at a time: they
-     * share the copy's file.
+     * share the copy's file. Their lock is not the one of [installArchive]: another app that stalls while it hands over the
+     * file holds up the next import, but not a download that is ready to be installed.
      */
-    @Synchronized
-    fun importArchive(input: () -> InputStream): ModelSpec {
+    fun importArchive(input: () -> InputStream): ModelSpec = synchronized(importing) {
         partsDir.mkdirs()
         val temp = File(partsDir, "import.tar.bz2")
         try {
@@ -189,7 +190,7 @@ class ModelInstaller(
             val spec = ModelSpec.entries.firstOrNull { it.archiveSha256 == hash } ?: throw LectriceError(ErrorName.ModelChecksumMismatch)
             if (freeBytes() < spec.info.installedBytes + WORK_MARGIN_BYTES) throw LectriceError(ErrorName.StorageFull, bytes = spec.info.installedBytes + WORK_MARGIN_BYTES)
             installArchive(spec, temp)
-            return spec
+            spec
         } catch (error: TooLargeException) {
             throw LectriceError(ErrorName.ModelChecksumMismatch, error)
         } catch (error: IOException) {

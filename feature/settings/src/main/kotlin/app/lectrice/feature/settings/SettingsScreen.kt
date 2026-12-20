@@ -79,7 +79,9 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, onBack: () 
             ListRow(stringResource(R.string.settings_default_voice), subtitle = state.defaultVoiceSummary, onClick = { sheet = SettingsSheet.Voice }, trailing = { ChevronRight() })
             ListRow(stringResource(R.string.settings_default_speed), subtitle = settings.defaultSpeed.label, onClick = { sheet = SettingsSheet.Speed }, trailing = { ChevronRight() })
             val readCode = stringResource(R.string.settings_read_code)
-            ListRow(readCode, trailing = { LectriceSwitch(settings.readSkipped, actions::setReadSkipped, contentDescription = readCode) })
+            ListRow(readCode, trailing = { LectriceSwitch(settings.readAloud.skippedBlocks, actions::setReadSkipped, contentDescription = readCode) })
+            val readFootnotes = stringResource(R.string.settings_read_footnotes)
+            ListRow(readFootnotes, trailing = { LectriceSwitch(settings.readAloud.footnotes, actions::setReadFootnotes, contentDescription = readFootnotes) })
             ListRow(
                 stringResource(R.string.settings_read_ahead),
                 subtitle = stringResource(R.string.settings_read_ahead_value, settings.readAhead.minutes),

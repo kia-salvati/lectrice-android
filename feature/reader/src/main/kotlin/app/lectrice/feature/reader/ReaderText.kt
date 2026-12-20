@@ -72,6 +72,7 @@ import app.lectrice.core.designsystem.endFade
 import app.lectrice.core.model.BlockKind
 import app.lectrice.core.model.ListItems
 import app.lectrice.core.model.TextSize
+import kotlin.math.ceil
 
 /** Where a sentence sits inside a block's text. */
 internal class SentenceRange(val id: Int, val start: Int, val end: Int)
@@ -135,15 +136,17 @@ internal fun ReaderText(
     }
 }
 
-internal class ReaderStyles(val paragraph: TextStyle, val h1: TextStyle, val h2: TextStyle, val h3: TextStyle, val caption: TextStyle, val code: TextStyle, val cue: TextStyle)
+internal class ReaderStyles(val paragraph: TextStyle, val h1: TextStyle, val h2: TextStyle, val h3: TextStyle, val footnote: TextStyle, val caption: TextStyle, val code: TextStyle, val cue: TextStyle)
 
 @Composable
 private fun rememberReaderStyles(textSize: TextSize): ReaderStyles {
     val type = LectriceTheme.type
     return remember(textSize, type) {
         val scale = textSize.scale
+        val footnoteSp = ceil(textSize.paragraphSp * FOOTNOTE_SCALE).coerceAtLeast(FOOTNOTE_MIN_SP)
         ReaderStyles(
             paragraph = type.serif(textSize.paragraphSp.sp, (textSize.paragraphSp * LINE_HEIGHT_FACTOR).sp),
+            footnote = type.serif(footnoteSp.sp, (footnoteSp * LINE_HEIGHT_FACTOR).sp),
             h1 = type.serif((H1_SP * scale).sp, (H1_LINE_SP * scale).sp, FontWeight.SemiBold),
             h2 = type.serif((H2_SP * scale).sp, (H2_LINE_SP * scale).sp, FontWeight.SemiBold),
             h3 = type.serif((H3_SP * scale).sp, (H3_LINE_SP * scale).sp, FontWeight.Bold),
@@ -178,6 +181,7 @@ private fun TextBlock(
             else -> styles.h3
         }
         BlockKind.Caption -> styles.caption
+        BlockKind.Footnote -> styles.footnote
         else -> styles.paragraph
     }
     val built = remember(block, style, chipStyle, density) {
@@ -222,6 +226,7 @@ private fun TextBlock(
     val firstSentence = block.sentences.firstOrNull()?.id
     val tapSentence: (Int) -> Unit = if (block.kind == BlockKind.Caption) ({ onTapBlock(block.index) }) else onTapSentence
     val isList = block.kind == BlockKind.ListItem
+    val isQuiet = block.kind == BlockKind.Caption || block.kind == BlockKind.Footnote
     // Its own number stands where the bullet would; the lines after the first hang at the text edge of bulleted items.
     val isNumbered = isList && block.sentences.firstOrNull()?.let { ListItems.hasOwnMarker(it.text) } == true
     val textStyle = if (isNumbered) style.copy(textIndent = TextIndent(restLine = with(density) { (LIST_INDENT - LIST_BULLET_OFFSET).toSp() })) else style
@@ -236,7 +241,7 @@ private fun TextBlock(
         if (isList && !isNumbered) Text(BULLET, Modifier.padding(start = LIST_BULLET_OFFSET), style = style, color = c.fg)
         HighlightedText(
             text = text,
-            style = textStyle.copy(color = if (block.kind == BlockKind.Caption) c.fg2 else c.fg),
+            style = textStyle.copy(color = if (isQuiet) c.fg2 else c.fg),
             inline = built.inline,
             ranges = built.ranges,
             chips = built.chips,
@@ -246,7 +251,7 @@ private fun TextBlock(
             onTapSentence = tapSentence,
             modifier = when {
                 isNumbered -> Modifier.padding(start = LIST_BULLET_OFFSET)
-                isList -> Modifier.padding(start = LIST_INDENT)
+                isList || block.kind == BlockKind.Footnote -> Modifier.padding(start = LIST_INDENT)
                 else -> Modifier
             },
         )
@@ -406,6 +411,8 @@ private fun headingBottomGap(level: Int): Dp = when (level) {
 }
 
 private const val LINE_HEIGHT_FACTOR = 1.68f
+private const val FOOTNOTE_SCALE = 0.82f
+private const val FOOTNOTE_MIN_SP = 12f
 private const val H1_SP = 26f
 private const val H1_LINE_SP = 34f
 private const val H2_SP = 22f

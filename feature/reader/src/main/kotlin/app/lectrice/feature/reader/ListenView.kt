@@ -300,7 +300,7 @@ private fun Teleprompter(state: ReaderUiState, actions: ReaderActions, modifier:
     val glidePx = with(density) { GLIDE_DISTANCE.toPx() }
     val swipePx = with(density) { SWIPE_DISTANCE.toPx() }
     val slop = with(density) { SWIPE_SLOP.toPx() }
-    val readSkipped = player.readSkipped
+    val readSkipped = player.readAloud.skippedBlocks
     val finished = player.status == PlaybackStatus.Finished
     val nextLabel = stringResource(R.string.pill_next)
     val previousLabel = stringResource(R.string.pill_previous)

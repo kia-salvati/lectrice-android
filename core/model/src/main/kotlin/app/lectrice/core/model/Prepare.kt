@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 data class PrepareRequest(
     val documentId: String,
     val voiceId: String,
-    val readSkipped: Boolean,
+    val readAloud: ReadAloud,
     val fromSentence: Int,
     val toSentence: Int,
     /** "Ch. 9": what "Ready up to …" names. */

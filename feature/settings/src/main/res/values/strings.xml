@@ -19,6 +19,7 @@
     <string name="settings_default_voice">Default voice</string>
     <string name="settings_default_speed">Default speed</string>
     <string name="settings_read_code">Read code &amp; tables aloud</string>
+    <string name="settings_read_footnotes">Read footnotes aloud</string>
     <string name="settings_read_ahead">Read ahead</string>
     <string name="settings_read_ahead_value">%1$d min of listening</string>
     <string name="settings_lock_sentence">Sentence on the lock screen</string>

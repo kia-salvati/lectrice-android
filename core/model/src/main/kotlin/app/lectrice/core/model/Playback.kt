@@ -38,7 +38,7 @@ data class PlaybackState(
     val status: PlaybackStatus = PlaybackStatus.Idle,
     val speed: PlaybackSpeed = PlaybackSpeed.DEFAULT,
     val voiceId: String = Voices.DEFAULT_VOICE_ID,
-    val readSkipped: Boolean = false,
+    val readAloud: ReadAloud = ReadAloud(),
     val sleep: SleepTimer = SleepTimer.Off,
     /** Estimated 1× audio already made after the current sentence (core C25). */
     val readyAheadMs: Long = 0,
@@ -79,7 +79,7 @@ interface PlaybackController {
 
     fun setVoice(voiceId: String)
 
-    fun setReadSkipped(readSkipped: Boolean)
+    fun setReadAloud(readAloud: ReadAloud)
 
     fun setSleepTimer(timer: SleepTimer)
 

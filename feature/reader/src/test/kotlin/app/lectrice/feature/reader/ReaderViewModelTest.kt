@@ -19,6 +19,7 @@ import app.lectrice.core.model.PrepareController
 import app.lectrice.core.model.PrepareRequest
 import app.lectrice.core.model.PrepareScope
 import app.lectrice.core.model.PrepareState
+import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.StorageUsage
 import app.lectrice.core.model.SummaryPage
 import app.lectrice.core.model.TocEntry
@@ -164,7 +165,7 @@ private class FakeLibrary(private val document: Document, private val missing: B
     override suspend fun figureImage(documentId: String, imageId: String): ByteArray = if (imageId == GONE_IMAGE) throw LectriceError(ErrorName.ImageNotFound) else byteArrayOf(7)
     override suspend fun getDocument(documentId: String, markOpened: Boolean): Document = if (missing) throw LectriceError(ErrorName.DocumentNotFound) else document
     override suspend fun summary(documentId: String) = if (missing) throw LectriceError(ErrorName.DocumentNotFound) else summary
-    override suspend fun playbackOrder(documentId: String, readSkipped: Boolean) = (0 until 6).toList()
+    override suspend fun playbackOrder(documentId: String, readAloud: ReadAloud) = (0 until 6).toList()
     override suspend fun savePosition(documentId: String, sentenceId: Int) = Unit
     override suspend fun currentCleanerVersion() = document.cleanerVersion
     override suspend fun removeDocument(documentId: String) = Unit

@@ -240,7 +240,14 @@ private fun ChooseBody(state: ExportUiState, actions: ExportActions) {
     Row(Modifier.fillMaxWidth().padding(top = LectriceTheme.space.s).heightIn(min = LectriceTheme.size.touch), horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.l), verticalAlignment = Alignment.CenterVertically) {
         LectriceIcon(LectriceIcons.MenuBook, null)
         Text(readCode, Modifier.weight(1f), style = LectriceTheme.type.rowTitle)
-        LectriceSwitch(state.readSkipped, actions::setReadSkipped, contentDescription = readCode)
+        LectriceSwitch(state.readAloud.skippedBlocks, actions::setReadSkipped, contentDescription = readCode)
+    }
+
+    val readFootnotes = stringResource(R.string.sheet_read_footnotes)
+    Row(Modifier.fillMaxWidth().padding(top = LectriceTheme.space.s).heightIn(min = LectriceTheme.size.touch), horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.l), verticalAlignment = Alignment.CenterVertically) {
+        LectriceIcon(LectriceIcons.Description, null)
+        Text(readFootnotes, Modifier.weight(1f), style = LectriceTheme.type.rowTitle)
+        LectriceSwitch(state.readAloud.footnotes, actions::setReadFootnotes, contentDescription = readFootnotes)
     }
 
     Row(Modifier.fillMaxWidth().padding(top = LectriceTheme.space.s, bottom = LectriceTheme.space.l).clip(RoundedCornerShape(12.dp)).background(c.bg).padding(horizontal = LectriceTheme.space.l, vertical = LectriceTheme.space.m), horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.m)) {

@@ -19,6 +19,7 @@ import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackState
 import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.Progress
+import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.SleepTimer
 import app.lectrice.core.model.Toc
@@ -92,8 +93,8 @@ class ReaderViewModel(
             val summary = library.summary(documentId)
             if (summary.cleanerVersion < library.currentCleanerVersion()) state.update { it.copy(content = ReaderContent.Recleaning) }
             val opened = library.getDocument(documentId, markOpened = true)
-            val readSkipped = settings.settings.value.readSkipped
-            val ids = library.playbackOrder(documentId, readSkipped)
+            val readAloud = settings.settings.value.readAloud
+            val ids = library.playbackOrder(documentId, readAloud)
             val prepared = withContext(computation) {
                 val labels = Pages.labelLookup(opened.pages)
                 Prepared(PlaybackOrder(ids, opened), labels, ReaderModel.blocks(opened, labels), Toc.chapterNodeIndexes(opened.toc).map { opened.toc[it].sentenceId })
@@ -144,9 +145,9 @@ class ReaderViewModel(
             playback.state.map { it.source }.distinctUntilChanged().collect { publishPrepare() }
         }
         viewModelScope.launch {
-            playback.state.map { it.readSkipped }.distinctUntilChanged().collect { readSkipped ->
+            playback.state.map { it.readAloud }.distinctUntilChanged().collect { readAloud ->
                 val opened = document ?: return@collect
-                val ids = suspendRunCatching { library.playbackOrder(documentId, readSkipped) }.getOrNull() ?: return@collect
+                val ids = suspendRunCatching { library.playbackOrder(documentId, readAloud) }.getOrNull() ?: return@collect
                 order = withContext(computation) { PlaybackOrder(ids, opened) }
                 onPlayback(playback.state.value, voice.state.value)
             }
@@ -188,7 +189,7 @@ class ReaderViewModel(
             canPreviousSection = hasToc && Toc.previousSectionStart(opened.toc, sentenceId, currentOrder::resolvePlayable) != null,
             canNextSection = hasToc && Toc.nextSectionStart(opened.toc, sentenceId) != null,
             voice = state.value.voices.firstOrNull { it.id == playing.voiceId },
-            readSkipped = playing.readSkipped,
+            readAloud = playing.readAloud,
             audiobook = audiobook.ui(playing, state.value.voices),
         )
         state.update {
@@ -364,9 +365,14 @@ class ReaderViewModel(
 
     override fun playVoiceSample(voiceId: String) = voiceSamples.play(voiceId)
 
-    override fun setReadSkipped(readSkipped: Boolean) {
-        settings.update { it.copy(readSkipped = readSkipped) }
-        playback.setReadSkipped(readSkipped)
+    override fun setReadSkipped(readSkipped: Boolean) = setReadAloud { it.copy(skippedBlocks = readSkipped) }
+
+    override fun setReadFootnotes(readFootnotes: Boolean) = setReadAloud { it.copy(footnotes = readFootnotes) }
+
+    private fun setReadAloud(change: (ReadAloud) -> ReadAloud) {
+        val readAloud = change(settings.settings.value.readAloud)
+        settings.update { it.copy(readAloud = readAloud) }
+        playback.setReadAloud(readAloud)
     }
 
     override fun setSleep(timer: SleepTimer) = playback.setSleepTimer(timer)

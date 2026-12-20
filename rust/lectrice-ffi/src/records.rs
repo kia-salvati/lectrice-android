@@ -156,6 +156,8 @@ pub enum BlockKind {
     Paragraph,
     ListItem,
     Note,
+    /// Starts with its mark, which is never spoken.
+    Footnote,
     Code,
     Table,
     Caption,
@@ -169,6 +171,7 @@ impl From<domain::BlockKind> for BlockKind {
             domain::BlockKind::Paragraph => Self::Paragraph,
             domain::BlockKind::ListItem => Self::ListItem,
             domain::BlockKind::Note => Self::Note,
+            domain::BlockKind::Footnote => Self::Footnote,
             domain::BlockKind::Code => Self::Code,
             domain::BlockKind::Table => Self::Table,
             domain::BlockKind::Caption => Self::Caption,
@@ -282,6 +285,19 @@ impl From<CoreVoiceList> for VoiceList {
     }
 }
 
+/// What playback reads besides the text: code, tables and captions instead of their cue, and footnotes.
+#[derive(Debug, Clone, Copy, uniffi::Record)]
+pub struct ReadAloudRecord {
+    pub skipped_blocks: bool,
+    pub footnotes: bool,
+}
+
+impl From<ReadAloudRecord> for domain::ReadAloud {
+    fn from(ReadAloudRecord { skipped_blocks, footnotes }: ReadAloudRecord) -> Self {
+        Self { skipped_blocks, footnotes }
+    }
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct SpeakArgs {
     pub document_id: String,
@@ -289,7 +305,7 @@ pub struct SpeakArgs {
     pub voice_id: String,
     /// The listener's speed; audio is always made at 1x, the speed sizes the read-ahead.
     pub rate: f32,
-    pub read_skipped: bool,
+    pub read_aloud: ReadAloudRecord,
     /// False while the read-ahead governor is Off, and for the player's own preloads (spec 08 §3.3).
     pub plan_ahead: bool,
 }

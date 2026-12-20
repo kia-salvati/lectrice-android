@@ -1,6 +1,6 @@
 package app.lectrice.core.model
 
-enum class BlockKind { Heading, Paragraph, ListItem, Note, Code, Table, Caption, Figure }
+enum class BlockKind { Heading, Paragraph, ListItem, Note, Footnote, Code, Table, Caption, Figure }
 
 /** A sentence as shown (its spoken text stays in the core). Ids are global and sequential from 0, cues included. */
 data class Sentence(val id: Int, val text: String, val pageIndex: Int)

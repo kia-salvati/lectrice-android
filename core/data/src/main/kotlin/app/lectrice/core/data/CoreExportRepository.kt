@@ -158,7 +158,7 @@ class CoreExportRepository(private val context: Context, private val core: RustC
     private fun record(request: ExportRequest) = RecordRequest(
         documentId = request.documentId,
         voiceId = request.voiceId,
-        readSkipped = request.readSkipped,
+        readAloud = request.readAloud.toRecord(),
         speedPercent = request.speed.percent.toUShort(),
         engineId = ModelSpec.byId(request.modelId)?.info?.engineId,
         rangeFrom = request.range?.first?.toUInt(),

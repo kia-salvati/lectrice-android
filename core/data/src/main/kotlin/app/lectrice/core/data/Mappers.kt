@@ -2,6 +2,7 @@ package app.lectrice.core.data
 
 import app.lectrice.core.model.Block
 import app.lectrice.core.model.BlockKind
+import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.Document
 import app.lectrice.core.model.DocumentSummary
 import app.lectrice.core.model.DocumentUsage
@@ -21,6 +22,7 @@ import uniffi.lectrice_ffi.SentenceRecord
 import uniffi.lectrice_ffi.StorageUsageRecord
 import uniffi.lectrice_ffi.VoiceRecord
 import uniffi.lectrice_ffi.BlockKind as RecordKind
+import uniffi.lectrice_ffi.ReadAloudRecord
 import uniffi.lectrice_ffi.SummaryPage as RecordPage
 import uniffi.lectrice_ffi.VoiceGender as RecordGender
 import uniffi.lectrice_ffi.VoiceLanguage as RecordLanguage
@@ -57,6 +59,7 @@ internal object Mappers {
         RecordKind.PARAGRAPH -> BlockKind.Paragraph
         RecordKind.LIST_ITEM -> BlockKind.ListItem
         RecordKind.NOTE -> BlockKind.Note
+        RecordKind.FOOTNOTE -> BlockKind.Footnote
         RecordKind.CODE -> BlockKind.Code
         RecordKind.TABLE -> BlockKind.Table
         RecordKind.CAPTION -> BlockKind.Caption
@@ -95,3 +98,5 @@ internal object Mappers {
         gender = if (record.gender == RecordGender.FEMALE) VoiceGender.Female else VoiceGender.Male,
     )
 }
+
+fun ReadAloud.toRecord() = ReadAloudRecord(skippedBlocks = skippedBlocks, footnotes = footnotes)

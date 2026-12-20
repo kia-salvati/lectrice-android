@@ -283,7 +283,7 @@ fun ReaderScreen(
                 is ReaderContent.Ready -> ReaderText(
                     blocks = content.blocks,
                     textSize = state.textSize,
-                    readSkipped = player?.readSkipped == true,
+                    readSkipped = player?.readAloud?.skippedBlocks == true,
                     currentSentence = currentSentence,
                     currentBlock = currentBlock,
                     listState = listState,

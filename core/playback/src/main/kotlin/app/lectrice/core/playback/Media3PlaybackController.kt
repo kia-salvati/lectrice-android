@@ -36,6 +36,7 @@ import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackState
 import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.PositionSaver
+import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.SleepTimer
 import app.lectrice.core.model.Toc
@@ -147,7 +148,7 @@ class Media3PlaybackController(
 
     private suspend fun load(opened: Document, sentenceId: Int?, play: Boolean) {
         val listening = settings.bookListening(opened.id)
-        val readSkipped = settings.settings.value.readSkipped
+        val readAloud = settings.settings.value.readAloud
         val source = settings.audioSource(opened.id)
         val timeline = if (source == AudioSource.Audiobook) audiobooks.timeline(opened.id)?.takeIf { it.mode == AudiobookMode.Sentences } else null
         audiobookMissing = source == AudioSource.Audiobook && timeline == null
@@ -157,7 +158,7 @@ class Media3PlaybackController(
         } ?: generated
         fileSpeedPercent = timeline?.fileSpeedPercent ?: PERCENT
         val built = try {
-            buildOrder(opened, readSkipped)
+            buildOrder(opened, readAloud)
         } catch (error: LectriceError) {
             Log.w(SCOPE, "playback order failed", error)
             return
@@ -168,7 +169,7 @@ class Media3PlaybackController(
         window = PlaylistWindow(built.sentenceIds.size)
         params.voiceId = listening.voiceId
         params.rate = listening.speed.rate
-        params.readSkipped = readSkipped
+        params.readAloud = readAloud
         player.playbackParameters = PlaybackParameters(playerRate(listening.speed))
         finished = false
         val start = built.startingSentenceId(sentenceId)
@@ -178,7 +179,7 @@ class Media3PlaybackController(
             status = PlaybackStatus.Paused,
             speed = listening.speed,
             voiceId = listening.voiceId,
-            readSkipped = readSkipped,
+            readAloud = readAloud,
             source = source,
             audiobookMissing = audiobookMissing,
         )
@@ -189,9 +190,9 @@ class Media3PlaybackController(
     }
 
     /** The audiobook's sentences (file 23 §3.4), else the core's playback order. */
-    private suspend fun buildOrder(opened: Document, readSkipped: Boolean): PlaybackOrder {
+    private suspend fun buildOrder(opened: Document, readAloud: ReadAloud): PlaybackOrder {
         val fromFile = (sentenceAudio as? AudiobookSlices)?.playback?.takeIf { it.documentId == opened.id }
-        val ids = fromFile?.slices?.values?.sortedBy { it.startMs }?.map { it.sentenceId } ?: library.playbackOrder(opened.id, readSkipped)
+        val ids = fromFile?.slices?.values?.sortedBy { it.startMs }?.map { it.sentenceId } ?: library.playbackOrder(opened.id, readAloud)
         return withContext(Dispatchers.Default) { PlaybackOrder(ids, opened) }
     }
 
@@ -293,16 +294,16 @@ class Media3PlaybackController(
         mutable.value.currentSentenceId?.let { restartAt(it) }
     }
 
-    override fun setReadSkipped(readSkipped: Boolean) = onMain {
+    override fun setReadAloud(readAloud: ReadAloud) = onMain {
         val opened = document ?: return@onMain
         if (fromFile()) return@onMain
-        params.readSkipped = readSkipped
+        params.readAloud = readAloud
         scope.launch(Dispatchers.Main) {
-            val built = suspendRunCatching { buildOrder(opened, readSkipped) }.getOrNull() ?: return@launch
+            val built = suspendRunCatching { buildOrder(opened, readAloud) }.getOrNull() ?: return@launch
             suspendRunCatching { core.call("stop_read_ahead") { it.stopReadAhead(opened.id) } }
             order = built
             window = PlaylistWindow(built.sentenceIds.size)
-            mutable.update { it.copy(readSkipped = readSkipped) }
+            mutable.update { it.copy(readAloud = readAloud) }
             val current = mutable.value.currentSentenceId?.let(built::resolvePlayable) ?: built.sentenceIds.firstOrNull() ?: return@launch
             mutable.update { it.copy(currentSentenceId = current) }
             setWindowAround(current, prepare = player.playbackState != Player.STATE_IDLE)
@@ -488,7 +489,7 @@ class Media3PlaybackController(
 
     private suspend fun reloadOrder() {
         val opened = document ?: return
-        val built = suspendRunCatching { buildOrder(opened, params.readSkipped) }.getOrNull() ?: return
+        val built = suspendRunCatching { buildOrder(opened, params.readAloud) }.getOrNull() ?: return
         order = built
         window = PlaylistWindow(built.sentenceIds.size)
         val current = mutable.value.currentSentenceId?.let(built::resolvePlayable) ?: return

@@ -16,6 +16,7 @@ import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.LibraryRepository
 import app.lectrice.core.model.PdfInfo
 import app.lectrice.core.model.PdfSource
+import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.StorageUsage
 import app.lectrice.core.model.SummaryPage
 import kotlinx.coroutines.Dispatchers
@@ -101,8 +102,8 @@ class CoreLibraryRepository(private val context: Context, private val core: Rust
 
     override suspend fun summary(documentId: String): DocumentSummary = core.call("document_summary") { Mappers.summary(it.documentSummary(documentId)) }
 
-    override suspend fun playbackOrder(documentId: String, readSkipped: Boolean): List<Int> =
-        core.call("playback_order") { core -> core.playbackOrder(documentId, readSkipped).map { it.toInt() } }
+    override suspend fun playbackOrder(documentId: String, readAloud: ReadAloud): List<Int> =
+        core.call("playback_order") { core -> core.playbackOrder(documentId, readAloud.toRecord()).map { it.toInt() } }
 
     override suspend fun savePosition(documentId: String, sentenceId: Int) {
         core.call("save_position") { it.savePosition(documentId, sentenceId.toUInt()) }

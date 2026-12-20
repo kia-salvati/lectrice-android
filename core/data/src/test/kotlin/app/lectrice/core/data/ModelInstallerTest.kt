@@ -23,6 +23,8 @@ import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
 
+private const val STALL_LIMIT_MS = 5_000L
+
 class ModelInstallerTest {
     @get:Rule val folder = TemporaryFolder()
     private val spec = ModelSpec.Fast
@@ -183,6 +185,30 @@ class ModelInstallerTest {
 
         assertEquals(listOf(ErrorName.ModelChecksumMismatch, ErrorName.FileUnreadable), names.map { it.name })
         assertNull(folder.root.resolve("models/.download").listFiles()?.firstOrNull())
+    }
+
+    @Test
+    fun `an import from an app that stalls leaves the installer free for a download`() {
+        val installer = installer(Server(emptyList()))
+        val stalled = java.util.concurrent.CountDownLatch(1)
+        val goOn = java.util.concurrent.CountDownLatch(1)
+        val input = object : InputStream() {
+            override fun read(): Int {
+                stalled.countDown()
+                goOn.await()
+                return -1
+            }
+        }
+        val importing = kotlin.concurrent.thread { runCatching { installer.importArchive { input } } }
+        stalled.await()
+
+        val install = kotlin.concurrent.thread { synchronized(installer) {} }
+        install.join(STALL_LIMIT_MS)
+
+        assertEquals("the lock of the installation is taken", false, install.isAlive)
+        goOn.countDown()
+        importing.join()
+        install.join()
     }
 
     /** The released archive itself; skipped unless `LECTRICE_MODEL_ARCHIVES` names the folder that holds it. */

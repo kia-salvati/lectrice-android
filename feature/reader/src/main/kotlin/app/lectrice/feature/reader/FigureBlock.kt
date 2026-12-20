@@ -110,7 +110,8 @@ internal class FigurePictures(
         val options = BitmapFactory.Options().apply {
             inSampleSize = used
             // Halving alone can leave four times the pixels that are drawn; the rest of the way is scaled while decoding.
-            exactWidth(bounds.outWidth)?.let { width ->
+            // A picture cut down to fit the memory budget stays that small: scaling it up again would undo the cut.
+            exactWidth(bounds.outWidth)?.takeIf { used == wanted }?.let { width ->
                 inScaled = true
                 inDensity = bounds.outWidth
                 inTargetDensity = width * used

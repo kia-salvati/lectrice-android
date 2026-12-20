@@ -54,7 +54,7 @@ class PreparePresenter(
                 last to chapterLabelBefore(document, last + 1)
             }
         }
-        prepares.prepare(PrepareRequest(documentId, playing.voiceId, playing.readSkipped, current, end, label, clockMs()))
+        prepares.prepare(PrepareRequest(documentId, playing.voiceId, playing.readAloud, current, end, label, clockMs()))
         return true
     }
 

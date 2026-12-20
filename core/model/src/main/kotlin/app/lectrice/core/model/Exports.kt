@@ -48,7 +48,7 @@ data class ExportRequest(
     val documentId: String,
     val voiceId: String,
     val modelId: String,
-    val readSkipped: Boolean,
+    val readAloud: ReadAloud,
     val speed: PlaybackSpeed,
     val range: IntRange? = null,
     val rangeLabel: String? = null,

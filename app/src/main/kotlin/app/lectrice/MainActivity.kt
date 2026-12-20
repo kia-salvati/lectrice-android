@@ -183,7 +183,7 @@ class MainActivity : ComponentActivity() {
     private fun debugExport(documentId: String, speedPercent: Int) {
         lifecycleScope.launch {
             val model = container.engine.activeModel() ?: return@launch
-            val request = app.lectrice.core.model.ExportRequest(documentId, app.lectrice.core.model.Voices.DEFAULT_VOICE_ID, model.info.id, false, app.lectrice.core.model.PlaybackSpeed.fromPercent(speedPercent))
+            val request = app.lectrice.core.model.ExportRequest(documentId, app.lectrice.core.model.Voices.DEFAULT_VOICE_ID, model.info.id, container.settings.settings.value.readAloud, app.lectrice.core.model.PlaybackSpeed.fromPercent(speedPercent))
             suspendRunCatching { container.exports.start(request) }.onFailure { app.lectrice.core.data.Log.w(SCOPE, "debug export failed", it) }
             container.work.onExportsChanged()
         }

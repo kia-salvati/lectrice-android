@@ -5,7 +5,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use lectrice_ffi::{CoreConfig, EngineConfig, EngineStatus, KokoroVariant, LectriceCore, LogLevel, LogSink, SpeakArgs};
+use lectrice_ffi::{CoreConfig, EngineConfig, EngineStatus, KokoroVariant, LectriceCore, LogLevel, LogSink, ReadAloudRecord, SpeakArgs};
+
+const TEXT_ONLY: ReadAloudRecord = ReadAloudRecord { skipped_blocks: false, footnotes: false };
 
 const PAGES: [&[(u32, &str)]; 2] = [
     &[
@@ -97,7 +99,7 @@ fn imports_an_invented_pdf_and_speaks_its_first_sentence() {
     assert_eq!(imported.summary.page_count, 2);
     assert!(imported.summary.sentence_count >= 6, "got {} sentences", imported.summary.sentence_count);
     let document = core.get_document(imported.summary.id.clone(), false).unwrap();
-    let order = core.playback_order(imported.summary.id.clone(), false).unwrap();
+    let order = core.playback_order(imported.summary.id.clone(), TEXT_ONLY).unwrap();
     assert_eq!(order.len() as u32, imported.summary.sentence_count);
     assert!(!document.blocks.is_empty());
 
@@ -108,7 +110,7 @@ fn imports_an_invented_pdf_and_speaks_its_first_sentence() {
     assert_eq!(core.list_voices().unwrap().voices.len(), 28);
 
     let args =
-        SpeakArgs { document_id: imported.summary.id, sentence_id: order[1], voice_id: "af_heart".into(), rate: 1.0, read_skipped: false, plan_ahead: true };
+        SpeakArgs { document_id: imported.summary.id, sentence_id: order[1], voice_id: "af_heart".into(), rate: 1.0, read_aloud: TEXT_ONLY, plan_ahead: true };
     let spoken = core.speak_sentence(args).unwrap();
     assert!(spoken.duration_ms > 1000, "got {} ms", spoken.duration_ms);
     assert_eq!(&spoken.wav[..4], b"RIFF");

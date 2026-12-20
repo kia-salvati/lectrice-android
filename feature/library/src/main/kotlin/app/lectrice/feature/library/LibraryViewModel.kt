@@ -151,7 +151,7 @@ class LibraryViewModel(
             if (summary.cleanerVersion < (suspendRunCatching { library.currentCleanerVersion() }.getOrNull() ?: return@launch)) return@launch
             val document = suspendRunCatching { library.getDocument(summary.id, markOpened = false) }.getOrNull() ?: return@launch
             val listening = settings.bookListening(summary.id)
-            val order = PlaybackOrder(library.playbackOrder(summary.id, settings.settings.value.readSkipped), document)
+            val order = PlaybackOrder(library.playbackOrder(summary.id, settings.settings.value.readAloud), document)
             val finished = order.isFinishedAt(summary.lastSentenceId) || Progress.isFinished(Progress.percentRead(summary.lastSentenceId, summary.sentenceCount))
             // A finished book shows where it ended (its saved place can be past the last sentence that is read).
             val sentence = (if (finished) order.lastSentenceId else order.startingSentenceId(summary.lastSentenceId)) ?: return@launch

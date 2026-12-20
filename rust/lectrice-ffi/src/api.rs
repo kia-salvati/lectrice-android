@@ -27,7 +27,7 @@ use crate::export_records::{AudioExportRecord, ExportEstimateRecord, ExportReque
 use crate::helper::{HelperConfig, HelperLink, HelperListener, HelperStateRecord, NetworkBinder, PairOutcome, lock};
 use crate::log_bridge::{self, LogSink};
 use crate::records::{
-    CoreConfig, DocumentRecord, DocumentSummaryRecord, EngineConfig, EngineStatus, EvictionRecord, ImportResult, PurgeReportRecord, SpeakArgs,
+    CoreConfig, DocumentRecord, DocumentSummaryRecord, EngineConfig, EngineStatus, EvictionRecord, ImportResult, PurgeReportRecord, ReadAloudRecord, SpeakArgs,
     SpeechStatsRecord, SpokenAudio, StorageUsageRecord, SummaryPage, VoiceList,
 };
 
@@ -183,10 +183,10 @@ impl LectriceCore {
     }
 
     /// The sentence ids the player reads, in order (the same order as the read-ahead).
-    pub fn playback_order(&self, document_id: String, read_skipped: bool) -> CoreResult<Vec<u32>> {
+    pub fn playback_order(&self, document_id: String, read_aloud: ReadAloudRecord) -> CoreResult<Vec<u32>> {
         let id = DocumentId::parse(&document_id)?;
         let document = self.storage.library.find(&id)?.ok_or_else(|| AppError::new(ErrorName::DocumentNotFound))?;
-        Ok(playback_order(&document, read_skipped).into_iter().map(|sentence| sentence.0).collect())
+        Ok(playback_order(&document, read_aloud.into()).into_iter().map(|sentence| sentence.0).collect())
     }
 
     /// The engine's voices; without an engine, the catalog (the same list) so menus work before the model loads.
@@ -199,14 +199,14 @@ impl LectriceCore {
 
     /// Blocks until the clip is ready (from the cache or made now), and moves the read-ahead to this sentence.
     pub fn speak_sentence(&self, args: SpeakArgs) -> CoreResult<SpokenAudio> {
-        let SpeakArgs { document_id, sentence_id, voice_id, rate, read_skipped, plan_ahead } = args;
+        let SpeakArgs { document_id, sentence_id, voice_id, rate, read_aloud, plan_ahead } = args;
         let speech = self.services().speech()?;
         let args = SpeakSentenceArgs {
             document_id: DocumentId::parse(&document_id)?,
             sentence_id: SentenceId(sentence_id),
             voice_id: VoiceId::new(voice_id),
             rate,
-            read_skipped,
+            read_aloud: read_aloud.into(),
             plan_ahead,
         };
         let spoken = speech.speak_sentence.run(&self.context(), args)?;
@@ -315,7 +315,7 @@ impl LectriceCore {
             document_id: DocumentId::parse(&request.document_id)?,
             voice_id: VoiceId::new(request.voice_id),
             format: ExportFormat::M4b,
-            read_skipped: request.read_skipped,
+            read_aloud: request.read_aloud.into(),
             speed: ExportSpeed::from_percent(request.speed_percent)?,
             engine_id: request.engine_id,
             range: export_range(request.range_from, request.range_to),
@@ -329,7 +329,7 @@ impl LectriceCore {
             document_id: DocumentId::parse(&request.document_id)?,
             voice_id: VoiceId::new(request.voice_id),
             engine_id: request.engine_id,
-            read_skipped: request.read_skipped,
+            read_aloud: request.read_aloud.into(),
             speed: ExportSpeed::from_percent(request.speed_percent)?,
             range: export_range(request.range_from, request.range_to),
         };
@@ -384,14 +384,14 @@ impl LectriceCore {
         &self,
         document_id: String,
         voice_id: String,
-        read_skipped: bool,
+        read_aloud: ReadAloudRecord,
         from_sentence: u32,
         to_sentence: u32,
     ) -> CoreResult<PrepareStatusRecord> {
         let args = PrepareArgs {
             document_id: DocumentId::parse(&document_id)?,
             voice_id: VoiceId::new(voice_id),
-            read_skipped,
+            read_aloud: read_aloud.into(),
             from: SentenceId(from_sentence),
             to: SentenceId(to_sentence),
         };
@@ -525,14 +525,14 @@ impl LectriceCore {
         &self,
         document_id: String,
         voice_id: String,
-        read_skipped: bool,
+        read_aloud: ReadAloudRecord,
         from_sentence: u32,
         to_sentence: u32,
     ) -> CoreResult<PrepareStatusRecord> {
         let args = PrepareArgs {
             document_id: DocumentId::parse(&document_id)?,
             voice_id: VoiceId::new(voice_id),
-            read_skipped,
+            read_aloud: read_aloud.into(),
             from: SentenceId(from_sentence),
             to: SentenceId(to_sentence),
         };

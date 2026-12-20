@@ -7,6 +7,7 @@ import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.BookListening
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.ReadAheadMinutes
+import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.TextSize
 import app.lectrice.core.model.ThemeSetting
@@ -67,7 +68,10 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
             textSize = enumOr(prefs.getString(TEXT_SIZE, null), defaults.textSize),
             defaultVoiceId = prefs.getString(DEFAULT_VOICE, null) ?: defaults.defaultVoiceId,
             defaultSpeed = PlaybackSpeed.fromPercent(prefs.getInt(DEFAULT_SPEED, defaults.defaultSpeed.percent)),
-            readSkipped = prefs.getBoolean(READ_SKIPPED, defaults.readSkipped),
+            readAloud = ReadAloud(
+                skippedBlocks = prefs.getBoolean(READ_SKIPPED, defaults.readAloud.skippedBlocks),
+                footnotes = prefs.getBoolean(READ_FOOTNOTES, defaults.readAloud.footnotes),
+            ),
             readAhead = ReadAheadMinutes.fromMinutes(prefs.getInt(READ_AHEAD, defaults.readAhead.minutes)),
             sentenceOnLockScreen = prefs.getBoolean(LOCK_SENTENCE, defaults.sentenceOnLockScreen),
             listenOverLockScreen = prefs.getBoolean(LISTEN_OVER_LOCK, defaults.listenOverLockScreen),
@@ -87,7 +91,8 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
             .putString(TEXT_SIZE, settings.textSize.name)
             .putString(DEFAULT_VOICE, settings.defaultVoiceId)
             .putInt(DEFAULT_SPEED, settings.defaultSpeed.percent)
-            .putBoolean(READ_SKIPPED, settings.readSkipped)
+            .putBoolean(READ_SKIPPED, settings.readAloud.skippedBlocks)
+            .putBoolean(READ_FOOTNOTES, settings.readAloud.footnotes)
             .putInt(READ_AHEAD, settings.readAhead.minutes)
             .putBoolean(LOCK_SENTENCE, settings.sentenceOnLockScreen)
             .putBoolean(LISTEN_OVER_LOCK, settings.listenOverLockScreen)
@@ -111,6 +116,7 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
         const val DEFAULT_VOICE = "defaultVoice"
         const val DEFAULT_SPEED = "defaultSpeed"
         const val READ_SKIPPED = "readSkipped"
+        const val READ_FOOTNOTES = "readFootnotes"
         const val READ_AHEAD = "readAhead"
         const val LOCK_SENTENCE = "lockScreenSentence"
         const val LISTEN_OVER_LOCK = "listenOverLock"

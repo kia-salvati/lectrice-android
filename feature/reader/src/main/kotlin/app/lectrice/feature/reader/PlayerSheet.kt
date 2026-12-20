@@ -255,7 +255,17 @@ private fun ColumnScope.PlayerContent(state: ReaderUiState, actions: ReaderActio
         if (fromFile) Modifier.alpha(DISABLED_ALPHA) else Modifier,
         subtitle = if (fromFile) fromAudiobook else null,
         leadingIcon = LectriceIcons.Code,
-        trailing = { LectriceSwitch(player?.readSkipped == true, actions::setReadSkipped, contentDescription = readCode, enabled = !fromFile) },
+        trailing = { LectriceSwitch(player?.readAloud?.skippedBlocks == true, actions::setReadSkipped, contentDescription = readCode, enabled = !fromFile) },
+    )
+    Divider(inset = 0.dp)
+
+    val readFootnotes = stringResource(R.string.sheet_read_footnotes)
+    ListRow(
+        readFootnotes,
+        if (fromFile) Modifier.alpha(DISABLED_ALPHA) else Modifier,
+        subtitle = if (fromFile) fromAudiobook else null,
+        leadingIcon = LectriceIcons.Description,
+        trailing = { LectriceSwitch(player?.readAloud?.footnotes == true, actions::setReadFootnotes, contentDescription = readFootnotes, enabled = !fromFile) },
     )
     Divider(inset = 0.dp)
 

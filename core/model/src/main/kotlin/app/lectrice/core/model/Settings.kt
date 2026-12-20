@@ -27,12 +27,15 @@ enum class ReadAheadMinutes(val minutes: Int) {
     }
 }
 
+/** What playback reads besides the text: code, tables and captions instead of their cue, and footnotes. */
+data class ReadAloud(val skippedBlocks: Boolean = false, val footnotes: Boolean = false)
+
 data class AppSettings(
     val theme: ThemeSetting = ThemeSetting.System,
     val textSize: TextSize = TextSize.DEFAULT,
     val defaultVoiceId: String = Voices.DEFAULT_VOICE_ID,
     val defaultSpeed: PlaybackSpeed = PlaybackSpeed.DEFAULT,
-    val readSkipped: Boolean = false,
+    val readAloud: ReadAloud = ReadAloud(),
     val readAhead: ReadAheadMinutes = ReadAheadMinutes.DEFAULT,
     val sentenceOnLockScreen: Boolean = true,
     val listenOverLockScreen: Boolean = false,

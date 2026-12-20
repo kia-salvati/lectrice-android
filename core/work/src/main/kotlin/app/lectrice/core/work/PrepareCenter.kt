@@ -6,9 +6,11 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import app.lectrice.core.data.Log
 import app.lectrice.core.data.RustCore
+import app.lectrice.core.data.toRecord
 import app.lectrice.core.model.PrepareController
 import app.lectrice.core.model.PrepareRequest
 import app.lectrice.core.model.PrepareState
+import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.suspendRunCatching
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -107,9 +109,9 @@ class PrepareCenter(private val context: Context, private val core: RustCore, pr
                     val started = suspendRunCatching {
                         val (from, to) = request.fromSentence.toUInt() to request.toSentence.toUInt()
                         if (onComputer) {
-                            core.call("start_prepare_on_helper") { it.startPrepareOnHelper(documentId, request.voiceId, request.readSkipped, from, to) }
+                            core.call("start_prepare_on_helper") { it.startPrepareOnHelper(documentId, request.voiceId, request.readAloud.toRecord(), from, to) }
                         } else {
-                            core.call("start_prepare") { it.startPrepare(documentId, request.voiceId, request.readSkipped, from, to) }
+                            core.call("start_prepare") { it.startPrepare(documentId, request.voiceId, request.readAloud.toRecord(), from, to) }
                         }
                     }.onFailure { Log.w(SCOPE, "prepare couldn't start", it) }.getOrNull()
                     when {
@@ -143,7 +145,8 @@ class PrepareCenter(private val context: Context, private val core: RustCore, pr
             key to PrepareRequest(
                 documentId = key,
                 voiceId = json.getString("voice"),
-                readSkipped = json.getBoolean("readSkipped"),
+                // A range asked for by an older version says nothing about footnotes.
+                readAloud = ReadAloud(skippedBlocks = json.getBoolean("readSkipped"), footnotes = json.optBoolean("readFootnotes")),
                 fromSentence = json.getInt("from"),
                 toSentence = json.getInt("to"),
                 upToLabel = json.getString("upTo"),
@@ -157,7 +160,8 @@ class PrepareCenter(private val context: Context, private val core: RustCore, pr
         requests.value.forEach { (id, request) ->
             val json = JSONObject()
                 .put("voice", request.voiceId)
-                .put("readSkipped", request.readSkipped)
+                .put("readSkipped", request.readAloud.skippedBlocks)
+                .put("readFootnotes", request.readAloud.footnotes)
                 .put("from", request.fromSentence)
                 .put("to", request.toSentence)
                 .put("upTo", request.upToLabel)
