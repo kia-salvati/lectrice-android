@@ -112,6 +112,7 @@ pub fn assemble_services(config: &CoreConfig, storage: &Storage, engine: Option<
     let adapters = Adapters {
         hasher: Arc::new(Sha256ContentHasher),
         pdf_source: storage.pdf_source.clone(),
+        figure_source: storage.pdf_source.clone(),
         cleaner: Arc::new(RuleBasedCleaner),
         splitter: Arc::new(SentencexSplitter),
         reader: storage.library.clone(),

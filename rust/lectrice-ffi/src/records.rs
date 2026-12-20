@@ -159,6 +159,7 @@ pub enum BlockKind {
     Code,
     Table,
     Caption,
+    Figure,
 }
 
 impl From<domain::BlockKind> for BlockKind {
@@ -171,6 +172,7 @@ impl From<domain::BlockKind> for BlockKind {
             domain::BlockKind::Code => Self::Code,
             domain::BlockKind::Table => Self::Table,
             domain::BlockKind::Caption => Self::Caption,
+            domain::BlockKind::Figure => Self::Figure,
         }
     }
 }
@@ -185,6 +187,23 @@ pub struct BlockRecord {
     pub text: Option<String>,
     pub sentences: Vec<SentenceRecord>,
     pub cue: Option<SentenceRecord>,
+    /// Figures only; `None` when the picture could not be made.
+    pub image: Option<FigureImageRecord>,
+}
+
+/// `width` and `height` are the file's pixels; `column_share` (0-1) is how much of the text column the figure filled.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FigureImageRecord {
+    pub id: String,
+    pub width: u32,
+    pub height: u32,
+    pub column_share: f32,
+}
+
+impl From<domain::FigureImage> for FigureImageRecord {
+    fn from(image: domain::FigureImage) -> Self {
+        Self { id: image.id.into(), width: image.width, height: image.height, column_share: image.column_share }
+    }
 }
 
 impl From<domain::Block> for BlockRecord {
@@ -198,6 +217,7 @@ impl From<domain::Block> for BlockRecord {
             text: block.text,
             sentences: block.sentences.into_iter().map(SentenceRecord::from).collect(),
             cue: block.cue.map(SentenceRecord::from),
+            image: block.image.map(FigureImageRecord::from),
         }
     }
 }

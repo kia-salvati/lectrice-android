@@ -96,6 +96,8 @@ class CoreLibraryRepository(private val context: Context, private val core: Rust
     override suspend fun getDocument(documentId: String, markOpened: Boolean): Document =
         core.call("get_document") { Mappers.document(it.getDocument(documentId, markOpened)) }
 
+    override suspend fun figureImage(documentId: String, imageId: String): ByteArray = core.call("figure_image") { it.figureImage(documentId, imageId) }
+
     override suspend fun summary(documentId: String): DocumentSummary = core.call("document_summary") { Mappers.summary(it.documentSummary(documentId)) }
 
     override suspend fun playbackOrder(documentId: String, readSkipped: Boolean): List<Int> =

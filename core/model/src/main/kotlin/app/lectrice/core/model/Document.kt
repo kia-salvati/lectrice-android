@@ -1,6 +1,6 @@
 package app.lectrice.core.model
 
-enum class BlockKind { Heading, Paragraph, ListItem, Note, Code, Table, Caption }
+enum class BlockKind { Heading, Paragraph, ListItem, Note, Code, Table, Caption, Figure }
 
 /** A sentence as shown (its spoken text stays in the core). Ids are global and sequential from 0, cues included. */
 data class Sentence(val id: Int, val text: String, val pageIndex: Int)
@@ -10,14 +10,19 @@ data class Block(
     val kind: BlockKind,
     val level: Int?,
     val pageIndex: Int,
-    /** False for code, tables and captions: shown, but only read when "Read code & tables aloud" is on. */
+    /** False for code, tables, captions and figures: shown, but only read when "Read code & tables aloud" is on. */
     val spoken: Boolean,
     /** The block's text as drawn, for code and tables (keeps line breaks); null for sentence blocks. */
     val text: String?,
     val sentences: List<Sentence>,
     /** The spoken stand-in ("Code example.", "Table.") when the block isn't read. */
     val cue: Sentence?,
+    /** Figures only; null when the picture could not be made. */
+    val image: FigureImage? = null,
 )
+
+/** [width] and [height] are the file's pixels; [columnShare] (0..1) is how much of the text column the figure filled. */
+data class FigureImage(val id: String, val width: Int, val height: Int, val columnShare: Float)
 
 data class TocEntry(val id: Int, val title: String, val level: Int, val sentenceId: Int, val pageIndex: Int)
 

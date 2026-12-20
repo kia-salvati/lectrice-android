@@ -15,6 +15,7 @@ enum class ErrorName(val code: Int) {
     PdfTooComplex(1010),
     DocumentNotFound(1101),
     SentenceNotFound(1102),
+    ImageNotFound(1103),
     VoiceUnknown(2001),
     SpeechEngineUnavailable(2002),
     SpeechSynthesisFailed(2003),

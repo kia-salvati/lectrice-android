@@ -5,6 +5,7 @@ import app.lectrice.core.model.BlockKind
 import app.lectrice.core.model.Document
 import app.lectrice.core.model.DocumentSummary
 import app.lectrice.core.model.DocumentUsage
+import app.lectrice.core.model.FigureImage
 import app.lectrice.core.model.PageLabel
 import app.lectrice.core.model.Sentence
 import app.lectrice.core.model.StorageUsage
@@ -46,6 +47,7 @@ internal object Mappers {
         text = record.text,
         sentences = record.sentences.map(::sentence),
         cue = record.cue?.let(::sentence),
+        image = record.image?.let { FigureImage(it.id, it.width.toInt(), it.height.toInt(), it.columnShare) },
     )
 
     private fun sentence(record: SentenceRecord) = Sentence(record.id.toInt(), record.text, record.pageIndex.toInt())
@@ -58,6 +60,7 @@ internal object Mappers {
         RecordKind.CODE -> BlockKind.Code
         RecordKind.TABLE -> BlockKind.Table
         RecordKind.CAPTION -> BlockKind.Caption
+        RecordKind.FIGURE -> BlockKind.Figure
     }
 
     fun summary(record: DocumentSummaryRecord) = DocumentSummary(

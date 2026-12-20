@@ -13,6 +13,9 @@ interface LibraryRepository {
     /** [markOpened]: the person opened the book, so it moves to the top of the library (not for a card or resumption). */
     suspend fun getDocument(documentId: String, markOpened: Boolean): Document
 
+    /** The file of one figure (PNG or JPEG), named by [FigureImage.id]. */
+    suspend fun figureImage(documentId: String, imageId: String): ByteArray
+
     /** The book's summary without opening it (to know whether opening re-cleans it). */
     suspend fun summary(documentId: String): DocumentSummary
 

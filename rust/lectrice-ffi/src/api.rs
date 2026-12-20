@@ -5,14 +5,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::Instant;
 
-use lectrice_app::documents::{GetDocumentArgs, ImportPdfArgs, SaveReadingPositionArgs};
+use lectrice_app::documents::{GetDocumentArgs, GetFigureImageArgs, ImportPdfArgs, SaveReadingPositionArgs};
 use lectrice_app::exports::{EstimateAudioExportArgs, MarkExportSavedArgs, PauseAudioExportArgs, StartAudioExportArgs};
 use lectrice_app::library::PurgeRemovedDocumentsArgs;
 use lectrice_app::services::{Services, purge_removed_at_start};
 use lectrice_app::speech::{PrepareArgs, PrepareStatus, SpeakSentenceArgs, playback_order};
 use lectrice_app::{RequestContext, UseCase};
 use lectrice_domain::{
-    AppError, AudioDecoder, AudiobookMismatch, DocumentId, DocumentReader, ErrorName, ExportFormat, ExportId, ExportRange, ExportSpeed, ListOptions,
+    AppError, AudioDecoder, AudiobookMismatch, DocumentId, DocumentReader, ErrorName, ExportFormat, ExportId, ExportRange, ExportSpeed, ImageId, ListOptions,
     SentenceId, VoiceId, match_audiobook,
 };
 use lectrice_infra::export::mp4_map;
@@ -167,6 +167,12 @@ impl LectriceCore {
         };
         info!(target: TARGET, doc_id = %document_id, mark_opened, blocks = record.blocks.len(), mapping_ms = elapsed_ms(started), "document handed over");
         Ok(record)
+    }
+
+    /// The file of one figure (PNG or JPEG), named by `FigureImageRecord.id`.
+    pub fn figure_image(&self, document_id: String, image_id: String) -> CoreResult<Vec<u8>> {
+        let args = GetFigureImageArgs { document_id: DocumentId::parse(&document_id)?, image_id: ImageId::parse(&image_id)? };
+        Ok(self.services().documents.figure_image.run(&self.context(), args)?)
     }
 
     /// One book's summary (to tell whether opening it will clean it again first), without opening it.
