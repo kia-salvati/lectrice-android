@@ -29,3 +29,9 @@ repo needed no change. UI brief: main repo, `docs/2026-12-20-qa-round-3-ui-brief
 - Books cleaned again by an earlier test build keep their old audio until the size limit removes it.
 - The sender's name can't be read when the sending app gives no permission for the file. `adb shell am start` with a SEND intent may be
   such a case; then the question still says "document.pdf".
+
+## Checked
+Core, desktop, FFI and page suites, clippy, fmt and the page's lint pass; Android unit tests pass, with one real released model
+archive imported through the installer; `:app:lintDebug` has 0 errors. The page's two changes were looked at in a browser. **Not
+tried on a phone**, and no older book was opened in the real desktop app: both are the tester's next round.
+The round 4 test builds use core commit `2ce2312`.
