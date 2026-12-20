@@ -1,6 +1,7 @@
 package app.lectrice.core.model
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -9,27 +10,67 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PositionSaverTest {
-    private class RecordingLibrary : LibraryRepository by NotUsed {
+    private class RecordingLibrary(private val writeMs: Long = 0) : LibraryRepository by NotUsed {
         val saves = mutableListOf<Pair<String, Int>>()
 
         override suspend fun savePosition(documentId: String, sentenceId: Int) {
+            delay(writeMs)
             saves += documentId to sentenceId
         }
     }
 
     @Test
-    fun playingSavesTheLastIdOncePerWindow() = runTest {
+    fun aSentenceIsSavedAsSoonAsItStarts() = runTest {
         val library = RecordingLibrary()
         val saver = PositionSaver(library, backgroundScope)
         saver.playingAt("d", 1)
-        saver.playingAt("d", 2)
-        advanceTimeBy(4_000)
         runCurrent()
-        assertEquals(emptyList<Pair<String, Int>>(), library.saves)
-        saver.playingAt("d", 3)
+        assertEquals(listOf("d" to 1), library.saves)
+
         advanceTimeBy(1_001)
+        saver.playingAt("d", 2)
         runCurrent()
-        assertEquals(listOf("d" to 3), library.saves)
+        assertEquals(listOf("d" to 1, "d" to 2), library.saves)
+    }
+
+    @Test
+    fun quickSkipsAreSavedOncePerIntervalWithTheLastId() = runTest {
+        val library = RecordingLibrary()
+        val saver = PositionSaver(library, backgroundScope)
+        (1..9).forEach {
+            saver.playingAt("d", it)
+            advanceTimeBy(100)
+            runCurrent()
+        }
+        assertEquals(listOf("d" to 1), library.saves)
+        advanceTimeBy(101)
+        runCurrent()
+        assertEquals(listOf("d" to 1, "d" to 9), library.saves)
+    }
+
+    @Test
+    fun theSameSentenceIsWrittenOnceHoweverLongItPlays() = runTest {
+        val library = RecordingLibrary()
+        val saver = PositionSaver(library, backgroundScope)
+        repeat(3) {
+            saver.playingAt("d", 4)
+            advanceTimeBy(5_000)
+            runCurrent()
+        }
+        assertEquals(listOf("d" to 4), library.saves)
+    }
+
+    @Test
+    fun aSlowWriteNeverLandsAfterANewerPlaceAndEveryBookKeepsItsOwn() = runTest {
+        val library = RecordingLibrary(writeMs = 3_000)
+        val saver = PositionSaver(library, backgroundScope)
+        saver.playingAt("d", 1)
+        runCurrent()
+        saver.saveNow("d", 2)
+        saver.saveNow("other", 7)
+        saver.saveNow("d", 3)
+        advanceTimeBy(20_000)
+        assertEquals(listOf("d" to 1, "d" to 3, "other" to 7), library.saves)
     }
 
     @Test
@@ -38,7 +79,7 @@ class PositionSaverTest {
         val saver = PositionSaver(library, backgroundScope)
         saver.playingAt("d", 4)
         saver.saveNow("d", 5)
-        runCurrent()
+        advanceTimeBy(1_001)
         saver.saveNow("d", 5)
         runCurrent()
         assertEquals(listOf("d" to 5), library.saves)
