@@ -64,10 +64,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -512,7 +515,10 @@ private fun LoadingView() {
 @Composable
 private fun RecleaningView() {
     Column(Modifier.fillMaxSize().padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
-        Text(stringResource(R.string.reader_recleaning), style = LectriceTheme.type.body, color = LectriceTheme.colors.fg2)
+        Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.reader_recleaning), style = LectriceTheme.type.body, color = LectriceTheme.colors.fg2, textAlign = TextAlign.Center)
+            Text(stringResource(R.string.reader_recleaning_why), style = LectriceTheme.type.bodyS, color = LectriceTheme.colors.fg2, textAlign = TextAlign.Center)
+        }
         LinearProgress(null)
     }
 }

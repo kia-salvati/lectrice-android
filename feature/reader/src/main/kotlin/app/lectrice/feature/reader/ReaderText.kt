@@ -60,6 +60,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -69,6 +70,7 @@ import app.lectrice.core.designsystem.HIGHLIGHT_MS
 import app.lectrice.core.designsystem.Text
 import app.lectrice.core.designsystem.endFade
 import app.lectrice.core.model.BlockKind
+import app.lectrice.core.model.ListItems
 import app.lectrice.core.model.TextSize
 
 /** Where a sentence sits inside a block's text. */
@@ -220,6 +222,9 @@ private fun TextBlock(
     val firstSentence = block.sentences.firstOrNull()?.id
     val tapSentence: (Int) -> Unit = if (block.kind == BlockKind.Caption) ({ onTapBlock(block.index) }) else onTapSentence
     val isList = block.kind == BlockKind.ListItem
+    // Its own number stands where the bullet would; the lines after the first hang at the text edge of bulleted items.
+    val isNumbered = isList && block.sentences.firstOrNull()?.let { ListItems.hasOwnMarker(it.text) } == true
+    val textStyle = if (isNumbered) style.copy(textIndent = TextIndent(restLine = with(density) { (LIST_INDENT - LIST_BULLET_OFFSET).toSp() })) else style
     Box(
         Modifier
             .fillMaxWidth()
@@ -228,10 +233,10 @@ private fun TextBlock(
                 if (firstSentence != null) customActions = listOf(CustomAccessibilityAction(playFromHere) { tapSentence(firstSentence); true })
             },
     ) {
-        if (isList) Text(BULLET, Modifier.padding(start = LIST_BULLET_OFFSET), style = style, color = c.fg)
+        if (isList && !isNumbered) Text(BULLET, Modifier.padding(start = LIST_BULLET_OFFSET), style = style, color = c.fg)
         HighlightedText(
             text = text,
-            style = style.copy(color = if (block.kind == BlockKind.Caption) c.fg2 else c.fg),
+            style = textStyle.copy(color = if (block.kind == BlockKind.Caption) c.fg2 else c.fg),
             inline = built.inline,
             ranges = built.ranges,
             chips = built.chips,
@@ -239,7 +244,11 @@ private fun TextBlock(
             layoutRef = layoutRef,
             onLayout = { layout -> layouts.put(block.index, BlockTextLayout(built.ranges, layout, topPaddingPx)) },
             onTapSentence = tapSentence,
-            modifier = if (isList) Modifier.padding(start = LIST_INDENT) else Modifier,
+            modifier = when {
+                isNumbered -> Modifier.padding(start = LIST_BULLET_OFFSET)
+                isList -> Modifier.padding(start = LIST_INDENT)
+                else -> Modifier
+            },
         )
     }
 }
