@@ -21,3 +21,8 @@ a book saved by 0.1.0, which is cleaned again first. After closing the viewer, T
 ## Before merging
 The branch needs the core that has `figure_source` and `figure_image`. `Cargo.toml` still pins core `v0.4.0`, so it builds only with the
 local path override (`.cargo/config.toml`) until that core is released and the pin moves.
+
+## Together with the download fixes
+`fix/model-download` is merged in. After the tester's phone report: a height limit for figures, pictures decoded at the size they are drawn (the
+cache was already limited), and a message of its own for an empty PDF. 117 unit tests pass and the debug APK builds. `:app:lintDebug` reports 13
+errors (a missing opt-in marker for a media API) in three files neither branch changed. Not tried on a phone.

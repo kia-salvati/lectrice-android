@@ -70,8 +70,3 @@ copy (`AudiobookRepository.import(uri, fromAnotherApp)`); the slicer decodes AAC
 - Chapter mode and unaligned playback for foreign M4Bs (spec §3.4): foreign files show a snackbar instead.
 - The "pending" audiobook whose book isn't in the library (spec §2 B: linked when its PDF is imported later).
 - Storage screen "+ audiobook" mark; the confirm before deleting a linked export.
-
-## Together with the download fixes
-`fix/model-download` is merged in. After the tester's phone report: a height limit for figures, pictures decoded at the size they are drawn (the
-cache was already limited), and a message of its own for an empty PDF. 117 unit tests pass and the debug APK builds. `:app:lintDebug` reports 13
-errors (a missing opt-in marker for a media API) in three files neither branch changed. Not tried on a phone.
