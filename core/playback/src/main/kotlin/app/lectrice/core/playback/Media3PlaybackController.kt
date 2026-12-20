@@ -291,7 +291,7 @@ class Media3PlaybackController(
         mutable.update { it.copy(voiceId = voiceId) }
         rememberListening()
         document?.id?.let { id -> scope.launch { suspendRunCatching { core.call("stop_read_ahead") { it.stopReadAhead(id) } } } }
-        mutable.value.currentSentenceId?.let { restartAt(it) }
+        mutable.value.currentSentenceId?.let { keepPlayingAt(it) }
     }
 
     override fun setReadAloud(readAloud: ReadAloud) = onMain {
@@ -304,7 +304,12 @@ class Media3PlaybackController(
             order = built
             window = PlaylistWindow(built.sentenceIds.size)
             mutable.update { it.copy(readAloud = readAloud) }
-            val current = mutable.value.currentSentenceId?.let(built::resolvePlayable) ?: built.sentenceIds.firstOrNull() ?: return@launch
+            val playing = mutable.value.currentSentenceId
+            val current = playing?.let(built::resolvePlayable) ?: built.sentenceIds.firstOrNull() ?: return@launch
+            if (current == playing) {
+                keepPlayingAt(current)
+                return@launch
+            }
             mutable.update { it.copy(currentSentenceId = current) }
             setWindowAround(current, prepare = player.playbackState != Player.STATE_IDLE)
             publish()
@@ -343,10 +348,27 @@ class Media3PlaybackController(
 
     // ---- Window and items ---------------------------------------------------------------------------------------
 
-    /** Rebuilds the player's items around the sentence (same sentence, new audio: a voice change). */
+    /** Rebuilds the player's items around the sentence, which starts again (a new model). */
     private fun restartAt(sentenceId: Int) {
         setWindowAround(sentenceId, prepare = player.playbackState != Player.STATE_IDLE)
         if (player.playWhenReady) startingUp = true
+        publish()
+    }
+
+    /**
+     * A voice or read-aloud change (R3.2, R3.3): the playing item stays, so its sentence goes on without starting again;
+     * every other item is new, so the next sentence is made with the new settings.
+     */
+    private fun keepPlayingAt(sentenceId: Int) {
+        val built = order ?: return
+        val position = built.positionOf(sentenceId) ?: return
+        if (player.mediaItemCount == 0 || sentenceIdOf(player.currentMediaItem) != sentenceId) return restartAt(sentenceId)
+        val index = player.currentMediaItemIndex
+        val kept = window.rebuildKeeping(position)
+        player.removeMediaItems(index + 1, player.mediaItemCount)
+        player.removeMediaItems(0, index)
+        player.addMediaItems(0, items(kept.before))
+        player.addMediaItems(items(kept.after))
         publish()
     }
 
@@ -357,6 +379,8 @@ class Media3PlaybackController(
         player.setMediaItems(items(window.start, window.end), index, 0)
         if (prepare) player.prepare()
     }
+
+    private fun items(positions: IntRange): List<MediaItem> = items(positions.first, positions.last + 1)
 
     private fun items(from: Int, to: Int): List<MediaItem> {
         val built = order ?: return emptyList()

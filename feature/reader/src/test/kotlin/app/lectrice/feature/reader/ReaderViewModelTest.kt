@@ -6,6 +6,7 @@ import app.lectrice.core.model.Document
 import app.lectrice.core.model.DocumentSummary
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.FoundComputer
+import app.lectrice.core.model.HelperLink
 import app.lectrice.core.model.HelperNotice
 import app.lectrice.core.model.HelperState
 import app.lectrice.core.model.ImportResult
@@ -14,7 +15,9 @@ import app.lectrice.core.model.LibraryRepository
 import app.lectrice.core.model.PairResult
 import app.lectrice.core.model.PdfInfo
 import app.lectrice.core.model.PdfSource
+import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackState
+import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.PrepareController
 import app.lectrice.core.model.PrepareRequest
 import app.lectrice.core.model.PrepareScope
@@ -60,8 +63,7 @@ class ReaderViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun TestScope.viewModel(library: LibraryRepository = FakeLibrary(document), slowPhone: Boolean = true): ReaderViewModel {
-        val helper = FakeHelper()
+    private fun TestScope.viewModel(library: LibraryRepository = FakeLibrary(document), slowPhone: Boolean = true, helper: FakeHelper = FakeHelper()): ReaderViewModel {
         val model = ReaderViewModel(
             document.id, false, library, playback, FakeSettings(), FakeVoices(), NoSamples, ReadyVoice, navigation,
             PreparePresenter(document.id, prepares, FakeModels(slowPhone), helper) { 0L },
@@ -125,9 +127,35 @@ class ReaderViewModelTest {
         assertEquals(listOf<Byte>(7), model.figureBytes("fig-1")?.toList())
         assertNull(model.figureBytes(GONE_IMAGE))
     }
+
+    @Test
+    fun `the footnote switch keeps the view on the current sentence`() = runTest(dispatcher) {
+        val model = viewModel()
+        val before = model.uiState.value.followRequest
+
+        model.setReadFootnotes(true)
+
+        assertEquals(before + 1, model.uiState.value.followRequest)
+    }
+
+    @Test
+    fun `the slow phone tip shows when the phone catches up, never while a computer makes the audio`() = runTest(dispatcher) {
+        val slow = PlaybackState(documentId = document.id, currentSentenceId = 0, status = PlaybackStatus.CatchingUp, speed = PlaybackSpeed.X1_5, rtf = SLOW_RTF)
+        val helper = FakeHelper().apply { state.value = HelperState(enabled = true, link = HelperLink.Connected) }
+        val connected = viewModel(helper = helper)
+        playback.state.value = slow
+        advanceUntilIdle()
+        assertNull(connected.uiState.value.banner)
+
+        helper.state.value = HelperState()
+        playback.state.value = slow.copy(currentSentenceId = 1)
+        advanceUntilIdle()
+        assertTrue(connected.uiState.value.banner is ReaderBanner.SlowPhone)
+    }
 }
 
 private const val GONE_IMAGE = "fig-gone"
+private const val SLOW_RTF = 0.8f
 
 /** Records [open]; the state follows it like the real player (paused at the start sentence). */
 private class OpeningPlayback : PlaybackControllerFake() {

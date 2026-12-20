@@ -18,6 +18,7 @@ import app.lectrice.core.model.ExportEstimate
 import app.lectrice.core.model.ExportRepository
 import app.lectrice.core.model.ExportRequest
 import app.lectrice.core.model.ExportStatus
+import app.lectrice.core.model.ModelImport
 import app.lectrice.core.model.ModelInstallState
 import app.lectrice.core.model.ModelStatus
 import app.lectrice.core.model.PlaybackController
@@ -86,7 +87,7 @@ internal class FakeModels(private val slowPhone: Boolean = false) : VoiceModelRe
     override fun startDownload(modelId: String, wifiOnly: Boolean) = Unit
     override fun pauseDownload() = Unit
     override fun cancelDownload() = Unit
-    override suspend fun importArchive(uri: String) = model
+    override suspend fun importArchive(uri: String) = ModelImport(model, alreadyInstalled = false)
     override fun use(modelId: String) = Unit
     override suspend fun delete(modelId: String) = Unit
     override fun isMetered() = false

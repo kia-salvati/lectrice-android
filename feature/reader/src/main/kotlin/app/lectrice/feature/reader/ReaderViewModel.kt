@@ -210,6 +210,7 @@ class ReaderViewModel(
     private fun banner(current: ReaderBanner?, playing: PlaybackState, voiceState: VoiceState): ReaderBanner? {
         if (voiceState is VoiceState.Failed) return ReaderBanner.VoiceFailed(voiceState.lowMemory)
         if (playing.status == PlaybackStatus.VoiceFailed) return ReaderBanner.VoiceFailed()
+        if (helper.state.value.link.makesAudio) return current.takeUnless { it is ReaderBanner.VoiceFailed || it is ReaderBanner.SlowPhone }
         if (current is ReaderBanner.SlowPhone) return current
         val rtf = playing.rtf ?: return current.takeUnless { it is ReaderBanner.VoiceFailed }
         val slow = playing.status == PlaybackStatus.CatchingUp && rtf * playing.speed.rate > SLOW_LIMIT && !settings.isSlowTipShown(documentId)
@@ -373,6 +374,7 @@ class ReaderViewModel(
         val readAloud = change(settings.settings.value.readAloud)
         settings.update { it.copy(readAloud = readAloud) }
         playback.setReadAloud(readAloud)
+        state.update { it.copy(followRequest = it.followRequest + 1) }
     }
 
     override fun setSleep(timer: SleepTimer) = playback.setSleepTimer(timer)
