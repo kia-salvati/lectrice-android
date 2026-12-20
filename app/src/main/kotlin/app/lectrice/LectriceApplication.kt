@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.os.StrictMode
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
 import app.lectrice.core.data.EngineHost
 import app.lectrice.core.model.SystemPauseCause
 import app.lectrice.core.work.WorkCenter
@@ -12,7 +14,7 @@ import app.lectrice.core.playback.Media3PlaybackController
 import app.lectrice.core.playback.PlaybackHost
 import kotlinx.coroutines.launch
 
-@androidx.media3.common.util.UnstableApi
+@OptIn(UnstableApi::class)
 class LectriceApplication : Application(), PlaybackHost, WorkHost {
     lateinit var container: AppContainer
         private set

@@ -1,7 +1,9 @@
 package app.lectrice
 
 import android.content.Context
+import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
+import androidx.media3.common.util.UnstableApi
 import app.lectrice.core.data.AndroidAudiobookRepository
 import app.lectrice.core.data.AndroidInstallerDevice
 import app.lectrice.core.data.CoreExportRepository
@@ -47,7 +49,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Builds everything once per process, by hand (no DI framework, spec §4.1). Only this class knows concrete types. */
-@androidx.media3.common.util.UnstableApi
+@OptIn(UnstableApi::class)
 class AppContainer(context: Context, debug: Boolean) {
     private val appContext = context.applicationContext
 
