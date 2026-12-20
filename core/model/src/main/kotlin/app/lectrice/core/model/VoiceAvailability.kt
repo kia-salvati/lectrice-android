@@ -11,7 +11,8 @@ sealed interface VoiceState {
     /** Installed; the engine loads on the first play. */
     data object Installed : VoiceState
 
-    data object Failed : VoiceState
+    /** [lowMemory]: the phone hadn't enough free memory, so the engine wasn't loaded. */
+    data class Failed(val lowMemory: Boolean = false) : VoiceState
 }
 
 interface VoiceAvailability {

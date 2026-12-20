@@ -23,6 +23,7 @@
     <string name="library_banner_download">Download</string>
     <string name="library_banner_downloading">Downloading the voice · %1$d %%</string>
     <string name="library_banner_details">Details</string>
+    <string name="library_banner_low_memory">There isn’t enough free memory for the voice. Close other apps, then try again, or pick a smaller voice model in Settings.</string>
     <string name="library_banner_engine_failed">The voice couldn’t start. Try again, or download it again in Settings.</string>
     <string name="library_banner_try_again">Try again</string>
     <string name="library_list_failed">Something went wrong.</string>

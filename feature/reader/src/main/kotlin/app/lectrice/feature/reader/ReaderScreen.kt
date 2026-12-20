@@ -364,8 +364,8 @@ private fun BoxScope.ReaderBanners(state: ReaderUiState, actions: ReaderActions,
 
     state.banner?.let { banner ->
         when (banner) {
-            ReaderBanner.VoiceFailed -> if (!ui.voiceFailedHidden) {
-                Banner(BannerKind.Err, LectriceIcons.Error, stringResource(R.string.banner_voice_failed), Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            is ReaderBanner.VoiceFailed -> if (!ui.voiceFailedHidden) {
+                Banner(BannerKind.Err, LectriceIcons.Error, stringResource(if (banner.lowMemory) R.string.banner_low_memory else R.string.banner_voice_failed), Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
                     BannerAction(stringResource(R.string.reader_try_again), BannerKind.Err, actions::bannerAction)
                     LectriceIconButton(LectriceIcons.Close, stringResource(R.string.banner_dismiss), { ui.voiceFailedHidden = true }, tint = c.errFg, size = 40.dp)
                 }

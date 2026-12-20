@@ -198,7 +198,7 @@ private fun LibraryBannerView(banner: LibraryBanner, onAction: () -> Unit, modif
             modifier,
             extra = { LinearProgress(banner.percent / PERCENT, Modifier.padding(top = LectriceTheme.space.s)) },
         ) { BannerAction(stringResource(R.string.library_banner_details), BannerKind.Warn, onAction) }
-        LibraryBanner.EngineFailed -> Banner(BannerKind.Err, LectriceIcons.Error, stringResource(R.string.library_banner_engine_failed), modifier) {
+        is LibraryBanner.EngineFailed -> Banner(BannerKind.Err, LectriceIcons.Error, stringResource(if (banner.lowMemory) R.string.library_banner_low_memory else R.string.library_banner_engine_failed), modifier) {
             BannerAction(stringResource(R.string.library_banner_try_again), BannerKind.Err, onAction)
         }
     }

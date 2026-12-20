@@ -55,7 +55,7 @@ sealed interface LibraryBanner {
 
     data class Downloading(val percent: Int) : LibraryBanner
 
-    data object EngineFailed : LibraryBanner
+    data class EngineFailed(val lowMemory: Boolean) : LibraryBanner
 }
 
 /** L4: why a picked file couldn't be imported, with what the message needs. */

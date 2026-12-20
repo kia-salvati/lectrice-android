@@ -338,7 +338,7 @@ class LibraryViewModel(
         when (state.value.banner) {
             LibraryBanner.VoiceNotInstalled -> navigation.openModelSetup()
             is LibraryBanner.Downloading -> navigation.openDownload()
-            LibraryBanner.EngineFailed -> voice.retry()
+            is LibraryBanner.EngineFailed -> voice.retry()
             null -> Unit
         }
     }
@@ -348,7 +348,7 @@ class LibraryViewModel(
     private fun banner(voiceState: VoiceState): LibraryBanner? = when (voiceState) {
         VoiceState.NotInstalled -> LibraryBanner.VoiceNotInstalled
         is VoiceState.Downloading -> LibraryBanner.Downloading(voiceState.percent)
-        VoiceState.Failed -> LibraryBanner.EngineFailed
+        is VoiceState.Failed -> LibraryBanner.EngineFailed(voiceState.lowMemory)
         VoiceState.Installed -> null
     }
 

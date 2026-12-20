@@ -47,6 +47,7 @@
     <string name="scrubber_a11y">Speed</string>
 
     <!-- banners -->
+    <string name="banner_low_memory">There isn’t enough free memory for the voice. Close other apps, then try again, or pick a smaller voice model in Settings.</string>
     <string name="banner_voice_failed">The voice couldn’t start. Try again, or download it again in Settings.</string>
     <string name="banner_slow_phone">This phone makes speech a little slower than you listen at %1$s, so Lectrice pauses now and then to catch up.</string>
     <string name="banner_slow_phone_smooth">%1$s plays smoothly.</string>

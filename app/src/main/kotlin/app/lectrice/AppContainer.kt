@@ -61,7 +61,7 @@ class AppContainer(context: Context, debug: Boolean) {
     val library: LibraryRepository = CoreLibraryRepository(appContext, core)
     val voices: VoiceRepository = CoreVoiceRepository(core)
     val models = ModelStore(appContext.filesDir)
-    val engine = EngineHost(core, models, EngineFactory(models), settings, scope)
+    val engine = EngineHost(core, models, EngineFactory(models), settings, scope) { availableMemory(appContext) }
     val positions = PositionSaver(library, scope)
     val audiobooks: AudiobookRepository = AndroidAudiobookRepository(appContext, core)
 

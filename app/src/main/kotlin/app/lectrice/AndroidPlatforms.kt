@@ -16,6 +16,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
+/** Memory a voice engine could take now. */
+fun availableMemory(context: Context): Long = ActivityManager.MemoryInfo().also(context.getSystemService(ActivityManager::class.java)::getMemoryInfo).availMem
+
 /** Opening, sharing and copying export files (file 10 §3.9, file 20 §3.5). */
 class AndroidExportFiles(private val context: Context) {
     fun uri(export: AudioExport): Uri? = export.sharedUri?.let(Uri::parse)

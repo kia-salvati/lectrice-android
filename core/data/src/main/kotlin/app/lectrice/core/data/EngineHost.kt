@@ -26,12 +26,16 @@ class EngineHost(
     private val factory: EngineFactory,
     private val settings: SettingsStore,
     private val scope: CoroutineScope,
+    /** What Android says is free; null when unknown. */
+    private val availableMemory: () -> Long?,
 ) : VoiceAvailability {
     /** Held while the engine loads or unloads; the loaded model is also read without it ([loadedModel]), hence volatile. */
     private val mutex = Mutex()
     private val voiceState = MutableStateFlow(initialState())
     @Volatile private var loadedModelId: String? = null
     @Volatile private var loadedThreads: Int? = null
+    /** The model the core still holds, also while [loadedModelId] is cleared to make the next [ensureLoaded] load again. */
+    private var inMemory: ModelSpec? = null
     /** [users] and [idleTimer] are guarded by `synchronized(this)`. */
     private var idleTimer: Job? = null
     private var users = 0
@@ -90,11 +94,25 @@ class EngineHost(
     private fun loadLocked(model: ModelSpec?, threads: Int = threads()): String? {
         val spec = model ?: return null.also { voiceState.value = VoiceState.NotInstalled }
         if (loadedModelId == spec.info.id && loadedThreads == threads) return spec.info.engineId
+        // The core lets the loaded engine go before it loads the new one. A refusal leaves the loaded one in place.
+        val available = availableMemory()
+        Log.i(SCOPE, "memory before loading id=${spec.info.id} available=$available held=${inMemory?.info?.id}")
+        if (!EngineMemory.fits(available, spec, inMemory)) {
+            Log.w(SCOPE, "not enough memory for the engine")
+            if (inMemory == spec) {
+                loadedModelId = spec.info.id
+                voiceState.value = VoiceState.Installed
+                return spec.info.engineId
+            }
+            voiceState.value = VoiceState.Failed(lowMemory = true)
+            return null
+        }
         val started = System.nanoTime()
         val status = core.blocking("reload_engine") { it.reloadEngine(factory.config(spec, threads)) }
         return when (status) {
             is EngineStatus.Ready -> {
                 loadedModelId = spec.info.id
+                inMemory = spec
                 loadedThreads = threads
                 voiceState.value = VoiceState.Installed
                 assembledLoad.value = ++loads
@@ -103,13 +121,15 @@ class EngineHost(
             }
             is EngineStatus.Failed -> {
                 loadedModelId = null
+                inMemory = null
                 assembledLoad.value = null
-                voiceState.value = VoiceState.Failed
+                voiceState.value = VoiceState.Failed()
                 Log.w(SCOPE, "engine failed ${status.error.name}")
                 null
             }
             EngineStatus.Missing, EngineStatus.Unloaded -> {
                 loadedModelId = null
+                inMemory = null
                 assembledLoad.value = null
                 voiceState.value = VoiceState.NotInstalled
                 null
@@ -145,6 +165,7 @@ class EngineHost(
         if (loadedModelId == null || synchronized(this) { users > 0 }) return@withLock
         core.blocking("unload_engine") { it.unloadEngine() }
         loadedModelId = null
+        inMemory = null
         assembledLoad.value = null
         Log.i(SCOPE, "engine unloaded ($reason)")
     }

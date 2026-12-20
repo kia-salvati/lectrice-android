@@ -207,11 +207,12 @@ class ReaderViewModel(
     private var lastSkipped = 0
 
     private fun banner(current: ReaderBanner?, playing: PlaybackState, voiceState: VoiceState): ReaderBanner? {
-        if (voiceState == VoiceState.Failed || playing.status == PlaybackStatus.VoiceFailed) return ReaderBanner.VoiceFailed
+        if (voiceState is VoiceState.Failed) return ReaderBanner.VoiceFailed(voiceState.lowMemory)
+        if (playing.status == PlaybackStatus.VoiceFailed) return ReaderBanner.VoiceFailed()
         if (current is ReaderBanner.SlowPhone) return current
-        val rtf = playing.rtf ?: return current.takeUnless { it == ReaderBanner.VoiceFailed }
+        val rtf = playing.rtf ?: return current.takeUnless { it is ReaderBanner.VoiceFailed }
         val slow = playing.status == PlaybackStatus.CatchingUp && rtf * playing.speed.rate > SLOW_LIMIT && !settings.isSlowTipShown(documentId)
-        if (!slow) return current.takeUnless { it == ReaderBanner.VoiceFailed }
+        if (!slow) return current.takeUnless { it is ReaderBanner.VoiceFailed }
         val best = PlaybackSpeed.entries.lastOrNull { rtf * it.rate <= SMOOTH_LIMIT }
         return ReaderBanner.SlowPhone(playing.speed, best, canPrepare = true)
     }
@@ -382,7 +383,7 @@ class ReaderViewModel(
 
     override fun bannerAction() {
         when (val banner = state.value.banner) {
-            ReaderBanner.VoiceFailed -> voice.retry()
+            is ReaderBanner.VoiceFailed -> voice.retry()
             is ReaderBanner.SlowPhone -> {
                 banner.best?.let(playback::setSpeed)
                 settings.setSlowTipShown(documentId)

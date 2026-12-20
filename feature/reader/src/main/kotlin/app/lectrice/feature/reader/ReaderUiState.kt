@@ -136,7 +136,7 @@ data class ListenInfo(
 
 sealed interface ReaderBanner {
     /** R9: the voice couldn't start. */
-    data object VoiceFailed : ReaderBanner
+    data class VoiceFailed(val lowMemory: Boolean = false) : ReaderBanner
 
     /**
      * R7 (file 12 §3.3): slower than the listening speed. [best] = the highest speed that plays smoothly (null: none,
