@@ -288,20 +288,20 @@ internal fun rememberPillStatus(player: PlayerInfo?, voiceMissing: Boolean, scre
     val speedPart = if (player.speed != PlaybackSpeed.X1 && screenWidth >= WIDE_STATUS) stringResource(R.string.pill_speed_a11y, player.speed.label) else null
     val sleepPart = player.sleepShort?.let { stringResource(R.string.pill_sleep_a11y, it) }
     val fromFile = player.audiobook?.active == true
+    val computerMark = helper?.pillMark == true && !fromFile
+    val helperSpoken = helper?.pillSpoken.orEmpty()
     return when {
         player.audiobook?.missing == true -> stringResource(R.string.pill_audiobook_missing).let { PillStatus(listOf(StatusPart(it)), false, false, it, false, null, fromFile) }
         noVoice -> PillStatus(listOf(StatusPart(stringResource(R.string.pill_no_voice))), false, true, stringResource(R.string.pill_no_voice_a11y), false, null)
         player.status == PlaybackStatus.VoiceFailed -> PillStatus(listOf(StatusPart(stringResource(R.string.pill_voice_failed))), false, false, stringResource(R.string.pill_voice_failed_a11y), false, null)
-        player.status == PlaybackStatus.Preparing -> PillStatus(listOf(StatusPart(stringResource(R.string.pill_preparing))), true, false, stringResource(R.string.pill_preparing), false, null)
-        player.status == PlaybackStatus.CatchingUp -> PillStatus(listOf(StatusPart(stringResource(R.string.pill_catching_up))), true, false, stringResource(R.string.pill_catching_up), false, null)
+        player.status == PlaybackStatus.Preparing -> PillStatus(listOf(StatusPart(stringResource(R.string.pill_preparing))), true, false, stringResource(R.string.pill_preparing) + helperSpoken, false, null, computerMark = computerMark)
+        player.status == PlaybackStatus.CatchingUp -> PillStatus(listOf(StatusPart(stringResource(R.string.pill_catching_up))), true, false, stringResource(R.string.pill_catching_up) + helperSpoken, false, null, computerMark = computerMark)
         player.status == PlaybackStatus.Finished -> PillStatus(listOf(StatusPart(stringResource(R.string.pill_finished))), false, false, stringResource(R.string.pill_finished_a11y), false, null)
         else -> {
             val location = if (pageOnly) player.location.takeLast(1) else player.location
             val parts = location + listOfNotNull(if (player.speed != PlaybackSpeed.X1 && screenWidth >= WIDE_STATUS) StatusPart(player.speed.label) else null)
             val sleepOn = player.sleep != SleepTimer.Off
             val sleepText = if (sleepOn && player.sleep is SleepTimer.Minutes && screenWidth >= WIDE_STATUS) player.sleepShort else null
-            val computerMark = helper?.pillMark == true && !fromFile
-            val helperSpoken = helper?.pillSpoken.orEmpty()
             val spoken = listOfNotNull(player.locationSpoken.substringBefore(". "), speedPart, sleepPart).joinToString(", ") + helperSpoken + ". " + stringResource(R.string.pill_listen)
             PillStatus(parts, false, false, spoken, sleepOn, sleepText, fromFile, computerMark)
         }
