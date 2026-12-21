@@ -13,6 +13,8 @@ enum class ErrorName(val code: Int) {
     RequestCancelled(1008),
     RequestForbidden(1009),
     PdfTooComplex(1010),
+    PdfReadFailed(1011),
+    PdfReaderMissing(1012),
     DocumentNotFound(1101),
     SentenceNotFound(1102),
     ImageNotFound(1103),

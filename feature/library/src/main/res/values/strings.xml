@@ -36,6 +36,8 @@
     <string name="library_error_invalid">“%1$s” looks damaged or isn’t a PDF.</string>
     <string name="library_error_empty">“%1$s” is empty. Download or copy it again and try once more.</string>
     <string name="library_error_too_complex">“%1$s” is too long or too complex to open on this phone.</string>
+    <string name="library_error_read_failed">“%1$s” needed more memory or time than Lectrice allows for a PDF, so reading it was stopped.</string>
+    <string name="library_error_reader_missing">A part of Lectrice that reads PDFs is missing. Reinstall Lectrice and try again.</string>
     <string name="library_error_storage_full">Your phone is out of space. Free up about %1$s and try again.</string>
     <string name="library_error_storage_full_unknown">Your phone is out of space. Free up space and try again.</string>
     <string name="library_error_unreadable">“%1$s” couldn’t be opened. If it’s in a cloud folder, download it first and try again.</string>
