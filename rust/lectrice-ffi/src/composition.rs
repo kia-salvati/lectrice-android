@@ -12,11 +12,15 @@ use lectrice_domain::cleaning::RuleBasedCleaner;
 use lectrice_domain::{AppResult, SpeechEngine, SpeechHelper, Voice, VoiceId};
 use lectrice_infra::{
     CachedLibrary, DeferredSpeechEngine, FsAudioCache, FsDocumentRepository, FsExportRecordStore, FsVoiceSampleCache, KokoroSettings, KokoroSpeechEngine,
-    PdfiumTextSource, SentencexSplitter, Sha256ContentHasher, SonicTimeStretch, SystemClock, WavDecoder, WavEncoder,
+    PdfLimits, PdfiumTextSource, SentencexSplitter, Sha256ContentHasher, SonicTimeStretch, SystemClock, WavDecoder, WavEncoder,
 };
 use tracing::{info, warn};
 
 use crate::errors::CoreErrorInfo;
+
+/// What a phone keeps in memory while it cleans grows with the characters read. A dense 1 000-page book has about
+/// 3 million; a file built to hold the desktop's 20 million in short lines would need more memory than a phone has.
+const PHONE_PDF_LIMITS: PdfLimits = PdfLimits { max_chars: 6_000_000, ..PdfLimits::DEFAULT };
 use crate::exporter_slot::ExporterSlot;
 use crate::records::{CoreConfig, EngineConfig, EngineStatus};
 
@@ -47,7 +51,7 @@ impl Storage {
         Ok(Self {
             library: Arc::new(CachedLibrary::new(Arc::new(FsDocumentRepository::new(&data_dir)), DOCUMENT_CACHE_CAPACITY)),
             audio_cache: Arc::new(audio_cache),
-            pdf_source: Arc::new(PdfiumTextSource::new(Path::new(&config.pdfium_library))?),
+            pdf_source: Arc::new(PdfiumTextSource::new(Path::new(&config.pdfium_library))?.with_limits(PHONE_PDF_LIMITS)),
             voice_samples: Arc::new(FsVoiceSampleCache::new(&cache_dir)),
             export_records: Arc::new(FsExportRecordStore::new(&data_dir)),
             exporter: Arc::new(ExporterSlot::default()),
