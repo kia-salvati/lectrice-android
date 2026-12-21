@@ -16,7 +16,6 @@ import app.lectrice.core.model.ModelStatus
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.VoiceModelRepository
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -101,21 +100,20 @@ class AndroidVoiceModels(
 
     override suspend fun importArchive(uri: String): ModelImport = withContext(Dispatchers.IO) {
         val job = coroutineContext.job
-        val imported = try {
-            installer.importArchive({ open(Uri.parse(uri)) }, cancelled = { !job.isActive })
-        } catch (error: CancellationException) {
-            // A cancel that comes after the unpacked model got its name is too late: the model is there, so the list says so.
+        try {
+            val imported = installer.importArchive({ open(Uri.parse(uri)) }, cancelled = { !job.isActive })
+            val spec = imported.spec
+            if (imported.alreadyInstalled) return@withContext ModelImport(spec.info, alreadyInstalled = true)
+            // A paused or failed download of the same model has nothing left to do.
+            if (installer.progress.value?.spec == spec) work.cancelDownload() else installer.discard(spec)
+            if (settings.settings.value.activeModelId == null || engine.activeModel() == null) settings.update { it.copy(activeModelId = spec.info.id) }
+            engine.modelChanged()
+            ModelImport(spec.info, alreadyInstalled = false)
+        } finally {
+            // A cancel that comes after the unpacked model got its name is too late, at whatever step it is noticed: the
+            // model is there, so the list says so.
             refresh()
-            throw error
         }
-        val spec = imported.spec
-        if (imported.alreadyInstalled) return@withContext ModelImport(spec.info, alreadyInstalled = true)
-        // A paused or failed download of the same model has nothing left to do.
-        if (installer.progress.value?.spec == spec) work.cancelDownload() else installer.discard(spec)
-        if (settings.settings.value.activeModelId == null || engine.activeModel() == null) settings.update { it.copy(activeModelId = spec.info.id) }
-        engine.modelChanged()
-        refresh()
-        ModelImport(spec.info, alreadyInstalled = false)
     }
 
     /** Another app's provider can refuse with any exception, not only an [java.io.IOException]. */

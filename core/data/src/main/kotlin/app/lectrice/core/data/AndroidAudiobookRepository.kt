@@ -64,14 +64,22 @@ class AndroidAudiobookRepository(private val context: Context, private val core:
     /**
      * [ownCopy]: the file came from another app, so it is copied and the sender's URI is never read again. A picked file
      * is copied too when its read permission can't be kept (the link would break at the next start). A copy is matched
-     * after it is made: what was checked is what gets played.
+     * after it is made: what was checked is what gets played. [mustFollow]: the app picked the book by the file's text,
+     * so the file that is kept must follow that book's sentences; chapter titles alone would fit any book.
      */
-    private suspend fun link(documentId: String, uri: String, kind: AudiobookKind, ownCopy: Boolean): AudiobookLink = mutex.withLock {
+    private suspend fun link(
+        documentId: String,
+        uri: String,
+        kind: AudiobookKind,
+        ownCopy: Boolean,
+        mustFollow: Boolean = false,
+    ): AudiobookLink = mutex.withLock {
         val (rawName, _, _) = withContext(Dispatchers.IO) { describe(uri) }
         val name = IncomingRules.displayName(rawName, DEFAULT_NAME)
         val staged = if (kind == AudiobookKind.Imported && (ownCopy || !keepPermission(uri))) withContext(Dispatchers.IO) { copyIn(documentId, uri) } else null
         val record = try {
             withFile(staged?.path ?: uri) { path -> core.blocking("match_audiobook") { it.matchAudiobook(path, documentId) } }
+                .also { if (mustFollow && it.mode != AudiobookModeRecord.SENTENCES) throw LectriceError(ErrorName.AudiobookOtherBook) }
         } catch (error: LectriceError) {
             staged?.delete()
             throw error
@@ -108,32 +116,24 @@ class AndroidAudiobookRepository(private val context: Context, private val core:
     override suspend fun import(uri: String, fromAnotherApp: Boolean): AudiobookImport {
         val info = inspect(uri)
         val documentId = info.mapDocumentId ?: return AudiobookImport.Foreign.also { Log.i(SCOPE, "import: no Lectrice map") }
-        val summary = suspendRunCatching { core.call("document_summary") { it.documentSummary(documentId) } }.getOrNull()
+        val named = suspendRunCatching { core.call("document_summary") { it.documentSummary(documentId) } }.getOrNull()
+        val summary = named
             ?: followedBook(uri)
             ?: return AudiobookImport.BookMissing.also { Log.i(SCOPE, "import: book not in the library") }
-        return AudiobookImport.Linked(link(summary.id, uri, AudiobookKind.Imported, ownCopy = fromAnotherApp), summary.title)
+        val link = link(summary.id, uri, AudiobookKind.Imported, ownCopy = fromAnotherApp, mustFollow = named == null)
+        return AudiobookImport.Linked(link, summary.title)
     }
 
     /**
      * A file made from another copy of a library book (saved again, downloaded again) names that copy. The core follows it
      * when it speaks the book's text: most of its sentences in order and at least three different ones. The most recent
-     * books are tried first, each read through the same open file.
+     * books are tried first. The file is read once, however many books there are.
      */
     private suspend fun followedBook(uri: String): DocumentSummaryRecord? {
         val books = suspendRunCatching { core.call("list_recent") { it.listRecent(MAX_FOLLOWED_BOOKS.toUInt(), 0u) } }.getOrNull()?.items.orEmpty()
-        val followed = withFile(uri) { path ->
-            books.firstOrNull { book ->
-                try {
-                    core.blocking("match_audiobook") { it.matchAudiobook(path, book.id) }
-                    true
-                } catch (error: LectriceError) {
-                    if (error.name != ErrorName.AudiobookOtherBook) throw error
-                    false
-                }
-            }
-        }
-        Log.i(SCOPE, "import: map names another copy; followed=${followed != null} tried=${books.size}")
-        return followed
+        val followedId = withFile(uri) { path -> core.blocking("follow_audiobook") { it.followAudiobook(path, books.map { book -> book.id }) } }
+        Log.i(SCOPE, "import: map names another copy; followed=${followedId != null} tried=${books.size}")
+        return books.firstOrNull { it.id == followedId }
     }
 
     override suspend fun unlink(documentId: String) = mutex.withLock {
@@ -348,7 +348,7 @@ class AndroidAudiobookRepository(private val context: Context, private val core:
         const val MAX_COPY_BYTES = 2_000_000_000L
         const val SPACE_MARGIN_BYTES = 200L * 1_000_000
         const val PERCENT = 100
-        /** Books tried for a file made from another copy: each match reads the file's map and the book once. */
+        /** Books tried for a file made from another copy: each is loaded once and compared with the file's map. */
         const val MAX_FOLLOWED_BOOKS = 50
     }
 }

@@ -12,8 +12,8 @@ use lectrice_app::services::{Services, purge_removed_at_start};
 use lectrice_app::speech::{PrepareArgs, PrepareStatus, SpeakSentenceArgs, playback_order};
 use lectrice_app::{RequestContext, UseCase};
 use lectrice_domain::{
-    AppError, AudioDecoder, AudiobookMismatch, DocumentId, DocumentReader, ErrorName, ExportFormat, ExportId, ExportRange, ExportSpeed, ImageId, ListOptions,
-    SentenceId, VoiceId, match_audiobook,
+    AppError, AppResult, AudioDecoder, AudiobookInfo, AudiobookMismatch, AudiobookMode, Document, DocumentId, DocumentReader, ErrorName, ExportFormat,
+    ExportId, ExportRange, ExportSpeed, ImageId, ListOptions, SentenceId, VoiceId, match_audiobook,
 };
 use lectrice_infra::export::mp4_map;
 use lectrice_infra::{DeferredSpeechEngine, WavDecoder};
@@ -651,5 +651,110 @@ impl LectriceCore {
         })?;
         info!(target: TARGET, doc_id = %document_id, mode = ?timeline.mode, remapped = timeline.remapped, matched_percent = timeline.matched_percent, sentences = timeline.sentences.len(), chapters = timeline.chapters.len(), file_speed_percent = timeline.file_speed_percent, match_ms = elapsed_ms(started), "audiobook matched");
         Ok(timeline.into())
+    }
+
+    /// The first of `document_ids` whose sentences the file follows, for a file whose map names a book that isn't in the
+    /// library (made from another copy of one that is). The file is read once, however many books are tried.
+    pub fn follow_audiobook(&self, path: String, document_ids: Vec<String>) -> CoreResult<Option<String>> {
+        let started = Instant::now();
+        let info = mp4_map::read_audiobook(Path::new(&path))?;
+        let mut ids = Vec::with_capacity(document_ids.len());
+        for id in &document_ids {
+            ids.push(DocumentId::parse(id)?);
+        }
+        let followed = first_followed(&ids, &info, |id| self.storage.library.find(id))?;
+        info!(target: TARGET, tried = ids.len(), followed = followed.is_some(), match_ms = elapsed_ms(started), "audiobook of another copy looked for");
+        Ok(followed.map(ToString::to_string))
+    }
+}
+
+/// The first book whose sentences the file follows; a book is loaded when its turn comes. A file without a map names no
+/// book and follows none: its chapter titles alone would fit any book.
+fn first_followed<'a>(
+    ids: &'a [DocumentId],
+    info: &AudiobookInfo,
+    load: impl Fn(&DocumentId) -> AppResult<Option<Document>>,
+) -> AppResult<Option<&'a DocumentId>> {
+    if info.map.is_none() {
+        return Ok(None);
+    }
+    for id in ids {
+        let Some(document) = load(id)? else { continue };
+        if match_audiobook(&document, info).is_ok_and(|timeline| timeline.mode == AudiobookMode::Sentences) {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use lectrice_domain::audiobook::{LectriceMap, MAP_FORMAT, MAP_VERSION, SentenceMark};
+    use lectrice_domain::document::{Block, BlockKind, ReadAloud, Sentence};
+
+    use super::*;
+
+    const TEXTS: [&str; 4] = ["The boat came in.", "Gulls circled the mast.", "The lamp was lit.", "Night fell."];
+
+    fn id(digits: &str) -> DocumentId {
+        DocumentId::parse(&digits.repeat(32)).unwrap()
+    }
+
+    fn book(id: &DocumentId, texts: &[&str]) -> Document {
+        let sentences = (0u32..).zip(texts).map(|(id, text)| Sentence { id: SentenceId(id), text: (*text).into(), page_index: 0, speech_text: None }).collect();
+        Document {
+            id: id.clone(),
+            title: "The Long Book".into(),
+            source_file_name: "long.pdf".into(),
+            page_count: 1,
+            cleaner_version: 4,
+            pages: Vec::new(),
+            toc: Vec::new(),
+            blocks: vec![Block { id: 0, kind: BlockKind::Paragraph, level: None, page_index: 0, spoken: true, text: None, sentences, cue: None, image: None }],
+        }
+    }
+
+    /// A file made from `copy`, a book that isn't in the library.
+    fn file_of(copy: &Document) -> AudiobookInfo {
+        let sentences = (0u64..).zip(&copy.blocks[0].sentences).map(|(index, sentence)| SentenceMark::new(sentence, index * 1000)).collect();
+        let map = LectriceMap {
+            format: MAP_FORMAT.into(),
+            version: MAP_VERSION,
+            document_id: copy.id.clone(),
+            cleaner_version: copy.cleaner_version,
+            engine_id: "kokoro-test".into(),
+            voice_id: "af_heart".into(),
+            speed_percent: 100,
+            read_aloud: ReadAloud::default(),
+            range: None,
+            sample_rate: 24_000,
+            duration_ms: 4_500,
+            sentences,
+        };
+        AudiobookInfo { map: Some(map), duration_ms: 4_500, ..Default::default() }
+    }
+
+    #[test]
+    fn a_file_of_another_copy_follows_the_first_book_with_its_sentences_and_later_books_are_not_loaded() {
+        let (other, same, later) = (id("1a"), id("2b"), id("3c"));
+        let ids = [other.clone(), id("4d"), same.clone(), later.clone()];
+        let info = file_of(&book(&id("ab"), &TEXTS));
+        let load = |id: &DocumentId| {
+            assert_ne!(id, &later, "a book after the one found is not loaded");
+            Ok(match id {
+                id if id == &other => Some(book(id, &["Another book.", "With other words.", "And a third line."])),
+                id if id == &same => Some(book(id, &TEXTS)),
+                _ => None,
+            })
+        };
+        assert_eq!(first_followed(&ids, &info, load).unwrap(), Some(&same));
+    }
+
+    #[test]
+    fn a_file_without_a_map_follows_no_book() {
+        let only = id("2b");
+        let info = AudiobookInfo { map: None, ..file_of(&book(&id("ab"), &TEXTS)) };
+        let followed = first_followed(std::slice::from_ref(&only), &info, |id| Ok(Some(book(id, &TEXTS)))).unwrap();
+        assert_eq!(followed, None, "chapter titles alone tie a file to no book");
     }
 }
