@@ -7,6 +7,7 @@ import android.os.StrictMode
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import app.lectrice.core.data.EngineHost
+import app.lectrice.core.data.PdfWorkerService
 import app.lectrice.core.model.SystemPauseCause
 import app.lectrice.core.work.WorkCenter
 import app.lectrice.core.work.WorkHost
@@ -29,6 +30,8 @@ class LectriceApplication : Application(), PlaybackHost, WorkHost {
 
     override fun onCreate() {
         super.onCreate()
+        // The PDF worker's process runs only PdfWorkerService: no app, player or work there.
+        if (getProcessName().endsWith(PdfWorkerService.PROCESS_SUFFIX)) return
         if (BuildConfig.DEBUG) {
             StrictMode.setThreadPolicy(StrictMode.ThreadPolicy.Builder().detectAll().penaltyLog().build())
         }
@@ -38,6 +41,7 @@ class LectriceApplication : Application(), PlaybackHost, WorkHost {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        if (!::container.isInitialized) return
         if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND && !container.playback.state.value.isPlaying) {
             container.media3.readAhead.onLowMemory()
             container.scope.launch { container.engine.unload("trim memory") }

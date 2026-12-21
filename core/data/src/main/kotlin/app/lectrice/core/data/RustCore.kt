@@ -44,7 +44,7 @@ class RustCore(private val context: Context, private val debug: Boolean) {
             importMaxMb = IMPORT_MAX_MB,
         )
         return try {
-            LectriceCore(config, LogcatSink)
+            LectriceCore(config, LogcatSink, if (READ_PDFS_IN_WORKER) PdfWorkerConnector(context) else null)
         } catch (failed: CoreException.Failed) {
             throw LectriceError(ErrorName.fromName(failed.name), failed)
         }
@@ -85,7 +85,9 @@ class RustCore(private val context: Context, private val debug: Boolean) {
         private const val CORE_SCOPE = "core"
         private const val DATA_DIR = "lectrice"
         /** A bare name: the system linker finds it in the app's native library folder. */
-        private const val PDFIUM_LIBRARY = "libpdfium.so"
+        internal const val PDFIUM_LIBRARY = "libpdfium.so"
+        /** PDFs are read in [PdfWorkerService]'s own process; `false` reads them in the app's process. */
+        private const val READ_PDFS_IN_WORKER = true
         private const val READ_AHEAD_MINUTES = 10u
         private const val KEEP_MINUTES_PER_DOCUMENT = 60u
         /** The phone's audio cache cap (file 08 §3.2). */
