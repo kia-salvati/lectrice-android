@@ -26,6 +26,7 @@ use crate::errors::{CoreErrorInfo, CoreResult};
 use crate::export_records::{AudioExportRecord, ExportEstimateRecord, ExportRequest, PauseReasonRecord, pause_reason};
 use crate::helper::{HelperConfig, HelperLink, HelperListener, HelperStateRecord, NetworkBinder, PairOutcome, lock};
 use crate::log_bridge::{self, LogSink};
+use crate::pdf_worker::PdfWorkerHost;
 use crate::records::{
     CoreConfig, DocumentRecord, DocumentSummaryRecord, EngineConfig, EngineStatus, EvictionRecord, ImportResult, PurgeReportRecord, ReadAloudRecord, SpeakArgs,
     SpeechStatsRecord, SpokenAudio, StorageUsageRecord, SummaryPage, VoiceList,
@@ -73,11 +74,12 @@ pub struct LectriceCore {
 #[uniffi::export]
 impl LectriceCore {
     /// Opens the library and the audio cache, without an engine (it loads with `reload_engine`).
+    /// `pdf_worker`: the service process PDFs are read in; `None` reads them in this process.
     #[uniffi::constructor]
-    pub fn new(config: CoreConfig, log: Arc<dyn LogSink>) -> CoreResult<Arc<Self>> {
+    pub fn new(config: CoreConfig, log: Arc<dyn LogSink>, pdf_worker: Option<Arc<dyn PdfWorkerHost>>) -> CoreResult<Arc<Self>> {
         log_bridge::install(log);
         let started = Instant::now();
-        let storage = Storage::open(&config)?;
+        let storage = Storage::open(&config, pdf_worker)?;
         let services = assemble_services(&config, &storage, None, None)?;
         purge_removed_at_start(&services)?;
         info!(target: TARGET, open_ms = elapsed_ms(started), "core opened");

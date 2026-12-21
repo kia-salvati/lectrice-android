@@ -1202,6 +1202,7 @@ dependencies = [
  "lectrice-domain",
  "lectrice-infra",
  "lectrice-link",
+ "lectrice-pdf-worker",
  "serde_json",
  "socket2",
  "tar",
@@ -1225,6 +1226,7 @@ dependencies = [
  "miniz_oxide 0.8.9",
  "pdfium-render",
  "png",
+ "postcard",
  "sentencex",
  "serde",
  "serde_json",
@@ -1251,6 +1253,16 @@ dependencies = [
  "spake2",
  "thiserror",
  "tracing",
+]
+
+[[package]]
+name = "lectrice-pdf-worker"
+version = "0.4.0"
+dependencies = [
+ "lectrice-domain",
+ "lectrice-infra",
+ "rustix",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -11,8 +11,8 @@ use lectrice_app::speech::ReadAheadSettings;
 use lectrice_domain::cleaning::RuleBasedCleaner;
 use lectrice_domain::{AppResult, SpeechEngine, SpeechHelper, Voice, VoiceId};
 use lectrice_infra::{
-    CachedLibrary, DeferredSpeechEngine, FsAudioCache, FsDocumentRepository, FsExportRecordStore, FsVoiceSampleCache, KokoroSettings, KokoroSpeechEngine,
-    PdfLimits, PdfiumTextSource, SentencexSplitter, Sha256ContentHasher, SonicTimeStretch, SystemClock, WavDecoder, WavEncoder,
+    CachedLibrary, DeferredSpeechEngine, FsAudioCache, FsDocumentRepository, FsExportRecordStore, FsVoiceSampleCache, IsolatedPdfReader, KokoroSettings,
+    KokoroSpeechEngine, PdfLimits, PdfReader, PdfiumTextSource, SentencexSplitter, Sha256ContentHasher, SonicTimeStretch, SystemClock, WavDecoder, WavEncoder,
 };
 use tracing::{info, warn};
 
@@ -22,6 +22,7 @@ use crate::errors::CoreErrorInfo;
 /// 3 million; a file built to hold the desktop's 20 million in short lines would need more memory than a phone has.
 const PHONE_PDF_LIMITS: PdfLimits = PdfLimits { max_chars: 6_000_000, ..PdfLimits::DEFAULT };
 use crate::exporter_slot::ExporterSlot;
+use crate::pdf_worker::{PdfWorkerHost, ServiceWorkerLauncher};
 use crate::records::{CoreConfig, EngineConfig, EngineStatus};
 
 const TARGET: &str = "lectrice_ffi";
@@ -35,14 +36,16 @@ pub type Library = CachedLibrary<FsDocumentRepository>;
 pub struct Storage {
     pub library: Arc<Library>,
     audio_cache: Arc<FsAudioCache>,
-    pdf_source: Arc<PdfiumTextSource>,
+    pdf_source: Arc<dyn PdfReader>,
     voice_samples: Arc<FsVoiceSampleCache>,
     export_records: Arc<FsExportRecordStore>,
     pub exporter: Arc<ExporterSlot>,
 }
 
 impl Storage {
-    pub fn open(config: &CoreConfig) -> AppResult<Self> {
+    /// `pdf_worker`: PDFs are read in that service process (main repo `docs/2026-12-21-pdf-process-spec.md`); `None`
+    /// reads them in this process.
+    pub fn open(config: &CoreConfig, pdf_worker: Option<Arc<dyn PdfWorkerHost>>) -> AppResult<Self> {
         let data_dir = PathBuf::from(&config.data_dir);
         let cache_dir = PathBuf::from(&config.cache_dir);
         let started = Instant::now();
@@ -51,12 +54,22 @@ impl Storage {
         Ok(Self {
             library: Arc::new(CachedLibrary::new(Arc::new(FsDocumentRepository::new(&data_dir)), DOCUMENT_CACHE_CAPACITY)),
             audio_cache: Arc::new(audio_cache),
-            pdf_source: Arc::new(PdfiumTextSource::new(Path::new(&config.pdfium_library))?.with_limits(PHONE_PDF_LIMITS)),
+            pdf_source: open_pdf_reader(config, pdf_worker)?,
             voice_samples: Arc::new(FsVoiceSampleCache::new(&cache_dir)),
             export_records: Arc::new(FsExportRecordStore::new(&data_dir)),
             exporter: Arc::new(ExporterSlot::default()),
         })
     }
+}
+
+fn open_pdf_reader(config: &CoreConfig, pdf_worker: Option<Arc<dyn PdfWorkerHost>>) -> AppResult<Arc<dyn PdfReader>> {
+    Ok(match pdf_worker {
+        Some(host) => {
+            info!(target: TARGET, "PDFs are read in the worker process");
+            Arc::new(IsolatedPdfReader::new(Arc::new(ServiceWorkerLauncher(host)), PHONE_PDF_LIMITS))
+        }
+        None => Arc::new(PdfiumTextSource::new(Path::new(&config.pdfium_library))?.with_limits(PHONE_PDF_LIMITS)),
+    })
 }
 
 pub struct LoadedEngine {

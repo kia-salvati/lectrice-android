@@ -92,7 +92,7 @@ fn imports_an_invented_pdf_and_speaks_its_first_sentence() {
     let pdf_path = work.path().join("boats.pdf");
     std::fs::write(&pdf_path, invented_pdf()).unwrap();
     let sink = Arc::new(CollectingSink::default());
-    let core = LectriceCore::new(config(work.path()), sink.clone()).unwrap();
+    let core = LectriceCore::new(config(work.path()), sink.clone(), None).unwrap();
     assert_eq!(core.engine_status(), EngineStatus::Missing);
 
     let imported = core.import_pdf(pdf_path.display().to_string(), "boats.pdf".into()).unwrap();
@@ -128,7 +128,7 @@ fn imports_an_invented_pdf_and_speaks_its_first_sentence() {
 #[ignore = "needs the Kokoro model and pdfium from the sibling lectrice checkout"]
 fn bench_reports_one_sample_per_text() {
     let work = tempfile::tempdir().unwrap();
-    let core = LectriceCore::new(config(work.path()), Arc::new(CollectingSink::default())).unwrap();
+    let core = LectriceCore::new(config(work.path()), Arc::new(CollectingSink::default()), None).unwrap();
     let model_dir = sibling("LECTRICE_MODEL_DIR", "models/kokoro-int8-multi-lang-v1_0").display().to_string();
     let status = core.reload_engine(EngineConfig::Kokoro { model_dir, variant: KokoroVariant::Int8, num_threads: 4, provider: "cpu".into(), engine_id: None });
     assert!(matches!(status, EngineStatus::Ready { .. }), "{status:?}");
