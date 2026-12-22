@@ -143,6 +143,8 @@ interface LibraryActions {
     fun loadMore()
     fun retryList()
     fun pickedPdf(uri: String)
+    /** [ImportRow.key]: running or still waiting. */
+    fun cancelImport(key: Long)
     /** File 23 S2 "Audiobook file (M4B)" in the import menu. */
     fun pickedAudiobook(uri: String)
     /** The user said yes to the file another app sent: it is imported (a PDF) or linked (an audiobook). */

@@ -154,7 +154,7 @@ mod tests {
     use std::sync::Mutex;
     use std::time::{Duration, Instant};
 
-    use lectrice_domain::PdfTextSource;
+    use lectrice_domain::{Cancellation, PdfTextSource};
     use lectrice_infra::{IsolatedPdfReader, PdfLimits};
 
     use super::*;
@@ -183,7 +183,7 @@ mod tests {
         let more_than_a_pipe_holds = vec![0; 1024 * 1024];
         for pdf in [&b"short"[..], &more_than_a_pipe_holds] {
             let started = Instant::now();
-            assert_eq!(reader.read_runs(pdf).unwrap_err().primary(), ErrorName::PdfReadFailed);
+            assert_eq!(reader.read_runs(pdf, &Cancellation::default()).unwrap_err().primary(), ErrorName::PdfReadFailed);
             assert!(started.elapsed() < Duration::from_secs(5), "{} bytes: {:?}", pdf.len(), started.elapsed());
         }
     }

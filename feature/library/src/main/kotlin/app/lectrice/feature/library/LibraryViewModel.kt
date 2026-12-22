@@ -192,6 +192,8 @@ class LibraryViewModel(
         if (!imports.enqueue(source)) state.update { it.copy(snackbar = LibrarySnackbar.ImportsFull) }
     }
 
+    override fun cancelImport(key: Long) = imports.cancel(key)
+
     override fun pickedAudiobook(uri: String) = importAudiobook(uri, fromAnotherApp = false)
 
     override fun acceptIncoming(key: Long) {
@@ -240,6 +242,7 @@ class LibraryViewModel(
                 if (outcome.result.alreadyInLibrary) state.update { it.copy(snackbar = LibrarySnackbar.AlreadyInLibrary) }
                 navigation.openReader(outcome.result.summary.id, play = false)
             }
+            ImportOutcome.Cancelled -> reload()
             is ImportOutcome.Failed -> state.update { it.copy(importError = ImportError(outcome.error.name, outcome.displayName, outcome.error.bytes)) }
         }
     }

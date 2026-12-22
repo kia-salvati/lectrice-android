@@ -6,7 +6,13 @@ import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.Voices
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import uniffi.lectrice_ffi.CancelSignal
 import uniffi.lectrice_ffi.CoreConfig
 import uniffi.lectrice_ffi.CoreException
 import uniffi.lectrice_ffi.LectriceCore
@@ -25,6 +31,32 @@ class RustCore(private val context: Context, private val debug: Boolean) {
 
     /** Runs [block] on IO with the core; errors become [LectriceError]. */
     suspend fun <T> call(name: String, block: (LectriceCore) -> T): T = withContext(Dispatchers.IO) { blocking(name, block) }
+
+    /**
+     * [call] for work the core can stop: cancelling the coroutine stops it there, too. Returns only once the core has
+     * ended, so nothing of a cancelled call is left then.
+     */
+    suspend fun <T> cancellableCall(name: String, block: (LectriceCore, CancelSignal) -> T): T = CancelSignal().use { signal ->
+        coroutineScope {
+            // Unconfined: the signal is given on the thread that cancels, without waiting for a free one.
+            val watcher = launch(Dispatchers.Unconfined) {
+                try {
+                    awaitCancellation()
+                } finally {
+                    signal.cancel()
+                }
+            }
+            try {
+                withContext(Dispatchers.IO) { blocking(name) { block(it, signal) } }
+            } catch (error: LectriceError) {
+                // The core's own "cancelled" is no failure of a coroutine that was cancelled.
+                currentCoroutineContext().ensureActive()
+                throw error
+            } finally {
+                watcher.cancel()
+            }
+        }
+    }
 
     /** For callers already on a background thread (ExoPlayer's loader, the export callbacks). */
     fun <T> blocking(name: String, block: (LectriceCore) -> T): T {
@@ -71,8 +103,9 @@ class RustCore(private val context: Context, private val debug: Boolean) {
             try {
                 return block()
             } catch (failed: CoreException.Failed) {
-                Log.w(SCOPE, "$name failed: ${failed.name} (${failed.code})")
-                throw LectriceError(ErrorName.fromName(failed.name), failed)
+                val error = ErrorName.fromName(failed.name)
+                if (error == ErrorName.RequestCancelled) Log.i(SCOPE, "$name cancelled") else Log.w(SCOPE, "$name failed: ${failed.name} (${failed.code})")
+                throw LectriceError(error, failed)
             } catch (error: CoreException) {
                 Log.w(SCOPE, "$name failed", error)
                 throw LectriceError(ErrorName.Internal, error)

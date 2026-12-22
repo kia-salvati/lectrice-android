@@ -17,7 +17,7 @@ mod pdf_worker;
 mod records;
 
 pub use android_exporter::{AudioEncoderSink, ChapterMarkRecord};
-pub use api::{HelperStatusRecord, LectriceCore, PrepareStatusRecord, core_version, error_registry};
+pub use api::{CancelSignal, HelperStatusRecord, LectriceCore, PrepareStatusRecord, core_version, error_registry};
 pub use audiobook_records::*;
 #[cfg(feature = "bench")]
 pub use bench::{BenchResult, BenchSample};

@@ -9,6 +9,7 @@ import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.ExportRepository
 import app.lectrice.core.model.ExportStatus
 import app.lectrice.core.model.ImportQueue
+import app.lectrice.core.model.ImportResult
 import app.lectrice.core.model.IncomingFiles
 import app.lectrice.core.model.IncomingKind
 import app.lectrice.core.model.LectriceError
@@ -25,6 +26,7 @@ import app.lectrice.core.model.StorageUsage
 import app.lectrice.core.model.SummaryPage
 import app.lectrice.core.model.VoiceAvailability
 import app.lectrice.core.model.VoiceState
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -140,6 +142,22 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun `a cancelled import takes its row away, shows no error and reads the list again`() = runTest(dispatcher) {
+        library.importEnds = CompletableDeferred()
+        val model = viewModel()
+        model.pickedPdf("content://files/1")
+        runCurrent()
+        val lists = library.listed
+
+        model.cancelImport(model.uiState.value.imports.single().key)
+        runCurrent()
+
+        val state = model.uiState.value
+        assertTrue(state.imports.isEmpty() && state.importError == null && state.snackbar == null)
+        assertEquals(lists + 1, library.listed)
+    }
+
+    @Test
     fun `one page is counted in the singular`() = runTest(dispatcher) {
         assertTrue(viewModel().uiState.value.recent.single().meta.startsWith("1 page ·"))
     }
@@ -156,9 +174,16 @@ private class FakeLibrary : LibraryRepository by unused() {
     var lastSentenceId: Int? = null
     var currentVersion = 1
     var opened = 0
+    var listed = 0
+    /** An import runs until it completes; without it, no picked file can be read. */
+    var importEnds: CompletableDeferred<ImportResult>? = null
     val described = mutableListOf<PdfSource>()
 
-    override suspend fun listRecent(limit: Int, offset: Int) = SummaryPage(listOf(DocumentSummary(BOOK, "Copper Lamps", "lamps.pdf", 1, 100, 1, 0, 0, lastSentenceId)), 1, limit, offset)
+    override suspend fun importPdf(source: PdfSource, info: PdfInfo): ImportResult = importEnds!!.await()
+    override suspend fun listRecent(limit: Int, offset: Int): SummaryPage {
+        listed++
+        return SummaryPage(listOf(DocumentSummary(BOOK, "Copper Lamps", "lamps.pdf", 1, 100, 1, 0, 0, lastSentenceId)), 1, limit, offset)
+    }
     override suspend fun currentCleanerVersion() = currentVersion
     override suspend fun getDocument(documentId: String, markOpened: Boolean): Document {
         opened++
@@ -167,6 +192,7 @@ private class FakeLibrary : LibraryRepository by unused() {
     override suspend fun storageUsage() = StorageUsage(1, 20, 10, 0, 0, 0, 0, listOf(DocumentUsage(BOOK, 20, 10)))
     override suspend fun describe(source: PdfSource): PdfInfo {
         described += source
+        if (importEnds != null) return PdfInfo("boats.pdf", 1)
         throw LectriceError(ErrorName.FileUnreadable)
     }
 }

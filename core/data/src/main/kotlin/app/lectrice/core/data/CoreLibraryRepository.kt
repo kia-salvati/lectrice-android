@@ -20,6 +20,8 @@ import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.StorageUsage
 import app.lectrice.core.model.SummaryPage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -27,6 +29,9 @@ import java.util.UUID
 
 /** The library through the core, plus the SAF copy of a picked file (file 03 §3.1). */
 class CoreLibraryRepository(private val context: Context, private val core: RustCore) : LibraryRepository {
+    private val importDir = File(context.cacheDir, "import")
+    private val createdAtMs = System.currentTimeMillis()
+
     override suspend fun listRecent(limit: Int, offset: Int): SummaryPage =
         core.call("list_recent") { Mappers.page(it.listRecent(limit.toUInt(), offset.toUInt())) }
 
@@ -53,11 +58,12 @@ class CoreLibraryRepository(private val context: Context, private val core: Rust
             val needed = 2 * size + SPACE_MARGIN_BYTES
             if (allocatableBytes() < needed) throw LectriceError(ErrorName.StorageFull, bytes = needed)
         }
-        val temp = File(context.cacheDir, "import/${UUID.randomUUID()}.pdf")
+        val temp = File(importDir, "${UUID.randomUUID()}.pdf")
+        val job = currentCoroutineContext()
         try {
-            copy(Uri.parse(source.uri), temp)
+            copy(Uri.parse(source.uri), temp) { job.ensureActive() }
             val started = System.nanoTime()
-            val result = core.blocking("import_pdf") { it.importPdf(temp.path, info.displayName) }
+            val result = core.cancellableCall("import_pdf") { core, cancel -> core.importPdf(temp.path, info.displayName, cancel) }
             Log.i(SCOPE, "imported doc=${result.summary.id.take(ID_LOG_CHARS)} pages=${result.summary.pageCount} sentences=${result.summary.sentenceCount} existing=${result.alreadyInLibrary} ms=${(System.nanoTime() - started) / NANOS_PER_MS}")
             ImportResult(Mappers.summary(result.summary), result.alreadyInLibrary)
         } finally {
@@ -65,7 +71,12 @@ class CoreLibraryRepository(private val context: Context, private val core: Rust
         }
     }
 
-    private fun copy(uri: Uri, target: File) {
+    /** The copies of imports that ended with the app. A newer one belongs to an import that runs. */
+    suspend fun removeLeftovers() = withContext(Dispatchers.IO) {
+        importDir.listFiles().orEmpty().filter { it.lastModified() < createdAtMs }.forEach { it.delete() }
+    }
+
+    private fun copy(uri: Uri, target: File, checkActive: () -> Unit) {
         target.parentFile?.mkdirs()
         val input = try {
             context.contentResolver.openInputStream(uri)
@@ -83,6 +94,7 @@ class CoreLibraryRepository(private val context: Context, private val core: Rust
                         } catch (error: IOException) {
                             throw LectriceError(ErrorName.FileUnreadable, error)
                         }
+                        checkActive()
                         if (read < 0) break
                         total += read
                         if (total > MAX_BYTES) throw LectriceError(ErrorName.UploadTooLarge)
@@ -96,7 +108,7 @@ class CoreLibraryRepository(private val context: Context, private val core: Rust
     }
 
     override suspend fun getDocument(documentId: String, markOpened: Boolean): Document =
-        core.call("get_document") { Mappers.document(it.getDocument(documentId, markOpened)) }
+        core.cancellableCall("get_document") { core, cancel -> Mappers.document(core.getDocument(documentId, markOpened, cancel)) }
 
     override suspend fun figureImage(documentId: String, imageId: String): ByteArray = core.call("figure_image") { it.figureImage(documentId, imageId) }
 

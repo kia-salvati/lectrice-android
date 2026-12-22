@@ -7,10 +7,13 @@ interface LibraryRepository {
     /** The picked file's display name and size (for the import row and its errors); never logged. */
     suspend fun describe(source: PdfSource): PdfInfo
 
-    /** Copies the picked file to a temp file and imports it (file 03). */
+    /** Copies the picked file to a temp file and imports it (file 03). Cancelling the coroutine leaves nothing of it. */
     suspend fun importPdf(source: PdfSource, info: PdfInfo): ImportResult
 
-    /** [markOpened]: the person opened the book, so it moves to the top of the library (not for a card or resumption). */
+    /**
+     * [markOpened]: the person opened the book, so it moves to the top of the library (not for a card or resumption).
+     * Cancelling the coroutine ends the cleaning of an outdated book, which stays as it was.
+     */
     suspend fun getDocument(documentId: String, markOpened: Boolean): Document
 
     /** The file of one figure (PNG or JPEG), named by [FigureImage.id]. */

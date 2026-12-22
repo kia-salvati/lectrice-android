@@ -278,7 +278,7 @@ fun ReaderScreen(
         Box(Modifier.fillMaxSize().then(if (covered) Modifier.clearAndSetSemantics { } else Modifier)) {
             when (content) {
                 ReaderContent.Loading -> LoadingView()
-                ReaderContent.Recleaning -> RecleaningView()
+                ReaderContent.Recleaning -> RecleaningView(onCancel = onBack)
                 is ReaderContent.Failed -> FailedView(onBack)
                 is ReaderContent.Ready -> ReaderText(
                     blocks = content.blocks,
@@ -512,14 +512,16 @@ private fun LoadingView() {
     if (show) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner() }
 }
 
+/** Leaving the screen, with the button or the back gesture, ends the update: the book stays as it was. */
 @Composable
-private fun RecleaningView() {
+private fun RecleaningView(onCancel: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
         Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.reader_recleaning), style = LectriceTheme.type.body, color = LectriceTheme.colors.fg2, textAlign = TextAlign.Center)
             Text(stringResource(R.string.reader_recleaning_why), style = LectriceTheme.type.bodyS, color = LectriceTheme.colors.fg2, textAlign = TextAlign.Center)
         }
         LinearProgress(null)
+        LectriceTextButton(stringResource(R.string.reader_recleaning_cancel), onCancel)
     }
 }
 

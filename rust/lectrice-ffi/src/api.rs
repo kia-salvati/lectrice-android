@@ -3,14 +3,14 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use lectrice_app::documents::{GetDocumentArgs, GetFigureImageArgs, ImportPdfArgs, SaveReadingPositionArgs};
 use lectrice_app::exports::{EstimateAudioExportArgs, MarkExportSavedArgs, PauseAudioExportArgs, StartAudioExportArgs};
 use lectrice_app::library::PurgeRemovedDocumentsArgs;
-use lectrice_app::services::{Services, purge_removed_at_start};
+use lectrice_app::services::{Services, delete_unfinished_at_start, purge_removed_at_start};
 use lectrice_app::speech::{PrepareArgs, PrepareStatus, SpeakSentenceArgs, playback_order};
-use lectrice_app::{RequestContext, UseCase};
+use lectrice_app::{Cancellation, RequestContext, UseCase};
 use lectrice_domain::{
     AppError, AppResult, AudioDecoder, AudiobookInfo, AudiobookMismatch, AudiobookMode, Document, DocumentId, DocumentReader, ErrorName, ExportFormat,
     ExportId, ExportRange, ExportSpeed, ImageId, ListOptions, SentenceId, VoiceId, match_audiobook,
@@ -60,6 +60,23 @@ struct HelperSlot {
     link: Option<Arc<HelperLink>>,
 }
 
+/// Kotlin's side of one call it may give up.
+#[derive(Default, uniffi::Object)]
+pub struct CancelSignal(Cancellation);
+
+#[uniffi::export]
+impl CancelSignal {
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::default()
+    }
+
+    /// The call ends soon after; more than once and after the call has ended is fine.
+    pub fn cancel(&self) {
+        self.0.cancel();
+    }
+}
+
 #[derive(uniffi::Object)]
 pub struct LectriceCore {
     config: CoreConfig,
@@ -82,6 +99,8 @@ impl LectriceCore {
         let storage = Storage::open(&config, pdf_worker)?;
         let services = assemble_services(&config, &storage, None, None)?;
         purge_removed_at_start(&services)?;
+        // One process has one core, so nothing is being imported now.
+        delete_unfinished_at_start(&services, Duration::ZERO);
         info!(target: TARGET, open_ms = elapsed_ms(started), "core opened");
         let loaded = Loaded::without_engine(services);
         Ok(Arc::new(Self {
@@ -145,25 +164,27 @@ impl LectriceCore {
         loaded.status.clone()
     }
 
-    pub fn import_pdf(&self, pdf_path: String, file_name: String) -> CoreResult<ImportResult> {
+    /// Cancelled through `cancel`, it fails with `RequestCancelled` and leaves nothing behind.
+    pub fn import_pdf(&self, pdf_path: String, file_name: String, cancel: Option<Arc<CancelSignal>>) -> CoreResult<ImportResult> {
         let started = Instant::now();
         let bytes = std::fs::read(&pdf_path).map_err(|error| AppError::new(ErrorName::FileUnreadable).with_source(error))?;
         let services = self.services();
-        let imported = services.documents.import_pdf.run(&self.context(), ImportPdfArgs { file_name, bytes })?;
+        let imported = services.documents.import_pdf.run(&self.cancellable_context(cancel), ImportPdfArgs { file_name, bytes })?;
         let duration_ms = elapsed_ms(started);
         info!(target: TARGET, doc_id = %imported.summary.id, pages = imported.summary.page_count, sentences = imported.summary.sentence_count, already_in_library = imported.already_in_library, duration_ms, "pdf imported");
         Ok(ImportResult::new(imported, duration_ms))
     }
 
     /// `mark_opened`: the person opened the book (it moves to the top of the library). Without it (the library's
-    /// Continue card, media resumption) the book is only read, unless it must be cleaned again first.
-    pub fn get_document(&self, document_id: String, mark_opened: bool) -> CoreResult<DocumentRecord> {
+    /// Continue card, media resumption) the book is only read, unless it must be cleaned again first. `cancel` ends that
+    /// cleaning with `RequestCancelled` and leaves the book as it was.
+    pub fn get_document(&self, document_id: String, mark_opened: bool, cancel: Option<Arc<CancelSignal>>) -> CoreResult<DocumentRecord> {
         let started = Instant::now();
         let id = DocumentId::parse(&document_id)?;
         let record = match self.peek_document(&id, mark_opened)? {
             Some(record) => record,
             None => {
-                let opened = self.services().documents.get_document.run(&self.context(), GetDocumentArgs { id })?;
+                let opened = self.services().documents.get_document.run(&self.cancellable_context(cancel), GetDocumentArgs { id })?;
                 DocumentRecord::new(opened.document, opened.last_sentence_id)
             }
         };
@@ -627,7 +648,12 @@ impl LectriceCore {
     }
 
     pub(crate) fn context(&self) -> RequestContext {
-        RequestContext::new(format!("ffi-{}", self.next_request.fetch_add(1, Ordering::Relaxed)))
+        self.cancellable_context(None)
+    }
+
+    fn cancellable_context(&self, cancel: Option<Arc<CancelSignal>>) -> RequestContext {
+        let cancellation = cancel.map(|signal| signal.0.clone()).unwrap_or_default();
+        RequestContext::cancellable(format!("ffi-{}", self.next_request.fetch_add(1, Ordering::Relaxed)), cancellation)
     }
 }
 

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
+use lectrice_app::documents::Openings;
 use lectrice_app::exports::ExportSettings;
 use lectrice_app::services::{Adapters, Services, Settings, SpeechOptions, assemble_with};
 use lectrice_app::speech::ReadAheadSettings;
@@ -35,6 +36,7 @@ pub type Library = CachedLibrary<FsDocumentRepository>;
 /// The adapters that outlive an engine reload.
 pub struct Storage {
     pub library: Arc<Library>,
+    openings: Arc<Openings>,
     audio_cache: Arc<FsAudioCache>,
     pdf_source: Arc<dyn PdfReader>,
     voice_samples: Arc<FsVoiceSampleCache>,
@@ -53,6 +55,7 @@ impl Storage {
         info!(target: TARGET, cache_max_mb = config.cache_max_mb, scan_ms = elapsed_ms(started), "audio cache opened");
         Ok(Self {
             library: Arc::new(CachedLibrary::new(Arc::new(FsDocumentRepository::new(&data_dir)), DOCUMENT_CACHE_CAPACITY)),
+            openings: Arc::default(),
             audio_cache: Arc::new(audio_cache),
             pdf_source: open_pdf_reader(config, pdf_worker)?,
             voice_samples: Arc::new(FsVoiceSampleCache::new(&cache_dir)),
@@ -134,6 +137,7 @@ pub fn assemble_services(config: &CoreConfig, storage: &Storage, engine: Option<
         splitter: Arc::new(SentencexSplitter),
         reader: storage.library.clone(),
         writer: storage.library.clone(),
+        openings: storage.openings.clone(),
         clock: Arc::new(SystemClock),
         speech_engine: engine.map(|loaded| loaded.engine.clone()),
         speech_engine_load_ms: engine.and_then(|loaded| u32::try_from(loaded.load_ms).ok()),

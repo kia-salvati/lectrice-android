@@ -58,7 +58,8 @@ class AppContainer(context: Context, debug: Boolean) {
 
     val core = RustCore(appContext, debug)
     val settings: SettingsStore = PreferencesSettingsStore(appContext)
-    val library: LibraryRepository = CoreLibraryRepository(appContext, core)
+    private val coreLibrary = CoreLibraryRepository(appContext, core)
+    val library: LibraryRepository = coreLibrary
     val voices: VoiceRepository = CoreVoiceRepository(core)
     val models = ModelStore(appContext.filesDir)
     val engine = EngineHost(core, models, EngineFactory(models), settings, scope) { availableMemory(appContext) }
@@ -84,6 +85,7 @@ class AppContainer(context: Context, debug: Boolean) {
     /** Battery and heat feed the read-ahead governor (file 08 §3.3). Main thread. */
     fun start() {
         scope.launch(Dispatchers.IO) { installer.removeLeftovers() }
+        scope.launch { coreLibrary.removeLeftovers() }
         conditions.start()
         scope.launch { suspendRunCatching { core.call("set_encoder_sink") { it.setEncoderSink(AacEncoderSink()) } } }
         // Prepare runs while charging (file 14): plugging in starts the work service if a book waits for it.

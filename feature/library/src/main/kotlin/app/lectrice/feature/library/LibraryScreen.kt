@@ -172,7 +172,7 @@ private fun LibraryList(state: LibraryUiState, actions: LibraryActions) {
             Text(stringResource(R.string.library_recent), Modifier.padding(start = LectriceTheme.space.l, top = LectriceTheme.space.xl, end = LectriceTheme.space.l).semantics { heading() }, style = LectriceTheme.type.sectionHeader)
         }
         itemsIndexed(state.imports, key = { _, row -> "import-${row.key}" }) { _, row ->
-            ImportRowView(row)
+            ImportRowView(row, stacked, onCancel = { actions.cancelImport(row.key) })
             Divider(inset = 72.dp)
         }
         itemsIndexed(state.recent, key = { _, row -> row.documentId }) { index, row ->
@@ -291,8 +291,12 @@ private fun RecentRowView(row: RecentRow, actions: LibraryActions, stacked: Bool
 }
 
 @Composable
-private fun ImportRowView(row: ImportRow) {
+private fun ImportRowView(row: ImportRow, stacked: Boolean, onCancel: () -> Unit) {
     val c = LectriceTheme.colors
+    val cancelLabel = stringResource(R.string.library_import_cancel_a11y, row.displayName)
+    val cancel: @Composable () -> Unit = {
+        LectriceTextButton(stringResource(R.string.library_import_cancel), onCancel, Modifier.semantics { contentDescription = cancelLabel })
+    }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = LectriceTheme.space.l, vertical = LectriceTheme.space.s),
         horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.l),
@@ -305,7 +309,9 @@ private fun ImportRowView(row: ImportRow) {
                 if (row.running) LinearProgress(null, Modifier.width(IMPORT_BAR_WIDTH))
                 Text(stringResource(if (row.running) R.string.library_import_reading else R.string.library_import_waiting), style = LectriceTheme.type.rowMeta, color = c.fg2)
             }
+            if (stacked) cancel()
         }
+        if (!stacked) cancel()
     }
 }
 

@@ -3,6 +3,7 @@
     <!-- reader (file 04) -->
     <string name="reader_recleaning">Updating this book’s text…</string>
     <string name="reader_recleaning_why">This version of Lectrice cleans PDFs better, so it goes through the book once more. It can take up to a minute. Your reading place is kept.</string>
+    <string name="reader_recleaning_cancel">Cancel</string>
     <string name="reader_failed">Something went wrong.</string>
     <string name="reader_try_again">Try again</string>
     <string name="reader_read_as">Read as “%1$s”</string>
