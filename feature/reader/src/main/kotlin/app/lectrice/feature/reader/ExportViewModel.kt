@@ -247,6 +247,7 @@ class ExportViewModel(
 
     private fun qualityRows(): List<QualityRow> = models.statuses.value.map { status ->
         val download = models.download.value?.takeIf { it.modelId == status.model.id && it.state is ModelInstallState.Downloading }
+        val percent = download?.let { Progress.percentDone(it.doneBytes, it.totalBytes) }
         val installed = status.state == ModelInstallState.Installed
         QualityRow(
             modelId = status.model.id,
@@ -255,12 +256,12 @@ class ExportViewModel(
             subtitle = when {
                 status.inUse -> "In use · ${Sizes.format(status.model.installedBytes)}"
                 installed -> "Installed · ${Sizes.format(status.model.installedBytes)}"
-                download != null -> "Downloading · ${(download.doneBytes * PERCENT / download.totalBytes.coerceAtLeast(1)).toInt()} %"
+                percent != null -> "Downloading · $percent %"
                 else -> "Not downloaded"
             },
             installed = installed,
             downloadLabel = if (!installed && download == null) "Download · ${Sizes.format(status.model.downloadBytes)}" else null,
-            downloadPercent = download?.let { (it.doneBytes * PERCENT / it.totalBytes.coerceAtLeast(1)).toInt() },
+            downloadPercent = percent,
         )
     }
 
@@ -512,7 +513,6 @@ class ExportViewModel(
 
     private companion object {
         const val DEBOUNCE_MS = 150L
-        const val PERCENT = 100
         const val MS_PER_SECOND = 1000.0
         /** Parts hold about 10 listening-minutes at 1× (core ExportSettings). */
         const val PART_SECONDS = 600.0

@@ -1,5 +1,7 @@
 package app.lectrice.core.data
 
+import app.lectrice.core.model.ModelInstallState
+import app.lectrice.core.model.Progress
 import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.VoiceAvailability
 import app.lectrice.core.model.VoiceState
@@ -8,9 +10,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -50,12 +56,25 @@ class EngineHost(
      */
     val assembled: StateFlow<Long?> = assembledLoad.asStateFlow()
 
-    /** Downloads report here (file 01); the model page and the library banner read it. */
-    fun setDownloading(download: VoiceState.Downloading?) {
-        voiceState.value = when {
-            download != null && models.installed().isEmpty() -> download
-            else -> initialState()
+    /**
+     * Shows a download as the voice's state while no voice is installed (file 01; the library banner reads it). Paused, it
+     * is still under way; failed, finished or cancelled, it isn't.
+     */
+    suspend fun followDownload(progress: Flow<DownloadProgress?>) {
+        progress.map(::asVoiceState).distinctUntilChanged().collect { download ->
+            voiceState.update { current ->
+                when {
+                    download != null && models.installed().isEmpty() -> download
+                    current is VoiceState.Downloading -> initialState()
+                    else -> current
+                }
+            }
         }
+    }
+
+    private fun asVoiceState(progress: DownloadProgress?): VoiceState.Downloading? = when (progress?.state) {
+        is ModelInstallState.Downloading, ModelInstallState.Installing -> VoiceState.Downloading(Progress.percentDone(progress.doneBytes, progress.totalBytes), progress.spec.info.title)
+        else -> null
     }
 
     /** The model the user listens with: the setting if installed, else the first installed one. */

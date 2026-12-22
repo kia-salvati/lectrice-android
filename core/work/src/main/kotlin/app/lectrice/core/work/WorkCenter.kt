@@ -16,7 +16,6 @@ import app.lectrice.core.model.ModelInstallState
 import app.lectrice.core.model.PauseReason
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.SettingsStore
-import app.lectrice.core.model.VoiceState
 import app.lectrice.core.model.suspendRunCatching
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -48,6 +47,7 @@ class WorkCenter(
             Log.i(SCOPE, "prepare requested runnable=$runnable")
             if (runnable) startService()
         }
+        scope.launch { engine.followDownload(installer.progress) }
     }
     private val downloadError = MutableStateFlow<ErrorName?>(null)
     val lastDownloadError: StateFlow<ErrorName?> = downloadError.asStateFlow()
@@ -59,7 +59,6 @@ class WorkCenter(
         if (downloadJob?.isActive == true) return
         downloadError.value = null
         installer.publish(DownloadProgress(spec, installer.downloadedBytes(spec), spec.info.downloadBytes, null, ModelInstallState.Downloading(installer.downloadedBytes(spec), spec.info.downloadBytes, false, false, false), wifiOnly))
-        engine.setDownloading(VoiceState.Downloading(percent = 0, spec.info.title))
         downloadJob = scope.launch {
             try {
                 installer.install(spec, wifiOnly)
@@ -73,7 +72,6 @@ class WorkCenter(
                 val name = (error as? LectriceError)?.name ?: ErrorName.Internal
                 downloadError.value = name
                 installer.publish(DownloadProgress(spec, installer.downloadedBytes(spec), spec.info.downloadBytes, null, ModelInstallState.Failed(name), wifiOnly))
-                engine.setDownloading(null)
                 Log.w(SCOPE, "download failed", error)
             }
         }
@@ -91,7 +89,6 @@ class WorkCenter(
         downloadJob?.cancel()
         installer.progress.value?.spec?.let(installer::discard)
         installer.publish(null)
-        engine.setDownloading(null)
     }
 
     val isDownloading: Boolean get() = downloadJob?.isActive == true

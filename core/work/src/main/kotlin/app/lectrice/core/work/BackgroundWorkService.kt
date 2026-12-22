@@ -18,6 +18,7 @@ import app.lectrice.core.data.ModelSpec
 import app.lectrice.core.model.AudioExport
 import app.lectrice.core.model.ExportStatus
 import app.lectrice.core.model.ModelInstallState
+import app.lectrice.core.model.Progress
 import app.lectrice.core.model.SystemPauseCause
 import app.lectrice.core.model.suspendRunCatching
 import kotlinx.coroutines.CoroutineScope
@@ -201,7 +202,7 @@ class BackgroundWorkService : Service() {
         val export = center.exports.exports.value.firstOrNull { it.status == ExportStatus.Running || it.status == ExportStatus.Queued }
         when {
             download != null && center.isDownloading -> {
-                val percent = if (download.totalBytes > 0) (download.doneBytes * PERCENT / download.totalBytes).toInt() else 0
+                val percent = Progress.percentDone(download.doneBytes, download.totalBytes)
                 builder.setContentTitle(getString(R.string.work_downloading, percent))
                     .setContentText(download.spec.info.title)
                     .setProgress(PERCENT, percent, download.state is ModelInstallState.Installing)

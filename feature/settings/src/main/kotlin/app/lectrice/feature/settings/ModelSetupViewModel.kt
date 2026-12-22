@@ -7,6 +7,7 @@ import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.ModelInstallState
 import app.lectrice.core.model.ModelStatus
+import app.lectrice.core.model.Progress
 import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.Sizes
 import app.lectrice.core.model.VoiceModelInfo
@@ -185,7 +186,7 @@ class ModelSetupViewModel(
     }
 
     private fun downloadUi(info: DownloadInfo, statuses: List<ModelStatus>): DownloadUi {
-        val percent = if (info.totalBytes > 0) (info.doneBytes * PERCENT / info.totalBytes).toInt() else 0
+        val percent = Progress.percentDone(info.doneBytes, info.totalBytes)
         val downloading = info.state as? ModelInstallState.Downloading
         val failed = info.state as? ModelInstallState.Failed
         val speed = info.bytesPerSecond?.takeIf { it > 0 }?.let { perSecond ->
@@ -309,7 +310,6 @@ class ModelSetupViewModel(
     override fun playSample() = samples.play(Voices.DEFAULT_VOICE_ID)
 
     private companion object {
-        const val PERCENT = 100
         const val SECONDS_PER_MINUTE = 60L
         const val BYTES_PER_MB = 1_000_000.0
     }

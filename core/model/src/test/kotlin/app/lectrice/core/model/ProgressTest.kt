@@ -13,6 +13,15 @@ class ProgressTest {
     }
 
     @Test
+    fun percentDone() {
+        assertEquals(0, Progress.percentDone(0, 140_395_500))
+        assertEquals(41, Progress.percentDone(57_700_000, 140_395_500))
+        assertEquals("one byte is missing", 99, Progress.percentDone(140_395_499, 140_395_500))
+        assertEquals(100, Progress.percentDone(140_395_500, 140_395_500))
+        assertEquals(0, Progress.percentDone(5, 0))
+    }
+
+    @Test
     fun timeLeft() {
         assertEquals("under a minute left", Progress.formatTimeLeft(30.0))
         assertEquals("12 min left", Progress.formatTimeLeft(12 * 60.0))
