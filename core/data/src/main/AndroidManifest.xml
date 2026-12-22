@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- ModelInstaller downloads the voice, and asks first whether there is a network and whether it is metered. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application>
         <!-- PDFium runs in a process of its own (PdfWorkerService.PROCESS_SUFFIX), so a PDF that exhausts it can't end the app. -->
