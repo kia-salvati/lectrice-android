@@ -2,15 +2,21 @@
 //! ends that process ([`PdfWorkerHost`]); both sides of the job run the core's code over two pipes.
 
 use std::fs::File;
+use std::io::{self, Read, Write};
 use std::os::fd::{FromRawFd, OwnedFd};
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use lectrice_domain::{AppError, AppResult, ErrorName};
 use lectrice_infra::pdf::worker::{WorkerBudget, WorkerControl, WorkerLauncher, WorkerPipes};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::io::{Errno, ioctl_fionbio};
 use tracing::warn;
 
 const TARGET: &str = "lectrice_ffi::pdf_worker";
+/// How often a pipe that has nothing to do looks whether its worker was stopped.
+const STOP_CHECK: Timespec = Timespec { tv_sec: 0, tv_nsec: 50_000_000 };
 
 /// The pipe ends the app keeps; Rust owns them once `start` returns them.
 #[derive(Debug, Clone, Copy, uniffi::Record)]
@@ -35,25 +41,79 @@ pub struct ServiceWorkerLauncher(pub Arc<dyn PdfWorkerHost>);
 impl WorkerLauncher for ServiceWorkerLauncher {
     fn start(&self) -> AppResult<WorkerPipes> {
         let pipes = self.0.start().ok_or_else(|| AppError::new(ErrorName::PdfReaderMissing).with_detail("the PDF worker service did not start"))?;
+        let stopped = Arc::new(AtomicBool::new(false));
+        let own = |fd| -> AppResult<StoppablePipe> { Ok(StoppablePipe { pipe: owned_file(fd)?, stopped: stopped.clone() }) };
+        // Both are taken before either is looked at, so neither stays open when the other is no pipe.
+        let (to_worker, from_worker) = (own(pipes.to_worker_fd), own(pipes.from_worker_fd));
+        let (to_worker, from_worker) = (to_worker?, from_worker?);
+        // Writing gives way too: a worker that takes nothing in leaves its pipe full.
+        ioctl_fionbio(&to_worker.pipe, true).map_err(|error| AppError::new(ErrorName::PdfReadFailed).with_source(io::Error::from(error)))?;
         Ok(WorkerPipes {
-            to_worker: Box::new(owned_file(pipes.to_worker_fd)?),
-            from_worker: Box::new(owned_file(pipes.from_worker_fd)?),
-            control: Box::new(ServiceControl(self.0.clone())),
+            to_worker: Box::new(to_worker),
+            from_worker: Box::new(from_worker),
+            control: Box::new(ServiceControl { host: self.0.clone(), stopped }),
+            // The phone's system makes room by ending other apps, so every worker gets its whole budget.
+            is_short_of_memory: false,
         })
     }
 }
 
-struct ServiceControl(Arc<dyn PdfWorkerHost>);
+struct ServiceControl {
+    host: Arc<dyn PdfWorkerHost>,
+    stopped: Arc<AtomicBool>,
+}
 
 impl WorkerControl for ServiceControl {
+    /// Also ends the app's side of the pipes: Kotlin can only ask the system to end a process, and the import must not wait
+    /// for one that stays.
     fn kill(&self) {
-        self.0.stop();
+        self.stopped.store(true, Ordering::SeqCst);
+        self.host.stop();
     }
 
     /// The process is ended after every job: it has answered, and nothing of one PDF should stay for the next.
     fn finish(&self) -> String {
-        self.0.stop();
+        self.kill();
         "stopped".to_string()
+    }
+}
+
+/// The app's end of a pipe to or from the worker, which gives up once the worker was stopped.
+struct StoppablePipe {
+    pipe: File,
+    stopped: Arc<AtomicBool>,
+}
+
+impl StoppablePipe {
+    fn wait_for(&self, ready: PollFlags) -> io::Result<()> {
+        loop {
+            if self.stopped.load(Ordering::SeqCst) {
+                return Err(io::Error::other("the PDF worker was stopped"));
+            }
+            match poll(&mut [PollFd::new(&self.pipe, ready)], Some(&STOP_CHECK)) {
+                Ok(0) | Err(Errno::INTR) => {}
+                Ok(_) => return Ok(()),
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
+}
+
+impl Read for StoppablePipe {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.wait_for(PollFlags::IN)?;
+        self.pipe.read(buffer)
+    }
+}
+
+impl Write for StoppablePipe {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.wait_for(PollFlags::OUT)?;
+        self.pipe.write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.pipe.flush()
     }
 }
 
@@ -85,4 +145,46 @@ fn owned_file(fd: i32) -> AppResult<File> {
     // owns or closes it; from here on only this `OwnedFd` does.
     let fd = unsafe { OwnedFd::from_raw_fd(fd) };
     Ok(File::from(fd))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{PipeReader, PipeWriter};
+    use std::os::fd::IntoRawFd;
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    use lectrice_domain::PdfTextSource;
+    use lectrice_infra::{IsolatedPdfReader, PdfLimits};
+
+    use super::*;
+
+    /// A worker process the system can't end: `stop` does nothing, and its ends of the pipes stay open.
+    #[derive(Default)]
+    struct Unstoppable {
+        workers_ends: Mutex<Vec<(PipeReader, PipeWriter)>>,
+    }
+
+    impl PdfWorkerHost for Unstoppable {
+        fn start(&self) -> Option<PdfWorkerPipes> {
+            let (from_app, to_worker) = io::pipe().unwrap();
+            let (from_worker, to_app) = io::pipe().unwrap();
+            self.workers_ends.lock().unwrap().push((from_app, to_app));
+            Some(PdfWorkerPipes { to_worker_fd: OwnedFd::from(to_worker).into_raw_fd(), from_worker_fd: OwnedFd::from(from_worker).into_raw_fd() })
+        }
+
+        fn stop(&self) {}
+    }
+
+    #[test]
+    fn an_import_ends_at_its_limit_though_the_worker_stays() {
+        let limits = PdfLimits { max_duration: Duration::from_millis(300), ..PdfLimits::DEFAULT };
+        let reader = IsolatedPdfReader::new(Arc::new(ServiceWorkerLauncher(Arc::new(Unstoppable::default()))), limits);
+        let more_than_a_pipe_holds = vec![0; 1024 * 1024];
+        for pdf in [&b"short"[..], &more_than_a_pipe_holds] {
+            let started = Instant::now();
+            assert_eq!(reader.read_runs(pdf).unwrap_err().primary(), ErrorName::PdfReadFailed);
+            assert!(started.elapsed() < Duration::from_secs(5), "{} bytes: {:?}", pdf.len(), started.elapsed());
+        }
+    }
 }

@@ -10,7 +10,7 @@ import android.os.Message
 import android.os.Messenger
 import android.os.ParcelFileDescriptor
 import android.os.Process
-import android.os.RemoteException
+import android.system.Os
 import androidx.core.os.bundleOf
 import uniffi.lectrice_ffi.PdfWorkerHost
 import uniffi.lectrice_ffi.PdfWorkerPipes
@@ -23,58 +23,74 @@ import java.util.concurrent.TimeUnit
  */
 class PdfWorkerConnector(context: Context) : PdfWorkerHost {
     private val context = context.applicationContext
+    private val processes = WorkerProcesses(running = ::workerPids, kill = Process::killProcess, isAlive = ::isAlive)
     private val lock = Any()
     private var connection: Connection? = null
 
+    /** Whatever goes wrong here is `null` for the core: nothing thrown may cross into Rust. */
     override fun start(): PdfWorkerPipes? = synchronized(lock) {
-        stopLocked()
-        val connection = Connection()
-        if (!context.bindService(Intent(context, PdfWorkerService::class.java), connection, Context.BIND_AUTO_CREATE)) {
-            Log.w(SCOPE, "the worker service can't be bound")
-            runCatching { context.unbindService(connection) }
-            return null
-        }
-        this.connection = connection
-        val messenger = connection.await()
-        if (messenger == null) {
-            Log.w(SCOPE, "the worker service did not connect")
-            stopLocked()
-            return null
-        }
-        val toWorker = ParcelFileDescriptor.createPipe()
-        val fromWorker = ParcelFileDescriptor.createPipe()
-        val job = Message.obtain(null, PdfWorkerService.MSG_JOB).apply {
-            data = bundleOf(PdfWorkerService.KEY_FROM_APP to toWorker[READ], PdfWorkerService.KEY_TO_APP to fromWorker[WRITE])
-        }
         try {
-            messenger.send(job)
-        } catch (error: RemoteException) {
-            Log.w(SCOPE, "the job could not be sent", error)
-            (toWorker + fromWorker).forEach { it.close() }
-            stopLocked()
-            return null
+            unbind()
+            // Also one that an earlier start of the app left behind: its limits are used up, and it may never answer again.
+            processes.endAllAndWait()
+            handOver(connect())
+        } catch (error: Exception) {
+            Log.w(SCOPE, "the worker service did not start", error)
+            endLocked()
+            null
         }
-        // The worker has its own copies of these ends now.
-        toWorker[READ].close()
-        fromWorker[WRITE].close()
-        PdfWorkerPipes(toWorkerFd = toWorker[WRITE].detachFd(), fromWorkerFd = fromWorker[READ].detachFd())
     }
 
-    override fun stop() = synchronized(lock) { stopLocked() }
+    override fun stop() = synchronized(lock) { endLocked() }
 
-    /** Unbinds first: a bound service whose process is killed is started again by the system. */
-    private fun stopLocked() {
-        val connection = connection ?: return
+    private fun connect(): Messenger {
+        val connection = Connection()
+        // Kept before binding: also a service that could not be bound has to be unbound.
+        this.connection = connection
+        check(context.bindService(Intent(context, PdfWorkerService::class.java), connection, Context.BIND_AUTO_CREATE)) { "it can't be bound" }
+        return checkNotNull(connection.await()) { "it did not connect" }
+    }
+
+    /** Gives the worker its ends of two new pipes and returns the app's. */
+    private fun handOver(worker: Messenger): PdfWorkerPipes {
+        val pipes = mutableListOf<ParcelFileDescriptor>()
+        try {
+            val (fromApp, toWorker) = ParcelFileDescriptor.createPipe().also { pipes += it }
+            val (fromWorker, toApp) = ParcelFileDescriptor.createPipe().also { pipes += it }
+            val job = Message.obtain(null, PdfWorkerService.MSG_JOB)
+            job.data = bundleOf(PdfWorkerService.KEY_FROM_APP to fromApp, PdfWorkerService.KEY_TO_APP to toApp)
+            worker.send(job)
+            return PdfWorkerPipes(toWorkerFd = toWorker.detachFd(), fromWorkerFd = fromWorker.detachFd())
+        } finally {
+            // The worker has its own copies of its ends now, and closing a detached one does nothing.
+            pipes.forEach { it.close() }
+        }
+    }
+
+    /**
+     * Unbinds first: a bound service whose process is killed is started again by the system. A process that the system
+     * doesn't list ends itself when it is unbound ([PdfWorkerService.onUnbind]).
+     */
+    private fun endLocked() {
+        val wasBound = unbind()
+        if (wasBound) runCatching { processes.endAll() }.onFailure { Log.w(SCOPE, "the worker process could not be ended", it) }
+    }
+
+    private fun unbind(): Boolean {
+        val connection = connection ?: return false
         this.connection = null
         runCatching { context.unbindService(connection) }
-        workerPid()?.let(Process::killProcess)
+        return true
     }
 
-    private fun workerPid(): Int? {
+    private fun workerPids(): List<Int> {
         val name = context.packageName + PdfWorkerService.PROCESS_SUFFIX
-        val manager = context.getSystemService(ActivityManager::class.java) ?: return null
-        return manager.runningAppProcesses?.firstOrNull { it.processName == name }?.pid
+        val manager = context.getSystemService(ActivityManager::class.java)
+        return manager?.runningAppProcesses.orEmpty().filter { it.processName == name }.map { it.pid }
     }
+
+    /** Signal 0 only asks whether the process is there. */
+    private fun isAlive(pid: Int): Boolean = runCatching { Os.kill(pid, 0) }.isSuccess
 
     private class Connection : ServiceConnection {
         private val connected = CountDownLatch(1)
@@ -102,8 +118,6 @@ class PdfWorkerConnector(context: Context) : PdfWorkerHost {
 
     private companion object {
         const val SCOPE = "PdfWorker"
-        const val READ = 0
-        const val WRITE = 1
         /** A cold process start on a slow phone, with the native libraries loaded. */
         const val CONNECT_TIMEOUT_SECONDS = 20L
     }
