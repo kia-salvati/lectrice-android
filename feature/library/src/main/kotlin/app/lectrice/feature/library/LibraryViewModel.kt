@@ -348,7 +348,7 @@ class LibraryViewModel(
 
     private fun banner(voiceState: VoiceState): LibraryBanner? = when (voiceState) {
         VoiceState.NotInstalled -> LibraryBanner.VoiceNotInstalled
-        is VoiceState.Downloading -> LibraryBanner.Downloading(voiceState.percent)
+        is VoiceState.Downloading -> LibraryBanner.Downloading(voiceState.percent, voiceState.modelTitle)
         is VoiceState.Failed -> LibraryBanner.EngineFailed(voiceState.lowMemory)
         VoiceState.Installed -> null
     }

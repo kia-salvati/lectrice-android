@@ -9,6 +9,7 @@ import app.lectrice.core.model.ModelInstallState
 import app.lectrice.core.model.ModelStatus
 import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.Sizes
+import app.lectrice.core.model.VoiceModelInfo
 import app.lectrice.core.model.VoiceModelRepository
 import app.lectrice.core.model.VoiceSamplePlayer
 import app.lectrice.core.model.VoiceSampleState
@@ -26,6 +27,10 @@ import kotlinx.coroutines.launch
 data class ModelCard(
     val id: String,
     val name: String,
+    /** "Fast · Kokoro 82M v1.0", for the dialogs that cover the card. */
+    val title: String,
+    /** "Kokoro 82M v1.0 · original, 32-bit" */
+    val buildLine: String,
     val description: String,
     /** "Download 140 MB · 169 MB on the phone" */
     val sizeLine: String,
@@ -42,7 +47,8 @@ data class ModelCard(
 /** S3 / S3a–S3d and the T2 card's progress. */
 data class DownloadUi(
     val modelId: String,
-    val modelName: String,
+    /** "Fast · Kokoro 82M v1.0" */
+    val modelTitle: String,
     /** "142 MB of 370 MB · 38 %" */
     val progressLine: String,
     val percent: Int,
@@ -61,16 +67,16 @@ data class DownloadUi(
 
 sealed interface SetupDialog {
     /** S2b: "You're on mobile data". */
-    data class MobileData(val modelId: String, val downloadBytes: Long) : SetupDialog
+    data class MobileData(val modelId: String, val modelTitle: String, val downloadBytes: Long) : SetupDialog
 
     /** T2c: confirm deleting a model that isn't in use. */
     data class Delete(val modelId: String, val name: String, val bytes: Long) : SetupDialog
 
     /** The import picked a file that isn't one of our models (or couldn't be read / no space). */
-    data class ImportFailed(val name: ErrorName, val neededBytes: Long?) : SetupDialog
+    data class ImportFailed(val name: ErrorName, val neededBytes: Long?, val modelTitle: String? = null) : SetupDialog
 
     /** The imported file is a model that is already installed: nothing was changed. */
-    data class AlreadyInstalled(val modelName: String) : SetupDialog
+    data class AlreadyInstalled(val name: String, val modelName: String) : SetupDialog
 }
 
 data class ModelSetupUiState(
@@ -82,8 +88,12 @@ data class ModelSetupUiState(
     val download: DownloadUi? = null,
     val dialog: SetupDialog? = null,
     val importing: Boolean = false,
+    /** "Fast · Kokoro 82M v1.0" once the picked file is recognised; null while it is being checked. */
+    val importingModel: String? = null,
     /** S4: the voice is ready; the sample plays "Heart · American English". */
     val ready: Boolean = false,
+    /** S4: which model was made ready, "Fast · Kokoro 82M v1.0". */
+    val readyModel: String? = null,
     /** The S4 line for slow phones (file 14 §2). */
     val slowPhone: Boolean = false,
     /** S4's sample button: spinner while made, pause icon while playing. */
@@ -133,21 +143,22 @@ class ModelSetupViewModel(
     private val state = MutableStateFlow(ModelSetupUiState())
     val uiState: StateFlow<ModelSetupUiState> = state.asStateFlow()
 
-    /** A file was imported and no download was started since (a finished download says so itself). */
-    private var imported = false
+    /** The model imported from a file, while no download was started since (a finished download says so itself). */
+    private var imported: VoiceModelInfo? = null
     private var importJob: Job? = null
 
     init {
         viewModelScope.launch {
             combine(models.statuses, models.download) { statuses, download -> statuses to download }.collect { (statuses, download) ->
-                state.update { it.copy(cards = statuses.map(::card), download = download?.let { info -> downloadUi(info, statuses) }, ready = isReady(download), slowPhone = models.isSlowPhone()) }
+                val ui = download?.let { downloadUi(it, statuses) }
+                state.update { it.copy(cards = statuses.map(::card), download = ui, ready = isReady(download), readyModel = imported?.title ?: ui?.modelTitle, slowPhone = models.isSlowPhone()) }
             }
         }
         viewModelScope.launch { samples.state.collect { sample -> state.update { it.copy(voiceSample = sample) } } }
         refreshFree()
     }
 
-    private fun isReady(download: DownloadInfo?): Boolean = download?.state == ModelInstallState.Installed || imported
+    private fun isReady(download: DownloadInfo?): Boolean = download?.state == ModelInstallState.Installed || imported != null
 
     private fun refreshFree() {
         viewModelScope.launch { state.update { it.copy(freeLine = "Free space: ${Sizes.format(models.freeBytes())}") } }
@@ -160,6 +171,8 @@ class ModelSetupViewModel(
         return ModelCard(
             id = info.id,
             name = info.name,
+            title = info.title,
+            buildLine = info.buildLine,
             description = info.description,
             sizeLine = "Download ${Sizes.format(info.downloadBytes)} · ${Sizes.format(info.installedBytes)} on the phone",
             speedNote = speedNote,
@@ -182,7 +195,7 @@ class ModelSetupViewModel(
         }
         return DownloadUi(
             modelId = info.modelId,
-            modelName = statuses.firstOrNull { it.model.id == info.modelId }?.model?.name.orEmpty(),
+            modelTitle = statuses.firstOrNull { it.model.id == info.modelId }?.model?.title.orEmpty(),
             progressLine = "${doneText(info)} of ${Sizes.format(info.totalBytes)} · $percent %",
             percent = percent,
             speedLine = speed,
@@ -212,19 +225,19 @@ class ModelSetupViewModel(
 
     override fun download(modelId: String) {
         viewModelScope.launch {
+            val card = state.value.cards.firstOrNull { it.id == modelId } ?: return@launch
             val needed = models.spaceNeeded(modelId)
             if (models.freeBytes() < needed) {
-                state.update { it.copy(dialog = SetupDialog.ImportFailed(ErrorName.StorageFull, needed)) }
+                state.update { it.copy(dialog = SetupDialog.ImportFailed(ErrorName.StorageFull, needed, card.title)) }
                 return@launch
             }
-            val card = state.value.cards.firstOrNull { it.id == modelId } ?: return@launch
-            if (models.isMetered()) state.update { it.copy(dialog = SetupDialog.MobileData(modelId, card.downloadBytes)) } else start(modelId, wifiOnly = false)
+            if (models.isMetered()) state.update { it.copy(dialog = SetupDialog.MobileData(modelId, card.title, card.downloadBytes)) } else start(modelId, wifiOnly = false)
         }
     }
 
     private fun start(modelId: String, wifiOnly: Boolean) {
         settings.update { it.copy(firstRunDone = true) }
-        imported = false
+        imported = null
         state.update { it.copy(ready = false) }
         models.startDownload(modelId, wifiOnly)
         navigation.toDownload()
@@ -240,7 +253,7 @@ class ModelSetupViewModel(
 
     override fun resume() {
         val download = models.download.value ?: return
-        imported = false
+        imported = null
         models.startDownload(download.modelId, download.wifiOnly)
     }
 
@@ -250,21 +263,21 @@ class ModelSetupViewModel(
 
     override fun importPicked(uri: String) {
         if (!state.value.canImport) return
-        state.update { it.copy(importing = true) }
+        state.update { it.copy(importing = true, importingModel = null) }
         importJob = viewModelScope.launch {
             try {
-                val result = models.importArchive(uri)
+                val result = models.importArchive(uri) { model -> state.update { it.copy(importingModel = model.title) } }
                 if (result.alreadyInstalled) {
-                    state.update { it.copy(importing = false, dialog = SetupDialog.AlreadyInstalled(result.model.name)) }
+                    state.update { it.copy(importing = false, dialog = SetupDialog.AlreadyInstalled(result.model.name, result.model.modelName)) }
                     return@launch
                 }
                 settings.update { it.copy(firstRunDone = true) }
-                imported = true
-                state.update { it.copy(importing = false, ready = true) }
+                imported = result.model
+                state.update { it.copy(importing = false, ready = true, readyModel = result.model.title) }
                 refreshFree()
                 navigation.imported()
             } catch (error: LectriceError) {
-                state.update { it.copy(importing = false, dialog = SetupDialog.ImportFailed(error.name, error.bytes)) }
+                state.update { it.copy(importing = false, dialog = SetupDialog.ImportFailed(error.name, error.bytes, it.importingModel)) }
             }
         }
     }

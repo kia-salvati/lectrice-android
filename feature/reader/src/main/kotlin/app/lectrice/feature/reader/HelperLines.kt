@@ -22,7 +22,7 @@ internal object HelperLines {
             HelperLink.Lost -> "Computer not reachable · $ready"
             is HelperLink.NeedsAttention -> when (link.reason) {
                 HelperAttention.ModelMissing -> {
-                    val model = helper.neededModel?.let { "the ${it.name} voice (${Sizes.format(it.downloadBytes)})" } ?: "this phone's voice model"
+                    val model = helper.neededModel?.let { "the ${it.name} voice (${it.modelName}, ${Sizes.format(it.downloadBytes)})" } ?: "this phone's voice model"
                     "$name needs $model to help. Open Lectrice on the computer to download it."
                 }
                 HelperAttention.Incompatible -> "Lectrice on $name and on this phone don't match. Update the older one."

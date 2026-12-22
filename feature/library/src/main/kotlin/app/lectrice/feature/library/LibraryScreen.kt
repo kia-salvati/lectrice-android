@@ -194,7 +194,7 @@ private fun LibraryBannerView(banner: LibraryBanner, onAction: () -> Unit, modif
         is LibraryBanner.Downloading -> Banner(
             BannerKind.Warn,
             LectriceIcons.Download,
-            stringResource(R.string.library_banner_downloading, banner.percent),
+            stringResource(R.string.library_banner_downloading, banner.modelTitle, banner.percent),
             modifier,
             extra = { LinearProgress(banner.percent / PERCENT, Modifier.padding(top = LectriceTheme.space.s)) },
         ) { BannerAction(stringResource(R.string.library_banner_details), BannerKind.Warn, onAction) }

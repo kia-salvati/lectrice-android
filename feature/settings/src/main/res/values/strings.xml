@@ -13,6 +13,7 @@
     <string name="settings_listening">Listening</string>
     <string name="settings_reading">Reading</string>
     <string name="settings_voice_model">Voice model</string>
+    <string name="settings_voice_model_in_use">Voice model: %1$s</string>
     <string name="settings_storage">Storage</string>
     <string name="settings_battery">Battery</string>
     <string name="settings_about">About</string>
@@ -64,15 +65,16 @@
     <string name="choose_download">Download %1$s</string>
     <string name="choose_import">Import from a file…</string>
     <string name="choose_importing">Checking and installing the file…</string>
+    <string name="choose_importing_model">Installing %1$s…</string>
     <string name="metered_title">You’re on mobile data</string>
-    <string name="metered_body">This download is %1$s and may use your data plan. If you wait for Wi-Fi, it starts by itself when you connect.</string>
+    <string name="metered_body">This download (%1$s) is %2$s and may use your data plan. If you wait for Wi-Fi, it starts by itself when you connect.</string>
     <string name="metered_wait">Wait for Wi-Fi</string>
     <string name="metered_now">Download now</string>
     <string name="import_failed_title">This file isn’t a Lectrice voice model.</string>
     <string name="import_failed_body">Pick the .tar.bz2 file you downloaded for Lectrice. If this is that file, its download may be incomplete: download it again.</string>
     <string name="import_install_failed">The voice couldn’t be installed from this file. Restart Lectrice and try again.</string>
     <string name="import_unreadable">This file couldn’t be opened.</string>
-    <string name="import_already_title">The %1$s voice is already installed</string>
+    <string name="import_already_title">The %1$s voice (%2$s) is already installed</string>
     <string name="import_already_body">Nothing was changed. Choose it in the list above to use it.</string>
     <string name="space_short">Not enough space. The voice needs %1$s free. Free up space and try again.</string>
     <string name="space_short_unknown">Not enough space. Free up space and try again.</string>
@@ -180,7 +182,7 @@
     <string name="helper_help">Needs Lectrice open on the computer, with ‘Let my phone use this computer’ turned on.</string>
     <string name="helper_your_computer">Your computer</string>
     <string name="helper_attention_model">Your computer needs this phone’s voice model to help. Open Lectrice on the computer to download it.</string>
-    <string name="helper_attention_model_named">Your computer needs the %1$s voice (%2$s) to help. Open Lectrice on the computer to download it.</string>
+    <string name="helper_attention_model_named">Your computer needs the %1$s voice (%2$s, %3$s) to help. Open Lectrice on the computer to download it.</string>
     <string name="helper_attention_forgot">%1$s forgot this phone. Pair again.</string>
     <string name="helper_mismatch">Lectrice on the computer and on this phone don’t match. Update the older one.</string>
     <string name="helper_retry">Retry</string>

@@ -126,7 +126,7 @@ class StorageViewModel(
             suspendRunCatching { exports.refresh() }
             val titles = suspendRunCatching { library.listRecent(MAX_BOOKS, 0).items.associate { it.id to it.title } }.getOrDefault(emptyMap())
             val modelRows = models.statuses.value.filter { it.state == ModelInstallState.Installed }.map {
-                StorageModelRow(it.model.id, it.model.name, Sizes.format(it.model.installedBytes) + if (it.inUse) " · in use" else "")
+                StorageModelRow(it.model.id, it.model.name, "${it.model.modelName} · " + Sizes.format(it.model.installedBytes) + if (it.inUse) " · in use" else "")
             }
             val modelBytes = models.statuses.value.filter { it.state == ModelInstallState.Installed }.sumOf { it.model.installedBytes }
             val books = usage?.documents.orEmpty().mapNotNull { book ->

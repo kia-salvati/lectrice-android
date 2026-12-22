@@ -105,7 +105,7 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, onBack: () 
             )
 
             SectionHeader(stringResource(R.string.settings_voice_model))
-            ListRow(state.modelSummary, onClick = actions::openModelPage, trailing = { ChevronRight() })
+            ListRow(state.modelSummary, subtitle = state.activeModel?.buildLine, onClick = actions::openModelPage, trailing = { ChevronRight() })
 
             SectionHeader(stringResource(R.string.settings_storage))
             ListRow(stringResource(R.string.settings_storage), subtitle = state.storageSummary ?: stringResource(R.string.common_loading), onClick = actions::openStorage, trailing = { ChevronRight() })
@@ -131,7 +131,7 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, onBack: () 
         StatusBarScrim(Modifier.align(Alignment.TopCenter))
         when (sheet) {
             SettingsSheet.None -> Unit
-            SettingsSheet.Voice -> VoiceSheet(state.voices, settings.defaultVoiceId, state.voiceSample, onPick = { actions.setDefaultVoice(it); sheet = SettingsSheet.None }, onSample = actions::playVoiceSample, onDismiss = { sheet = SettingsSheet.None })
+            SettingsSheet.Voice -> VoiceSheet(state.voices, state.activeModel?.title, settings.defaultVoiceId, state.voiceSample, onPick = { actions.setDefaultVoice(it); sheet = SettingsSheet.None }, onSample = actions::playVoiceSample, onDismiss = { sheet = SettingsSheet.None })
             SettingsSheet.Speed -> SpeedSheet(settings.defaultSpeed, onPick = { actions.setDefaultSpeed(it); sheet = SettingsSheet.None }, onDismiss = { sheet = SettingsSheet.None })
             SettingsSheet.ReadAhead -> ReadAheadSheet(settings.readAhead, onPick = { actions.setReadAhead(it); sheet = SettingsSheet.None }, onDismiss = { sheet = SettingsSheet.None })
         }
@@ -160,12 +160,13 @@ private fun TextSizeControl(size: TextSize, onChange: (TextSize) -> Unit) {
 }
 
 @Composable
-private fun VoiceSheet(voices: List<Voice>, selectedId: String, sample: VoiceSampleState, onPick: (String) -> Unit, onSample: (String) -> Unit, onDismiss: () -> Unit) {
+private fun VoiceSheet(voices: List<Voice>, modelTitle: String?, selectedId: String, sample: VoiceSampleState, onPick: (String) -> Unit, onSample: (String) -> Unit, onDismiss: () -> Unit) {
     val c = LectriceTheme.colors
     val title = stringResource(R.string.settings_default_voice)
     BottomSheet(onDismiss, contentDescription = title, fullHeight = true, halfDetent = true) {
         SheetHeader(title)
         LazyColumn(Modifier.fillMaxSize()) {
+            modelTitle?.let { item("model") { Text(stringResource(R.string.settings_voice_model_in_use, it), Modifier.padding(horizontal = 16.dp), style = LectriceTheme.type.bodyS, color = c.fg2) } }
             voices.groupBy { it.longSummary }.forEach { (group, members) ->
                 item(group) { SectionHeader(group) }
                 items(members, key = { it.id }) { voice ->

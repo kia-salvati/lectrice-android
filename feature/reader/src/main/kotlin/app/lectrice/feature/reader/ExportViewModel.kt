@@ -43,6 +43,8 @@ import kotlinx.coroutines.launch
 data class QualityRow(
     val modelId: String,
     val name: String,
+    /** "Kokoro 82M v1.0 · original, 32-bit" */
+    val buildLine: String,
     /** "In use · 169 MB", "Installed · 384 MB", "Not downloaded" */
     val subtitle: String,
     val installed: Boolean,
@@ -249,6 +251,7 @@ class ExportViewModel(
         QualityRow(
             modelId = status.model.id,
             name = status.model.name,
+            buildLine = status.model.buildLine,
             subtitle = when {
                 status.inUse -> "In use · ${Sizes.format(status.model.installedBytes)}"
                 installed -> "Installed · ${Sizes.format(status.model.installedBytes)}"

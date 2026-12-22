@@ -10,6 +10,7 @@ import app.lectrice.core.model.ReadAheadMinutes
 import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.TextSize
 import app.lectrice.core.model.ThemeSetting
+import app.lectrice.core.model.VoiceModelInfo
 import app.lectrice.core.model.VoiceRepository
 import app.lectrice.core.model.VoiceSamplePlayer
 import app.lectrice.core.model.suspendRunCatching
@@ -23,6 +24,9 @@ import kotlinx.coroutines.launch
 interface SettingsPlatform {
     /** "Full quality · 370 MB · in use" */
     suspend fun modelSummary(): String
+
+    /** The voice model in use; null while none is installed. */
+    suspend fun activeModel(): VoiceModelInfo?
 
     /** "1.2 GB used · 23.4 GB free" */
     suspend fun storageSummary(): String
@@ -73,6 +77,7 @@ class SettingsViewModel(
             state.update { it.copy(voices = list, defaultVoiceSummary = list.firstOrNull { v -> v.id == voiceId }?.summary ?: "Heart · US · female") }
         }
         viewModelScope.launch { state.update { it.copy(modelSummary = suspendRunCatching { platform.modelSummary() }.getOrDefault("—")) } }
+        viewModelScope.launch { state.update { it.copy(activeModel = suspendRunCatching { platform.activeModel() }.getOrNull()) } }
         viewModelScope.launch { state.update { it.copy(storageSummary = suspendRunCatching { platform.storageSummary() }.getOrDefault("—")) } }
     }
 

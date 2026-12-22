@@ -35,8 +35,8 @@ class HelperLinesTest {
     fun aMissingModelIsNamedWithItsSize() {
         val missing = helper.copy(link = HelperLink.NeedsAttention(HelperAttention.ModelMissing))
         assertEquals(
-            "Laptop needs the Fast voice (140 MB) to help. Open Lectrice on the computer to download it.",
-            HelperLines.of(missing.copy(neededModel = NeededModel("Fast", 140_395_500)), playing)?.text,
+            "Laptop needs the Fast voice (Test Model v1, 140 MB) to help. Open Lectrice on the computer to download it.",
+            HelperLines.of(missing.copy(neededModel = NeededModel("Fast", "Test Model v1", 140_395_500)), playing)?.text,
         )
         assertEquals(
             "Laptop needs this phone's voice model to help. Open Lectrice on the computer to download it.",

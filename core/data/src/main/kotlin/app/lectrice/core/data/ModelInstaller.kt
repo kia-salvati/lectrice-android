@@ -185,9 +185,10 @@ class ModelInstaller(
      * copy stops there. [cancelled] is asked while copying and after unpacking: a cancelled import throws
      * [CancellationException] and leaves nothing behind. One import at a time: they share the copy's file. Their lock is
      * not the one of [installArchive]: another app that stalls while it hands over the file holds up the next import,
-     * but not a download that is ready to be installed.
+     * but not a download that is ready to be installed. [onRecognized]: the file is this model, not installed yet, and is
+     * unpacked next.
      */
-    fun importArchive(input: () -> InputStream, cancelled: () -> Boolean = { false }): ImportedArchive = synchronized(importing) {
+    fun importArchive(input: () -> InputStream, onRecognized: (ModelSpec) -> Unit = {}, cancelled: () -> Boolean = { false }): ImportedArchive = synchronized(importing) {
         partsDir.mkdirs()
         val temp = importFile
         try {
@@ -200,6 +201,7 @@ class ModelInstaller(
                 Log.i(SCOPE, "import of an installed model id=${spec.info.id}")
                 ImportedArchive(spec, alreadyInstalled = true)
             } else {
+                onRecognized(spec)
                 if (freeBytes() < spec.info.installedBytes + WORK_MARGIN_BYTES) throw LectriceError(ErrorName.StorageFull, bytes = spec.info.installedBytes + WORK_MARGIN_BYTES)
                 stopIf(cancelled)
                 installArchive(spec, temp, cancelled)

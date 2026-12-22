@@ -76,6 +76,25 @@ class ModelImportTest {
     }
 
     @Test
+    fun `cards, a download, an import and the ready screen name the model`() = runTest(dispatcher) {
+        val model = viewModel()
+        assertEquals("Test Model v1 · our build", model.uiState.value.cards.single().buildLine)
+
+        models.download.value = download(ModelInstallState.Downloading(1, 10, paused = true, waitingForNetwork = false, waitingForWifi = false))
+        advanceUntilIdle()
+        assertEquals("Fast · Test Model v1", model.uiState.value.download?.modelTitle)
+
+        model.importPicked("content://files/model")
+        advanceUntilIdle()
+        assertEquals("not recognised yet", null, model.uiState.value.importingModel)
+        models.recognized.complete(MODEL)
+        assertEquals("Fast · Test Model v1", model.uiState.value.importingModel)
+        models.answer.complete(ModelImport(MODEL, alreadyInstalled = false))
+        advanceUntilIdle()
+        assertEquals("Fast · Test Model v1", model.uiState.value.readyModel)
+    }
+
+    @Test
     fun `a refused file is explained and can be tried again`() = runTest(dispatcher) {
         val model = viewModel()
 
@@ -97,7 +116,7 @@ class ModelImportTest {
         models.answer.complete(ModelImport(MODEL, alreadyInstalled = true))
         advanceUntilIdle()
 
-        assertEquals(SetupDialog.AlreadyInstalled(MODEL.name), model.uiState.value.dialog)
+        assertEquals(SetupDialog.AlreadyInstalled(MODEL.name, MODEL.modelName), model.uiState.value.dialog)
         assertFalse(model.uiState.value.ready)
         assertEquals(emptyList<String>(), navigation.calls)
     }
@@ -134,7 +153,7 @@ class ModelImportTest {
     }
 }
 
-private val MODEL = VoiceModelInfo("fast", "engine", "Fast", "Invented model", 10, 20)
+private val MODEL = VoiceModelInfo("fast", "engine", "Fast", "Test Model v1", "our build", "Invented model", 10, 20)
 
 private fun download(state: ModelInstallState) = DownloadInfo(MODEL.id, 1, 10, null, state, wifiOnly = false)
 
@@ -148,7 +167,9 @@ private class FakeModels : VoiceModelRepository by unused() {
     override val download = MutableStateFlow<DownloadInfo?>(null)
     override fun startDownload(modelId: String, wifiOnly: Boolean) = Unit
     var cancelled = false
-    override suspend fun importArchive(uri: String): ModelImport = try {
+    val recognized = CompletableDeferred<VoiceModelInfo>()
+    override suspend fun importArchive(uri: String, onRecognized: (VoiceModelInfo) -> Unit): ModelImport = try {
+        recognized.invokeOnCompletion { error -> if (error == null) onRecognized(recognized.getCompleted()) }
         answer.await()
     } catch (error: kotlinx.coroutines.CancellationException) {
         cancelled = true

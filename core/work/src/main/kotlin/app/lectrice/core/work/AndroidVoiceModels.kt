@@ -15,6 +15,7 @@ import app.lectrice.core.model.ModelInstallState
 import app.lectrice.core.model.ModelStatus
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.SettingsStore
+import app.lectrice.core.model.VoiceModelInfo
 import app.lectrice.core.model.VoiceModelRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -98,10 +99,10 @@ class AndroidVoiceModels(
         refresh()
     }
 
-    override suspend fun importArchive(uri: String): ModelImport = withContext(Dispatchers.IO) {
+    override suspend fun importArchive(uri: String, onRecognized: (VoiceModelInfo) -> Unit): ModelImport = withContext(Dispatchers.IO) {
         val job = coroutineContext.job
         try {
-            val imported = installer.importArchive({ open(Uri.parse(uri)) }, cancelled = { !job.isActive })
+            val imported = installer.importArchive({ open(Uri.parse(uri)) }, { spec -> onRecognized(spec.info) }, cancelled = { !job.isActive })
             val spec = imported.spec
             if (imported.alreadyInstalled) return@withContext ModelImport(spec.info, alreadyInstalled = true)
             // A paused or failed download of the same model has nothing left to do.

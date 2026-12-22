@@ -16,6 +16,7 @@ import app.lectrice.core.model.ModelInstallState
 import app.lectrice.core.model.PauseReason
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.SettingsStore
+import app.lectrice.core.model.VoiceState
 import app.lectrice.core.model.suspendRunCatching
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -58,7 +59,7 @@ class WorkCenter(
         if (downloadJob?.isActive == true) return
         downloadError.value = null
         installer.publish(DownloadProgress(spec, installer.downloadedBytes(spec), spec.info.downloadBytes, null, ModelInstallState.Downloading(installer.downloadedBytes(spec), spec.info.downloadBytes, false, false, false), wifiOnly))
-        engine.setDownloading(0)
+        engine.setDownloading(VoiceState.Downloading(percent = 0, spec.info.title))
         downloadJob = scope.launch {
             try {
                 installer.install(spec, wifiOnly)

@@ -203,6 +203,7 @@ class BackgroundWorkService : Service() {
             download != null && center.isDownloading -> {
                 val percent = if (download.totalBytes > 0) (download.doneBytes * PERCENT / download.totalBytes).toInt() else 0
                 builder.setContentTitle(getString(R.string.work_downloading, percent))
+                    .setContentText(download.spec.info.title)
                     .setProgress(PERCENT, percent, download.state is ModelInstallState.Installing)
                     .addAction(0, getString(R.string.work_pause), action(ACTION_PAUSE_DOWNLOAD, null))
             }
@@ -222,8 +223,9 @@ class BackgroundWorkService : Service() {
     /** When the work ends: "Audiobook ready" / "The voice is ready" / paused, on the results channel. */
     private fun notifyResult() {
         val center = host.workCenter
+        val installed = center.download.value?.takeIf { downloadedThisRun && it.state == ModelInstallState.Installed }?.spec
         val text = when {
-            downloadedThisRun && center.download.value?.state == ModelInstallState.Installed -> getString(R.string.work_voice_ready)
+            installed != null -> getString(R.string.work_voice_ready)
             else -> {
                 val latest = center.exports.exports.value.firstOrNull { it.id in exportsThisRun } ?: return
                 when (latest.status) {
@@ -237,6 +239,7 @@ class BackgroundWorkService : Service() {
         val notification = NotificationCompat.Builder(this, CHANNEL_RESULTS)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle(text)
+            .setContentText(installed?.info?.title)
             .setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(this, 0, host.launchIntent(), PendingIntent.FLAG_IMMUTABLE))
             .build()

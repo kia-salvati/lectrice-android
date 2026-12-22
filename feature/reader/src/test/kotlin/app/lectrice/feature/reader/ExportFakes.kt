@@ -80,14 +80,14 @@ internal class FakeExports(private val free: Long = 10_000_000_000) : ExportRepo
 }
 
 internal class FakeModels(private val slowPhone: Boolean = false) : VoiceModelRepository {
-    private val model = VoiceModelInfo("fast", "engine-a", "Fast", "Invented model", 100_000_000, 110_000_000)
+    private val model = VoiceModelInfo("fast", "engine-a", "Fast", "Test Model v1", "our build", "Invented model", 100_000_000, 110_000_000)
     override val statuses = MutableStateFlow(listOf(ModelStatus(model, ModelInstallState.Installed, inUse = true)))
     override val download = MutableStateFlow<DownloadInfo?>(null)
     override fun refresh() = Unit
     override fun startDownload(modelId: String, wifiOnly: Boolean) = Unit
     override fun pauseDownload() = Unit
     override fun cancelDownload() = Unit
-    override suspend fun importArchive(uri: String) = ModelImport(model, alreadyInstalled = false)
+    override suspend fun importArchive(uri: String, onRecognized: (VoiceModelInfo) -> Unit) = ModelImport(model, alreadyInstalled = false)
     override fun use(modelId: String) = Unit
     override suspend fun delete(modelId: String) = Unit
     override fun isMetered() = false

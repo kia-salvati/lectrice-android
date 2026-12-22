@@ -6,7 +6,8 @@ import kotlinx.coroutines.flow.StateFlow
 sealed interface VoiceState {
     data object NotInstalled : VoiceState
 
-    data class Downloading(val percent: Int) : VoiceState
+    /** [modelTitle]: "Fast · Kokoro 82M v1.0". */
+    data class Downloading(val percent: Int, val modelTitle: String) : VoiceState
 
     /** Installed; the engine loads on the first play. */
     data object Installed : VoiceState

@@ -172,6 +172,8 @@ data class ReaderUiState(
     val player: PlayerInfo? = null,
     val listen: ListenInfo? = null,
     val voices: List<Voice> = emptyList(),
+    /** The voice model in use: "Fast · Kokoro 82M v1.0"; null while none is installed. */
+    val voiceModel: String? = null,
     val banner: ReaderBanner? = null,
     val voiceMissing: Boolean = false,
     val pillHintSeen: Boolean = true,

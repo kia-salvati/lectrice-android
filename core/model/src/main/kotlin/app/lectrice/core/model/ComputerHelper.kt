@@ -67,8 +67,8 @@ data class HelperState(
     val neededModel: NeededModel? = null,
 )
 
-/** The phone's own voice model, which the computer was asked for: "the Fast voice (140 MB)". */
-data class NeededModel(val name: String, val downloadBytes: Long)
+/** The phone's own voice model, which the computer was asked for: "the Fast voice (Kokoro 82M v1.0, 140 MB)". */
+data class NeededModel(val name: String, val modelName: String, val downloadBytes: Long)
 
 /** A Lectrice computer seen on this Wi-Fi while pairing. */
 data class FoundComputer(val peerId: String, val name: String, val address: String, val paired: Boolean)

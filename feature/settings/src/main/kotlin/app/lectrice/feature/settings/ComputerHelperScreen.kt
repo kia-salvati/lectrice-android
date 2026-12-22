@@ -227,7 +227,7 @@ private fun AttentionLine(
         return
     }
     val text = when (reason) {
-        HelperAttention.ModelMissing -> neededModel?.let { stringResource(R.string.helper_attention_model_named, it.name, Sizes.format(it.downloadBytes)) }
+        HelperAttention.ModelMissing -> neededModel?.let { stringResource(R.string.helper_attention_model_named, it.name, it.modelName, Sizes.format(it.downloadBytes)) }
             ?: stringResource(R.string.helper_attention_model)
         HelperAttention.NotPaired -> stringResource(R.string.helper_attention_forgot, computerName ?: stringResource(R.string.helper_your_computer))
         else -> stringResource(R.string.helper_mismatch)

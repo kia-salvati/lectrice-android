@@ -275,6 +275,7 @@ private fun QualityRowView(row: QualityRow, selected: Boolean, onSelect: () -> U
             RadioMark(selected, enabled = row.installed)
             Column(Modifier.weight(1f)) {
                 Text(row.name, style = LectriceTheme.type.rowTitle)
+                Text(row.buildLine, Modifier.padding(top = 2.dp), style = LectriceTheme.type.rowMeta, color = c.fg2)
                 Text(row.subtitle, Modifier.padding(top = 2.dp), style = LectriceTheme.type.rowMeta, color = c.fg2)
                 row.downloadPercent?.let { LinearProgress(it / PERCENT, Modifier.padding(top = 6.dp)) }
             }

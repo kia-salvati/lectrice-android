@@ -8,12 +8,22 @@ data class VoiceModelInfo(
     /** The core's engine id: cached clips and exports are keyed by it, so models never mix. */
     val engineId: String,
     val name: String,
+    /** The model itself: "Kokoro 82M v1.0". */
+    val modelName: String,
+    /** Which build of that model it is: "original, 32-bit". */
+    val buildName: String,
     val description: String,
     val downloadBytes: Long,
     val installedBytes: Long,
     /** The one the setup screens suggest. */
     val recommended: Boolean = false,
-)
+) {
+    /** "Fast · Kokoro 82M v1.0": where no card says which model it is. */
+    val title: String get() = "$name · $modelName"
+
+    /** "Kokoro 82M v1.0 · original, 32-bit": the quiet line under [name]. */
+    val buildLine: String get() = "$modelName · $buildName"
+}
 
 sealed interface ModelInstallState {
     data object NotInstalled : ModelInstallState
@@ -65,9 +75,10 @@ interface VoiceModelRepository {
 
     /**
      * "Import from a file…": the model the file is. One already installed is left as it is (it may be in use).
-     * Cancelling stops the import and leaves nothing behind.
+     * Cancelling stops the import and leaves nothing behind. [onRecognized]: the file is this model, and is unpacked
+     * now (called on a background thread).
      */
-    suspend fun importArchive(uri: String): ModelImport
+    suspend fun importArchive(uri: String, onRecognized: (VoiceModelInfo) -> Unit): ModelImport
 
     /** "Use this": the next play loads it (playback reloads at the same sentence if it is playing). */
     fun use(modelId: String)

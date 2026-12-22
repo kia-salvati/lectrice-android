@@ -51,9 +51,9 @@ class EngineHost(
     val assembled: StateFlow<Long?> = assembledLoad.asStateFlow()
 
     /** Downloads report here (file 01); the model page and the library banner read it. */
-    fun setDownloading(percent: Int?) {
+    fun setDownloading(download: VoiceState.Downloading?) {
         voiceState.value = when {
-            percent != null && models.installed().isEmpty() -> VoiceState.Downloading(percent)
+            download != null && models.installed().isEmpty() -> download
             else -> initialState()
         }
     }

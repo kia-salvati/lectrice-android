@@ -65,7 +65,7 @@ class ReaderViewModelTest {
 
     private fun TestScope.viewModel(library: LibraryRepository = FakeLibrary(document), slowPhone: Boolean = true, helper: FakeHelper = FakeHelper()): ReaderViewModel {
         val model = ReaderViewModel(
-            document.id, false, library, playback, FakeSettings(), FakeVoices(), NoSamples, ReadyVoice, navigation,
+            document.id, false, library, playback, FakeSettings(), FakeVoices(), NoSamples, ReadyVoice, FakeModels(slowPhone), navigation,
             PreparePresenter(document.id, prepares, FakeModels(slowPhone), helper) { 0L },
             AudiobookSourcePresenter(document.id, FakeAudiobooks(), playback),
             helper,
@@ -82,6 +82,11 @@ class ReaderViewModelTest {
 
         assertTrue(model.uiState.value.content is ReaderContent.Ready)
         assertEquals(document.id to 0, playback.opened)
+    }
+
+    @Test
+    fun `the voice list names the model in use`() = runTest(dispatcher) {
+        assertEquals("Fast · Test Model v1", viewModel().uiState.value.voiceModel)
     }
 
     @Test

@@ -235,8 +235,10 @@ class ModelInstallerTest {
         val unpacked = mutableListOf<ModelSpec>()
         var asked = 0
         val whileCopying = runCatching { importer(unpacked).importArchive({ ByteArrayInputStream(ByteArray(64)) }) { true } }.exceptionOrNull()
-        val afterUnpacking = runCatching { importer(unpacked).importArchive({ ByteArrayInputStream(ByteArray(64)) }) { ++asked > 2 } }.exceptionOrNull()
+        val recognized = mutableListOf<ModelSpec>()
+        val afterUnpacking = runCatching { importer(unpacked).importArchive({ ByteArrayInputStream(ByteArray(64)) }, { recognized += it }) { ++asked > 2 } }.exceptionOrNull()
 
+        assertEquals("named before it is unpacked", listOf(spec), recognized)
         assertTrue(whileCopying is kotlinx.coroutines.CancellationException)
         assertTrue(afterUnpacking is kotlinx.coroutines.CancellationException)
         assertEquals(listOf(spec), unpacked)

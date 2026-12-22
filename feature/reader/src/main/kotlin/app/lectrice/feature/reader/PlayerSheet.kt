@@ -211,6 +211,7 @@ private fun ColumnScope.PlayerContent(state: ReaderUiState, actions: ReaderActio
             Text(stringResource(R.string.sheet_voice_none), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = LectriceTheme.type.bodyS, color = c.fg2)
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { LectriceTextButton(stringResource(R.string.sheet_voice_download), actions::openModelSetup) }
         } else {
+            state.voiceModel?.let { Text(stringResource(R.string.sheet_voice_model, it), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = LectriceTheme.type.bodyS, color = c.fg2) }
             VoiceRows(state.voices, player?.voice?.id, state.voiceSample, onPick = { actions.setVoice(it); voiceOpen = false }, onSample = actions::playVoiceSample)
         }
     }

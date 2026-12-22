@@ -25,6 +25,7 @@ import app.lectrice.core.model.SleepTimer
 import app.lectrice.core.model.Toc
 import app.lectrice.core.model.Voice
 import app.lectrice.core.model.VoiceAvailability
+import app.lectrice.core.model.VoiceModelRepository
 import app.lectrice.core.model.VoiceRepository
 import app.lectrice.core.model.VoiceSamplePlayer
 import app.lectrice.core.model.VoiceState
@@ -61,6 +62,7 @@ class ReaderViewModel(
     private val voices: VoiceRepository,
     private val voiceSamples: VoiceSamplePlayer,
     private val voice: VoiceAvailability,
+    private val models: VoiceModelRepository,
     private val navigation: ReaderNavigation,
     private val preparing: PreparePresenter,
     private val audiobook: AudiobookSourcePresenter,
@@ -85,6 +87,9 @@ class ReaderViewModel(
         }
         viewModelScope.launch {
             voice.state.collect { v -> state.update { it.copy(voiceMissing = v == VoiceState.NotInstalled || v is VoiceState.Downloading) } }
+        }
+        viewModelScope.launch {
+            models.statuses.collect { statuses -> state.update { it.copy(voiceModel = statuses.firstOrNull { status -> status.inUse }?.model?.title) } }
         }
     }
 
