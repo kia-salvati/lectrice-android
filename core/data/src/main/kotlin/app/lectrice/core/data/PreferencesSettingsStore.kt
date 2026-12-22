@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import app.lectrice.core.model.AppSettings
 import app.lectrice.core.model.AudioSource
-import app.lectrice.core.model.BookListening
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.ReadAheadMinutes
 import app.lectrice.core.model.ReadAloud
@@ -36,17 +35,10 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
         state.value = next
     }
 
-    override fun bookListening(documentId: String): BookListening {
-        val defaults = state.value
-        return BookListening(
-            voiceId = books.getString(VOICE_PREFIX + documentId, null) ?: defaults.defaultVoiceId,
-            speed = if (books.contains(SPEED_PREFIX + documentId)) PlaybackSpeed.fromPercent(books.getInt(SPEED_PREFIX + documentId, 0)) else defaults.defaultSpeed,
-        )
-    }
+    override fun bookSpeed(documentId: String): PlaybackSpeed =
+        if (books.contains(SPEED_PREFIX + documentId)) PlaybackSpeed.fromPercent(books.getInt(SPEED_PREFIX + documentId, 0)) else state.value.defaultSpeed
 
-    override fun setBookListening(documentId: String, listening: BookListening) {
-        books.edit().putString(VOICE_PREFIX + documentId, listening.voiceId).putInt(SPEED_PREFIX + documentId, listening.speed.percent).apply()
-    }
+    override fun setBookSpeed(documentId: String, speed: PlaybackSpeed) = books.edit().putInt(SPEED_PREFIX + documentId, speed.percent).apply()
 
     override fun audioSource(documentId: String): AudioSource =
         AudioSource.entries.firstOrNull { it.name == books.getString(SOURCE_PREFIX + documentId, null) } ?: AudioSource.Generated
@@ -66,7 +58,7 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
         return AppSettings(
             theme = enumOr(prefs.getString(THEME, null), defaults.theme),
             textSize = enumOr(prefs.getString(TEXT_SIZE, null), defaults.textSize),
-            defaultVoiceId = prefs.getString(DEFAULT_VOICE, null) ?: defaults.defaultVoiceId,
+            voiceId = prefs.getString(VOICE, null) ?: defaults.voiceId,
             defaultSpeed = PlaybackSpeed.fromPercent(prefs.getInt(DEFAULT_SPEED, defaults.defaultSpeed.percent)),
             readAloud = ReadAloud(
                 skippedBlocks = prefs.getBoolean(READ_SKIPPED, defaults.readAloud.skippedBlocks),
@@ -89,7 +81,7 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
         prefs.edit()
             .putString(THEME, settings.theme.name)
             .putString(TEXT_SIZE, settings.textSize.name)
-            .putString(DEFAULT_VOICE, settings.defaultVoiceId)
+            .putString(VOICE, settings.voiceId)
             .putInt(DEFAULT_SPEED, settings.defaultSpeed.percent)
             .putBoolean(READ_SKIPPED, settings.readAloud.skippedBlocks)
             .putBoolean(READ_FOOTNOTES, settings.readAloud.footnotes)
@@ -113,7 +105,7 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
         const val BOOKS_FILE = "books"
         const val THEME = "theme"
         const val TEXT_SIZE = "textSize"
-        const val DEFAULT_VOICE = "defaultVoice"
+        const val VOICE = "defaultVoice"
         const val DEFAULT_SPEED = "defaultSpeed"
         const val READ_SKIPPED = "readSkipped"
         const val READ_FOOTNOTES = "readFootnotes"
@@ -127,6 +119,7 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
         const val PILL_HINT = "hint.pill"
         const val LISTEN_HINT = "hint.listen"
         const val NOTIFICATION_ASKED = "notificationAsked"
+        /** Until v0.1.0 each book had a voice of its own; only removed now. */
         const val VOICE_PREFIX = "voice."
         const val SPEED_PREFIX = "speed."
         const val SLOW_TIP_PREFIX = "slowTip."

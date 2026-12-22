@@ -29,6 +29,7 @@ import app.lectrice.core.model.Voice
 import app.lectrice.core.model.VoiceModelRepository
 import app.lectrice.core.model.VoiceRepository
 import app.lectrice.core.model.VoiceSampleState
+import app.lectrice.core.model.Voices
 import app.lectrice.core.model.suspendRunCatching
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -182,10 +183,14 @@ class ExportViewModel(
     private var choosing = true
 
     init {
-        val listening = settings.bookListening(document.id)
         val active = models.statuses.value.firstOrNull { it.inUse }?.model?.id ?: models.statuses.value.firstOrNull()?.model?.id.orEmpty()
-        state.update { it.copy(voiceId = listening.voiceId, modelId = active, readAloud = settings.settings.value.readAloud) }
-        viewModelScope.launch { state.update { it.copy(voices = suspendRunCatching { voices.listVoices() }.getOrDefault(emptyList())) } }
+        state.update { it.copy(voiceId = settings.settings.value.voiceId, modelId = active, readAloud = settings.settings.value.readAloud) }
+        viewModelScope.launch {
+            val list = suspendRunCatching { voices.listVoices() }.getOrDefault(emptyList())
+            val picked = state.value.voiceId
+            state.update { it.copy(voices = list, voiceId = Voices.usable(it.voiceId, list)) }
+            if (state.value.voiceId != picked) recompute()
+        }
         viewModelScope.launch { platform.sampleState.collect { sample -> state.update { it.copy(voiceSample = sample) } } }
         viewModelScope.launch {
             combine(exports.exports, exports.systemPauseCause, models.statuses, models.download) { list, causes, _, _ -> list to causes }.collect { (list, causes) ->

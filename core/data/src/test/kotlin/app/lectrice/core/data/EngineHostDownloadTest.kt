@@ -3,7 +3,7 @@ package app.lectrice.core.data
 import android.content.ContextWrapper
 import app.lectrice.core.model.AppSettings
 import app.lectrice.core.model.AudioSource
-import app.lectrice.core.model.BookListening
+import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.ModelInstallState
 import app.lectrice.core.model.SettingsStore
@@ -84,8 +84,8 @@ class EngineHostDownloadTest {
     private object NoSettings : SettingsStore {
         override val settings = MutableStateFlow(AppSettings())
         override fun update(change: (AppSettings) -> AppSettings) = Unit
-        override fun bookListening(documentId: String) = error("not used")
-        override fun setBookListening(documentId: String, listening: BookListening) = Unit
+        override fun bookSpeed(documentId: String) = error("not used")
+        override fun setBookSpeed(documentId: String, speed: PlaybackSpeed) = Unit
         override fun audioSource(documentId: String) = AudioSource.Generated
         override fun setAudioSource(documentId: String, source: AudioSource) = Unit
         override fun isSlowTipShown(documentId: String) = true

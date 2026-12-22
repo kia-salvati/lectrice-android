@@ -61,7 +61,7 @@ class SettingsViewModel(
     init {
         viewModelScope.launch {
             settings.settings.collect { s ->
-                state.update { it.copy(settings = s, defaultVoiceSummary = it.voices.firstOrNull { v -> v.id == s.defaultVoiceId }?.summary ?: it.defaultVoiceSummary) }
+                state.update { it.copy(settings = s, defaultVoiceSummary = it.voices.firstOrNull { v -> v.id == s.voiceId }?.summary ?: it.defaultVoiceSummary) }
             }
         }
         viewModelScope.launch { samples.state.collect { sample -> state.update { it.copy(voiceSample = sample) } } }
@@ -73,7 +73,7 @@ class SettingsViewModel(
     fun refresh() {
         viewModelScope.launch {
             val list = suspendRunCatching { voices.listVoices() }.getOrDefault(emptyList())
-            val voiceId = settings.settings.value.defaultVoiceId
+            val voiceId = settings.settings.value.voiceId
             state.update { it.copy(voices = list, defaultVoiceSummary = list.firstOrNull { v -> v.id == voiceId }?.summary ?: "Heart · US · female") }
         }
         viewModelScope.launch { state.update { it.copy(modelSummary = suspendRunCatching { platform.modelSummary() }.getOrDefault("—")) } }
@@ -85,7 +85,7 @@ class SettingsViewModel(
 
     override fun setTextSize(size: TextSize) = settings.update { it.copy(textSize = size) }
 
-    override fun setDefaultVoice(voiceId: String) = settings.update { it.copy(defaultVoiceId = voiceId) }
+    override fun setDefaultVoice(voiceId: String) = settings.update { it.copy(voiceId = voiceId) }
 
     override fun playVoiceSample(voiceId: String) = samples.play(voiceId)
 

@@ -29,8 +29,8 @@ class ExportViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun TestScope.viewModel(exports: FakeExports): ExportViewModel {
-        val model = ExportViewModel(document, exports, FakeModels(), FakeVoices(), FakePlayback(), FakeSettings(), platform, FakeAudiobooks())
+    private fun TestScope.viewModel(exports: FakeExports, settings: FakeSettings = FakeSettings()): ExportViewModel {
+        val model = ExportViewModel(document, exports, FakeModels(), FakeVoices(), FakePlayback(), settings, platform, FakeAudiobooks())
         advanceUntilIdle()
         return model
     }
@@ -56,6 +56,27 @@ class ExportViewModelTest {
         exports.list.value = listOf(export(document.id, ExportStatus.Done, done = 100))
         advanceUntilIdle()
         assertTrue(model.uiState.value.page is ExportPage.Done)
+    }
+
+    @Test
+    fun `an export starts from the listening voice, and its own choice stays with the export`() = runTest(dispatcher) {
+        val settings = FakeSettings()
+        settings.update { it.copy(voiceId = "bf_emma") }
+        val model = viewModel(FakeExports(), settings)
+        assertEquals("bf_emma", model.uiState.value.voiceId)
+
+        model.setVoice("af_heart")
+
+        assertEquals("af_heart", model.uiState.value.voiceId)
+        assertEquals("bf_emma", settings.settings.value.voiceId)
+    }
+
+    @Test
+    fun `a listening voice the model lacks exports in Heart and stays saved`() = runTest(dispatcher) {
+        val settings = FakeSettings()
+        settings.update { it.copy(voiceId = "af_gone") }
+        assertEquals("af_heart", viewModel(FakeExports(), settings).uiState.value.voiceId)
+        assertEquals("af_gone", settings.settings.value.voiceId)
     }
 
     @Test

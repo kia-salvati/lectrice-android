@@ -23,7 +23,6 @@ import app.lectrice.core.data.RustCore
 import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.AudiobookMode
 import app.lectrice.core.model.AudiobookRepository
-import app.lectrice.core.model.BookListening
 import app.lectrice.core.model.Document
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
@@ -40,6 +39,8 @@ import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.SleepTimer
 import app.lectrice.core.model.Toc
+import app.lectrice.core.model.Voice
+import app.lectrice.core.model.VoiceRepository
 import app.lectrice.core.model.Voices
 import app.lectrice.core.model.suspendRunCatching
 import kotlinx.coroutines.CoroutineScope
@@ -68,6 +69,7 @@ class Media3PlaybackController(
     private val core: RustCore,
     private val engine: EngineHost,
     private val library: LibraryRepository,
+    private val voices: VoiceRepository,
     private val settings: SettingsStore,
     private val positions: PositionSaver,
     private val scope: CoroutineScope,
@@ -114,6 +116,10 @@ class Media3PlaybackController(
         scope.launch(Dispatchers.Main) {
             settings.settings.map { it.readAhead }.distinctUntilChanged().drop(1).collect { readAhead.onSettingChanged() }
         }
+        // Picked in the reader or in Settings: the open book goes on in it, too.
+        scope.launch(Dispatchers.Main) {
+            settings.settings.map { it.voiceId }.distinctUntilChanged().drop(1).collect { useVoice(usableVoice(availableVoices())) }
+        }
     }
 
     private fun buildPlayer(): ExoPlayer {
@@ -147,7 +153,8 @@ class Media3PlaybackController(
     }
 
     private suspend fun load(opened: Document, sentenceId: Int?, play: Boolean) {
-        val listening = settings.bookListening(opened.id)
+        val speed = settings.bookSpeed(opened.id)
+        val available = availableVoices()
         val readAloud = settings.settings.value.readAloud
         val source = settings.audioSource(opened.id)
         val timeline = if (source == AudioSource.Audiobook) audiobooks.timeline(opened.id)?.takeIf { it.mode == AudiobookMode.Sentences } else null
@@ -167,18 +174,20 @@ class Media3PlaybackController(
         order = built
         pageLabels = Pages.labelLookup(opened.pages)
         window = PlaylistWindow(built.sentenceIds.size)
-        params.voiceId = listening.voiceId
-        params.rate = listening.speed.rate
+        // Read only now: another voice may have been picked while the book loaded.
+        val voiceId = usableVoice(available)
+        params.voiceId = voiceId
+        params.rate = speed.rate
         params.readAloud = readAloud
-        player.playbackParameters = PlaybackParameters(playerRate(listening.speed))
+        player.playbackParameters = PlaybackParameters(playerRate(speed))
         finished = false
         val start = built.startingSentenceId(sentenceId)
         mutable.value = PlaybackState(
             documentId = opened.id,
             currentSentenceId = start,
             status = PlaybackStatus.Paused,
-            speed = listening.speed,
-            voiceId = listening.voiceId,
+            speed = speed,
+            voiceId = voiceId,
             readAloud = readAloud,
             source = source,
             audiobookMissing = audiobookMissing,
@@ -282,15 +291,27 @@ class Media3PlaybackController(
         params.rate = speed.rate
         player.playbackParameters = PlaybackParameters(playerRate(speed))
         mutable.update { it.copy(speed = speed) }
-        rememberListening()
+        document?.let { settings.setBookSpeed(it.id, speed) }
     }
 
+    /** The voice for every book from now on; the open one follows through the settings. */
     override fun setVoice(voiceId: String) = onMain {
-        if (voiceId == params.voiceId || fromFile()) return@onMain
+        if (!fromFile()) settings.update { it.copy(voiceId = voiceId) }
+    }
+
+    /** The voice picked last, or the default one while the model in use doesn't have it. */
+    private fun usableVoice(available: List<Voice>): String = Voices.usable(settings.settings.value.voiceId, available)
+
+    private suspend fun availableVoices(): List<Voice> = suspendRunCatching { voices.listVoices() }.getOrDefault(emptyList())
+
+    /** Goes on in [voiceId] without remembering it: that is the user's to change ([setVoice]). */
+    private fun useVoice(voiceId: String) {
+        if (voiceId == params.voiceId) return
         params.voiceId = voiceId
         mutable.update { it.copy(voiceId = voiceId) }
-        rememberListening()
-        document?.id?.let { id -> scope.launch { suspendRunCatching { core.call("stop_read_ahead") { it.stopReadAhead(id) } } } }
+        val id = document?.id ?: return
+        if (fromFile()) return
+        scope.launch { suspendRunCatching { core.call("stop_read_ahead") { it.stopReadAhead(id) } } }
         mutable.value.currentSentenceId?.let { keepPlayingAt(it) }
     }
 
@@ -341,6 +362,7 @@ class Media3PlaybackController(
         scope.launch(Dispatchers.Main) {
             suspendRunCatching { core.call("stop_all_read_ahead") { it.stopAllReadAhead() } }
             engine.modelChanged()
+            useVoice(usableVoice(availableVoices()))
             if (current != null) restartAt(current)
             if (wasPlaying) play()
         }
@@ -489,7 +511,8 @@ class Media3PlaybackController(
             }
             PlaybackErrorPolicy.Action.ReloadOrder -> scope.launch(Dispatchers.Main) { reloadOrder() }
             PlaybackErrorPolicy.Action.DefaultVoice -> {
-                setVoice(Voices.DEFAULT_VOICE_ID)
+                useVoice(Voices.DEFAULT_VOICE_ID)
+                player.prepare()
                 return
             }
             PlaybackErrorPolicy.Action.Retry -> {
@@ -629,11 +652,6 @@ class Media3PlaybackController(
     }
 
     // ---- Helpers ------------------------------------------------------------------------------------------------
-
-    private fun rememberListening() {
-        val id = mutable.value.documentId ?: return
-        settings.setBookListening(id, BookListening(mutable.value.voiceId, mutable.value.speed))
-    }
 
     private fun saveNow() {
         val current = mutable.value

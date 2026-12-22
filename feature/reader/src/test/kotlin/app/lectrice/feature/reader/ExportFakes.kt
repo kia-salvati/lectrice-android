@@ -11,7 +11,6 @@ import app.lectrice.core.model.AudiobookRepository
 import app.lectrice.core.model.AudiobookTimeline
 import app.lectrice.core.model.Block
 import app.lectrice.core.model.BlockKind
-import app.lectrice.core.model.BookListening
 import app.lectrice.core.model.Document
 import app.lectrice.core.model.DownloadInfo
 import app.lectrice.core.model.ExportEstimate
@@ -98,7 +97,7 @@ internal class FakeModels(private val slowPhone: Boolean = false) : VoiceModelRe
 }
 
 internal class FakeVoices : VoiceRepository {
-    override suspend fun listVoices() = listOf(Voice("af_heart", "Heart", VoiceLanguage.EnUs, VoiceGender.Female))
+    override suspend fun listVoices() = listOf(Voice("af_heart", "Heart", VoiceLanguage.EnUs, VoiceGender.Female), Voice("bf_emma", "Emma", VoiceLanguage.EnGb, VoiceGender.Female))
 }
 
 internal class FakePlayback : PlaybackController {
@@ -122,8 +121,8 @@ internal class FakeSettings : SettingsStore {
     override fun update(change: (AppSettings) -> AppSettings) {
         settings.value = change(settings.value)
     }
-    override fun bookListening(documentId: String) = BookListening(settings.value.defaultVoiceId, settings.value.defaultSpeed)
-    override fun setBookListening(documentId: String, listening: BookListening) = Unit
+    override fun bookSpeed(documentId: String) = settings.value.defaultSpeed
+    override fun setBookSpeed(documentId: String, speed: PlaybackSpeed) = Unit
     override fun audioSource(documentId: String) = AudioSource.Generated
     override fun setAudioSource(documentId: String, source: AudioSource) = Unit
     override fun isSlowTipShown(documentId: String) = false

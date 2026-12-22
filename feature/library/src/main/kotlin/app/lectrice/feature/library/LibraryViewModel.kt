@@ -151,16 +151,16 @@ class LibraryViewModel(
             // Loading an outdated book cleans it again, which takes long: that waits until the person opens it.
             if (summary.cleanerVersion < (suspendRunCatching { library.currentCleanerVersion() }.getOrNull() ?: return@launch)) return@launch
             val document = suspendRunCatching { library.getDocument(summary.id, markOpened = false) }.getOrNull() ?: return@launch
-            val listening = settings.bookListening(summary.id)
+            val speed = settings.bookSpeed(summary.id)
             val order = PlaybackOrder(library.playbackOrder(summary.id, settings.settings.value.readAloud), document)
             val finished = order.isFinishedAt(summary.lastSentenceId) || Progress.isFinished(Progress.percentRead(summary.lastSentenceId, summary.sentenceCount))
             // A finished book shows where it ended (its saved place can be past the last sentence that is read).
             val sentence = (if (finished) order.lastSentenceId else order.startingSentenceId(summary.lastSentenceId)) ?: return@launch
-            val labels = PlaceLabels.of(document, order, sentence, listening.speed.rate, Pages.labelLookup(document.pages))
+            val labels = PlaceLabels.of(document, order, sentence, speed.rate, Pages.labelLookup(document.pages))
             state.update { current ->
                 current.copy(continueCard = current.continueCard?.takeIf { it.documentId == summary.id }?.copy(
                     location = labels.cardLocation(),
-                    timeLeft = if (finished) null else Progress.formatTimeLeft(order.secondsLeft(sentence, listening.speed.rate)),
+                    timeLeft = if (finished) null else Progress.formatTimeLeft(order.secondsLeft(sentence, speed.rate)),
                     finished = finished,
                     playLabel = if (finished) CardPlayLabel.Again(summary.title) else CardPlayLabel.FromPage(summary.title, labels.pageLabel),
                 ))

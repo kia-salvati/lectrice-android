@@ -18,6 +18,13 @@ data class Voice(val id: String, val name: String, val language: VoiceLanguage, 
 
 object Voices {
     const val DEFAULT_VOICE_ID = "af_heart"
+
+    /**
+     * [pickedId], or the default voice when the model in use (whose voices are [available]) doesn't have it. An empty
+     * list says nothing.
+     */
+    fun usable(pickedId: String, available: List<Voice>): String =
+        if (available.isEmpty() || available.any { it.id == pickedId }) pickedId else DEFAULT_VOICE_ID
 }
 
 /** Plays the fixed voice sample (file 16); the book's playback pauses meanwhile and resumes after. */

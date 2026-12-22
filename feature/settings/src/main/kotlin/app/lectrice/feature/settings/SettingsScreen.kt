@@ -61,6 +61,7 @@ import app.lectrice.core.model.TextSize
 import app.lectrice.core.model.ThemeSetting
 import app.lectrice.core.model.Voice
 import app.lectrice.core.model.VoiceSampleState
+import app.lectrice.core.model.Voices
 
 private enum class SettingsSheet { None, Voice, Speed, ReadAhead }
 
@@ -131,7 +132,7 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, onBack: () 
         StatusBarScrim(Modifier.align(Alignment.TopCenter))
         when (sheet) {
             SettingsSheet.None -> Unit
-            SettingsSheet.Voice -> VoiceSheet(state.voices, state.activeModel?.title, settings.defaultVoiceId, state.voiceSample, onPick = { actions.setDefaultVoice(it); sheet = SettingsSheet.None }, onSample = actions::playVoiceSample, onDismiss = { sheet = SettingsSheet.None })
+            SettingsSheet.Voice -> VoiceSheet(state.voices, state.activeModel?.title, Voices.usable(settings.voiceId, state.voices), state.voiceSample, onPick = { actions.setDefaultVoice(it); sheet = SettingsSheet.None }, onSample = actions::playVoiceSample, onDismiss = { sheet = SettingsSheet.None })
             SettingsSheet.Speed -> SpeedSheet(settings.defaultSpeed, onPick = { actions.setDefaultSpeed(it); sheet = SettingsSheet.None }, onDismiss = { sheet = SettingsSheet.None })
             SettingsSheet.ReadAhead -> ReadAheadSheet(settings.readAhead, onPick = { actions.setReadAhead(it); sheet = SettingsSheet.None }, onDismiss = { sheet = SettingsSheet.None })
         }

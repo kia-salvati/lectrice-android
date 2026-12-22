@@ -33,7 +33,11 @@ data class ReadAloud(val skippedBlocks: Boolean = false, val footnotes: Boolean 
 data class AppSettings(
     val theme: ThemeSetting = ThemeSetting.System,
     val textSize: TextSize = TextSize.DEFAULT,
-    val defaultVoiceId: String = Voices.DEFAULT_VOICE_ID,
+    /**
+     * The voice the user picked last, in the reader or in Settings: every book is read in it. Kept also while the model
+     * in use lacks it ([Voices.usable]).
+     */
+    val voiceId: String = Voices.DEFAULT_VOICE_ID,
     val defaultSpeed: PlaybackSpeed = PlaybackSpeed.DEFAULT,
     val readAloud: ReadAloud = ReadAloud(),
     val readAhead: ReadAheadMinutes = ReadAheadMinutes.DEFAULT,
@@ -52,18 +56,15 @@ data class AppSettings(
     val notificationAsked: Boolean = false,
 )
 
-/** Per-book listening choices (file 16). */
-data class BookListening(val voiceId: String, val speed: PlaybackSpeed)
-
 interface SettingsStore {
     val settings: StateFlow<AppSettings>
 
     fun update(change: (AppSettings) -> AppSettings)
 
-    /** The book's own voice and speed, else the defaults. */
-    fun bookListening(documentId: String): BookListening
+    /** The book's own speed, else the default one (file 16). The voice is the same for every book: [AppSettings.voiceId]. */
+    fun bookSpeed(documentId: String): PlaybackSpeed
 
-    fun setBookListening(documentId: String, listening: BookListening)
+    fun setBookSpeed(documentId: String, speed: PlaybackSpeed)
 
     /** Where the book's audio comes from (file 23); [AudioSource.Generated] until the user picks the audiobook. */
     fun audioSource(documentId: String): AudioSource
