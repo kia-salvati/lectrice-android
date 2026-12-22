@@ -52,6 +52,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.lectrice.core.designsystem.Banner
 import app.lectrice.core.designsystem.BannerAction
 import app.lectrice.core.designsystem.BannerKind
@@ -107,11 +110,24 @@ fun LibraryScreen(state: LibraryUiState, actions: LibraryActions, onPickPdf: () 
         }
         OpenPdfButton({ importMenuOpen = !importMenuOpen }, Modifier.align(Alignment.BottomEnd))
         state.snackbar?.let { LibrarySnackbarHost(it, actions, Modifier.align(Alignment.BottomCenter)) }
-        state.importError?.let { ImportErrorSheet(it, actions::dismissImportError) }
         state.bookSheet?.let { BookSheet(it, actions) }
-        state.audiobookBookMissing?.let { AudiobookBookMissingSheet(onOpenPdf = { actions.dismissBookMissing(); onPickPdf() }, onNotNow = actions::dismissBookMissing) }
         state.removeConfirm?.let { RemoveDialog(it, actions) }
-        state.incomingConfirm?.let { IncomingDialog(it, actions) }
+        state.incomingConfirm?.let { IncomingDialog(it, actions) } ?: FileMessages(state, actions, onPickPdf)
+    }
+}
+
+/** What went wrong with an earlier file. It waits while the question about the next one is open, so it counts as seen only when it was. */
+@Composable
+private fun FileMessages(state: LibraryUiState, actions: LibraryActions, onPickPdf: () -> Unit) {
+    state.importError?.let { ImportErrorSheet(it, actions::dismissImportError) }
+    state.audiobookBookMissing?.let { AudiobookBookMissingSheet(onOpenPdf = { actions.dismissBookMissing(); onPickPdf() }, onNotNow = actions::dismissBookMissing) }
+    if (state.importError == null && state.audiobookBookMissing == null) return
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, state.importError, state.audiobookBookMissing) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            delay(MESSAGE_READ_MS)
+            actions.messageSeen()
+        }
     }
 }
 
@@ -524,6 +540,7 @@ private const val STACK_FONT_SCALE = 2f
 private const val TRAILING_MAX_SHARE = 0.4f
 private const val UNDO_MS = 8_000L
 private const val SNACK_MS = 4_000L
+private const val MESSAGE_READ_MS = 1_500L
 private const val PLACEHOLDER_TITLE_SHARE = 0.6f
 private const val PLACEHOLDER_META_SHARE = 0.4f
 private val LIST_BOTTOM_SPACE = 120.dp

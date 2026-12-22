@@ -1,6 +1,7 @@
 package app.lectrice.feature.library
 
 import app.lectrice.core.model.AudioExport
+import app.lectrice.core.model.AudiobookImport
 import app.lectrice.core.model.AudiobookRepository
 import app.lectrice.core.model.Document
 import app.lectrice.core.model.DocumentSummary
@@ -39,6 +40,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -50,6 +52,7 @@ class LibraryViewModelTest {
     private val library = FakeLibrary()
     private val exports = FakeExports()
     private val incoming = IncomingFiles()
+    private val navigation = FakeNavigation()
 
     @Before
     fun setUp() = Dispatchers.setMain(dispatcher)
@@ -68,7 +71,7 @@ class LibraryViewModelTest {
         val settings = unused<SettingsStore>()
         val model = LibraryViewModel(
             library, playback, ImportQueue(library, backgroundScope), RemovalController(library, playback, settings, backgroundScope), settings, voice,
-            unused(), unused<AudiobookRepository>(), incoming, LibraryNotices(), exports, now = { 0L },
+            navigation, FakeAudiobooks, incoming, LibraryNotices(), exports, now = { 0L },
         )
         advanceUntilIdle()
         return model
@@ -158,6 +161,93 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun `an import error that was seen goes when another file is handed over`() = runTest(dispatcher) {
+        val nextStep = mapOf<String, (LibraryViewModel) -> Unit>(
+            "another app sends a file" to { incoming.offer("content://sender/8", IncomingKind.Pdf, "Paper boats.pdf") },
+            "another file is picked" to { it.pickedPdf("content://files/2") },
+            "an audiobook is picked" to { it.pickedAudiobook("content://files/3") },
+        )
+        for ((name, step) in nextStep) {
+            library.importEnds = null
+            val model = viewModel()
+            model.pickedPdf("content://files/1")
+            runCurrent()
+            assertEquals(ErrorName.FileUnreadable, model.uiState.value.importError?.name)
+            model.messageSeen()
+
+            library.importEnds = CompletableDeferred()
+            step(model)
+            runCurrent()
+
+            assertNull(name, model.uiState.value.importError)
+        }
+    }
+
+    @Test
+    fun `an import error that was seen is gone when the reader opens the next book`() = runTest(dispatcher) {
+        library.importEnds = CompletableDeferred()
+        val model = viewModel()
+        model.pickedPdf("content://files/1")
+        model.pickedPdf("content://files/2")
+        runCurrent()
+        library.importEnds!!.completeExceptionally(LectriceError(ErrorName.PdfInvalid))
+        library.importEnds = CompletableDeferred()
+        runCurrent()
+        assertEquals(ErrorName.PdfInvalid, model.uiState.value.importError?.name)
+        model.messageSeen()
+
+        library.importEnds!!.complete(ImportResult(DocumentSummary(BOOK, "Paper boats", "boats.pdf", 1, 1, 1, 0, 0, null), alreadyInLibrary = false))
+        runCurrent()
+
+        assertEquals(listOf(BOOK), navigation.opened)
+        assertNull(model.uiState.value.importError)
+    }
+
+    @Test
+    fun `an import error nobody has seen yet stays when the next file arrives`() = runTest(dispatcher) {
+        val model = viewModel()
+        model.pickedPdf("content://files/1")
+        runCurrent()
+
+        library.importEnds = CompletableDeferred()
+        incoming.offer("content://sender/8", IncomingKind.Pdf, "Paper boats.pdf")
+        runCurrent()
+        model.acceptIncoming(model.uiState.value.incomingConfirm!!.key)
+        runCurrent()
+
+        assertEquals(ErrorName.FileUnreadable, model.uiState.value.importError?.name)
+    }
+
+    @Test
+    fun `a new import error is unseen again, also when an older one was seen`() = runTest(dispatcher) {
+        val model = viewModel()
+        model.pickedPdf("content://files/1")
+        runCurrent()
+        model.messageSeen()
+        model.pickedPdf("content://files/2")
+        runCurrent()
+
+        incoming.offer("content://sender/8", IncomingKind.Pdf, "Paper boats.pdf")
+        runCurrent()
+
+        assertEquals(ErrorName.FileUnreadable, model.uiState.value.importError?.name)
+    }
+
+    @Test
+    fun `the note about a missing book goes the same way once its PDF is sent from another app`() = runTest(dispatcher) {
+        val model = viewModel()
+        model.pickedAudiobook("content://files/3")
+        runCurrent()
+        assertEquals(AudiobookBookMissing, model.uiState.value.audiobookBookMissing)
+        model.messageSeen()
+
+        incoming.offer("content://sender/8", IncomingKind.Pdf, "Paper boats.pdf")
+        runCurrent()
+
+        assertNull(model.uiState.value.audiobookBookMissing)
+    }
+
+    @Test
     fun `one page is counted in the singular`() = runTest(dispatcher) {
         assertTrue(viewModel().uiState.value.recent.single().meta.startsWith("1 page ·"))
     }
@@ -194,6 +284,19 @@ private class FakeLibrary : LibraryRepository by unused() {
         described += source
         if (importEnds != null) return PdfInfo("boats.pdf", 1)
         throw LectriceError(ErrorName.FileUnreadable)
+    }
+}
+
+/** Every audiobook belongs to a book that isn't in the library. */
+private object FakeAudiobooks : AudiobookRepository by unused() {
+    override suspend fun import(uri: String, fromAnotherApp: Boolean): AudiobookImport = AudiobookImport.BookMissing
+}
+
+private class FakeNavigation : LibraryNavigation by unused() {
+    val opened = mutableListOf<String>()
+
+    override fun openReader(documentId: String, play: Boolean) {
+        opened += documentId
     }
 }
 

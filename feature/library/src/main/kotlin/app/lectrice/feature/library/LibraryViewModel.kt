@@ -65,13 +65,17 @@ class LibraryViewModel(
     private var total = 0
     private var cardSummary: DocumentSummary? = null
     private var loadJob: Job? = null
+    /** The user had time to read the message about an earlier file ([messageSeen]). */
+    private var isMessageSeen = false
 
     init {
         viewModelScope.launch { imports.jobs.collect { jobs -> state.update { it.copy(imports = jobs.map { job -> ImportRow(job.key, job.displayName, job.running) }) } } }
         viewModelScope.launch { imports.results.collect(::onImportOutcome) }
         viewModelScope.launch {
             incoming.waiting.collect { waiting ->
-                state.update { it.copy(incomingConfirm = waiting.firstOrNull()?.let { file -> IncomingConfirm(file.key, file.displayName, file.kind == IncomingKind.Audiobook) }) }
+                val file = waiting.firstOrNull()
+                if (file != null && file.key != state.value.incomingConfirm?.key) dropSeenMessage()
+                state.update { it.copy(incomingConfirm = file?.let { IncomingConfirm(file.key, file.displayName, file.kind == IncomingKind.Audiobook) }) }
             }
         }
         viewModelScope.launch { voice.state.collect { voiceState -> state.update { it.copy(banner = banner(voiceState)) } } }
@@ -189,6 +193,7 @@ class LibraryViewModel(
     override fun pickedPdf(uri: String) = importPdf(PdfSource(uri))
 
     private fun importPdf(source: PdfSource) {
+        dropSeenMessage()
         if (!imports.enqueue(source)) state.update { it.copy(snackbar = LibrarySnackbar.ImportsFull) }
     }
 
@@ -209,11 +214,12 @@ class LibraryViewModel(
     }
 
     private fun importAudiobook(uri: String, fromAnotherApp: Boolean) {
+        dropSeenMessage()
         viewModelScope.launch {
             try {
                 when (val outcome = audiobooks.import(uri, fromAnotherApp)) {
                     is AudiobookImport.Linked -> state.update { it.copy(snackbar = LibrarySnackbar.AudiobookLinked(outcome.link.documentId, outcome.title)) }
-                    AudiobookImport.BookMissing -> state.update { it.copy(audiobookBookMissing = AudiobookBookMissing) }
+                    AudiobookImport.BookMissing -> showMessage { it.copy(audiobookBookMissing = AudiobookBookMissing) }
                     AudiobookImport.Foreign -> state.update { it.copy(snackbar = LibrarySnackbar.AudiobookForeign) }
                 }
             } catch (error: LectriceError) {
@@ -238,16 +244,36 @@ class LibraryViewModel(
     private fun onImportOutcome(outcome: ImportOutcome) {
         when (outcome) {
             is ImportOutcome.Imported -> {
+                dropSeenMessage()
                 removal.restoredByImport(outcome.result.summary.id)
                 if (outcome.result.alreadyInLibrary) state.update { it.copy(snackbar = LibrarySnackbar.AlreadyInLibrary) }
                 navigation.openReader(outcome.result.summary.id, play = false)
             }
             ImportOutcome.Cancelled -> reload()
-            is ImportOutcome.Failed -> state.update { it.copy(importError = ImportError(outcome.error.name, outcome.displayName, outcome.error.bytes)) }
+            is ImportOutcome.Failed -> showMessage { it.copy(importError = ImportError(outcome.error.name, outcome.displayName, outcome.error.bytes)) }
         }
     }
 
     override fun dismissImportError() = state.update { it.copy(importError = null) }
+
+    override fun messageSeen() {
+        isMessageSeen = true
+    }
+
+    private fun showMessage(change: (LibraryUiState) -> LibraryUiState) {
+        val before = state.value
+        state.update(change)
+        // The same words again are on screen already: nothing new to read.
+        if (state.value != before) isMessageSeen = false
+    }
+
+    /**
+     * What went wrong with one file is old news once the user goes on to the next, so it doesn't wait for an OK then.
+     * A message nobody could read yet (the app was in the background, or a question covered it) stays.
+     */
+    private fun dropSeenMessage() {
+        if (isMessageSeen) state.update { it.copy(importError = null, audiobookBookMissing = null) }
+    }
 
     override fun openBookSheet(documentId: String) {
         val summary = summaries.firstOrNull { it.id == documentId } ?: return

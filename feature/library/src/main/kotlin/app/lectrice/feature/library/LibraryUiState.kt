@@ -155,6 +155,8 @@ interface LibraryActions {
     /** S4: Not now (Open PDF… launches the PDF picker in the UI and then calls this too). */
     fun dismissBookMissing()
     fun dismissImportError()
+    /** The sheet of [LibraryUiState.importError] or [LibraryUiState.audiobookBookMissing] was on screen long enough to be read. */
+    fun messageSeen()
     fun openBookSheet(documentId: String)
     fun closeBookSheet()
     fun clearBookAudio(documentId: String)
