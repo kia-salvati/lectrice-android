@@ -18,7 +18,8 @@
     <string name="settings_battery">Battery</string>
     <string name="settings_about">About</string>
     <string name="settings_default_voice">Default voice</string>
-    <string name="settings_default_speed">Default speed</string>
+    <string name="settings_speed">Speed</string>
+    <string name="settings_speed_value">%1$s · for all books</string>
     <string name="settings_read_code">Read code &amp; tables aloud</string>
     <string name="settings_read_footnotes">Read footnotes aloud</string>
     <string name="settings_read_ahead">Read ahead</string>
@@ -42,7 +43,6 @@
     <string name="settings_hear_voice">Hear %1$s</string>
     <string name="settings_voice_making">Making a sample of %1$s</string>
     <string name="settings_voice_playing">Playing a sample of %1$s</string>
-    <string name="settings_speed_a11y">Speed</string>
     <string name="settings_theme_a11y">Theme</string>
 
     <!-- S1 -->

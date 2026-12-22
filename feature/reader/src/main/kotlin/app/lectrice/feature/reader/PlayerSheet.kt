@@ -55,9 +55,9 @@ import app.lectrice.core.designsystem.LocalReducedMotion
 import app.lectrice.core.designsystem.PlayButton
 import app.lectrice.core.designsystem.RadioMark
 import app.lectrice.core.designsystem.SectionHeader
-import app.lectrice.core.designsystem.SegmentedControl
 import app.lectrice.core.designsystem.SheetBottomSpacer
 import app.lectrice.core.designsystem.SheetDetent
+import app.lectrice.core.designsystem.SpeedControl
 import app.lectrice.core.designsystem.Spinner
 import app.lectrice.core.designsystem.Text
 import app.lectrice.core.designsystem.motionSpring
@@ -188,14 +188,7 @@ private fun ColumnScope.PlayerContent(state: ReaderUiState, actions: ReaderActio
         }
     }
 
-    Text(stringResource(R.string.sheet_speed), Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp), style = LectriceTheme.type.sectionHeader, color = c.fg)
-    SegmentedControl(
-        options = PlaybackSpeed.entries.map { it.label },
-        selectedIndex = speed.ordinal,
-        onSelect = { actions.setSpeed(PlaybackSpeed.entries[it]) },
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        contentDescription = stringResource(R.string.sheet_speed_a11y, speed.label),
-    )
+    SpeedControl(stringResource(R.string.sheet_speed), speed, actions::setSpeed, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
 
     val audiobook = player?.audiobook
     val fromFile = audiobook?.active == true

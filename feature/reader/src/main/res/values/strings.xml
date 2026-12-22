@@ -42,7 +42,7 @@
     <string name="pill_voice_failed">Voice unavailable</string>
     <string name="pill_voice_failed_a11y">Voice unavailable. Tap for details</string>
     <string name="pill_sleep_a11y">sleep timer %1$s</string>
-    <string name="pill_speed_a11y">at %1$s speed</string>
+    <string name="pill_speed_a11y">at %1$s times speed</string>
     <string name="pill_hint">Tap here for the Listen view. Drag up for more. Long-press play for speed.</string>
     <string name="hint_got_it">Got it</string>
     <string name="scrubber_a11y">Speed</string>
@@ -65,7 +65,7 @@
     <string name="sheet_slider_a11y">Book position</string>
     <string name="sheet_chapters">Chapters</string>
     <string name="sheet_speed">Speed</string>
-    <string name="sheet_speed_a11y">Speed, %1$s</string>
+    <string name="sheet_speed_a11y">Speed, %1$s times</string>
     <string name="sheet_voice">Voice</string>
     <string name="sheet_voice_hear">Hear %1$s</string>
     <string name="sheet_voice_making">Making a sample of %1$s</string>
@@ -123,7 +123,6 @@
     <string name="export_voice">Voice</string>
     <string name="export_quality">Quality</string>
     <string name="export_speed">Speed</string>
-    <string name="export_speed_a11y">Export speed</string>
     <string name="export_speed_note_1x">Normal speed. Your audiobook app can still change it.</string>
     <string name="export_speed_note">Baked into the file: it plays at %1$s everywhere, at the same pitch.</string>
     <string name="export_reassure">Keep using your phone. The export runs in the background, and if Android pauses it, it picks up where it stopped.</string>

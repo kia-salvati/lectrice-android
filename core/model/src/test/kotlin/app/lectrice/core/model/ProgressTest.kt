@@ -39,9 +39,4 @@ class ProgressTest {
         assertEquals("last week", Progress.formatRelativeTime(now - 8 * 86_400, now))
         assertEquals("1 minute ago", Progress.formatRelativeTime(now - 61, now))
     }
-
-    @Test
-    fun speeds() {
-        assertEquals(listOf("0.75×", "1×", "1.25×", "1.5×", "1.75×", "2×"), PlaybackSpeed.entries.map { it.label })
-    }
 }

@@ -96,9 +96,9 @@ import app.lectrice.core.designsystem.LectriceIconButton
 import app.lectrice.core.designsystem.LectriceIcons
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.LocalReducedMotion
-import app.lectrice.core.designsystem.SegmentedControl
 import app.lectrice.core.designsystem.SheetBottomSpacer
 import app.lectrice.core.designsystem.SheetHeader
+import app.lectrice.core.designsystem.SpeedControl
 import app.lectrice.core.designsystem.Spinner
 import app.lectrice.core.designsystem.Text
 import app.lectrice.core.designsystem.endFade
@@ -505,7 +505,7 @@ private fun ThumbZone(state: ReaderUiState, actions: ReaderActions, scrubber: Sc
             SleepTimer.EndOfChapter -> stringResource(R.string.listen_sleep_chapter)
             is SleepTimer.Minutes -> player.sleepShort ?: stringResource(R.string.listen_sleep)
         }
-        val speedLabel = stringResource(R.string.sheet_speed_a11y, player.speed.label)
+        val speedLabel = stringResource(R.string.sheet_speed_a11y, player.speed.number)
         val tools = listOf(
             Tool(stringResource(R.string.listen_speed), speedLabel, handlers.onSpeed) { Text(player.speed.label, style = LectriceTheme.type.labelL) },
             Tool(sleepCaption, stringResource(R.string.sheet_sleep), handlers.onSleep) { LectriceIcon(LectriceIcons.Bedtime, null, tint = if (sleepOn) c.accent else c.fg) },
@@ -618,19 +618,14 @@ private fun RowScope.ToolCell(tool: Tool) {
     }
 }
 
-/** R13s and the sleep sheet: a small sheet with one control; a choice applies and closes. */
+/** R13s and the sleep sheet: a small sheet with one control. A known speed applies and closes; − and + keep it open. */
 @Composable
-internal fun ListenSpeedSheet(speed: PlaybackSpeed, onPick: (PlaybackSpeed) -> Unit, onDismiss: () -> Unit) {
+internal fun ListenSpeedSheet(speed: PlaybackSpeed, onChange: (PlaybackSpeed) -> Unit, onDismiss: () -> Unit) {
     val title = stringResource(R.string.sheet_speed)
     BottomSheet(onDismiss, contentDescription = title) {
-        SheetHeader(title) { LectriceIconButton(LectriceIcons.Close, stringResource(R.string.common_close), onDismiss) }
-        SegmentedControl(
-            options = PlaybackSpeed.entries.map { it.label },
-            selectedIndex = speed.ordinal,
-            onSelect = { onPick(PlaybackSpeed.entries[it]) },
-            modifier = Modifier.padding(horizontal = LectriceTheme.space.l),
-            contentDescription = stringResource(R.string.sheet_speed_a11y, speed.label),
-        )
+        SpeedControl(title, speed, onChange, Modifier.padding(horizontal = LectriceTheme.space.l), onShortcut = { onChange(it); onDismiss() }) {
+            LectriceIconButton(LectriceIcons.Close, stringResource(R.string.common_close), onDismiss)
+        }
         SheetBottomSpacer()
     }
 }

@@ -479,7 +479,7 @@ private fun ReaderSheets(state: ReaderUiState, actions: ReaderActions, ui: Reade
         }
         ReaderSheet.Speed -> {
             BackHandler { ui.sheet = ReaderSheet.None }
-            ListenSpeedSheet(player?.speed ?: PlaybackSpeed.X1, onPick = { actions.setSpeed(it); ui.sheet = ReaderSheet.None }, onDismiss = { ui.sheet = ReaderSheet.None })
+            ListenSpeedSheet(player?.speed ?: PlaybackSpeed.X1, onChange = actions::setSpeed, onDismiss = { ui.sheet = ReaderSheet.None })
         }
         ReaderSheet.Sleep -> {
             BackHandler { ui.sheet = ReaderSheet.None }

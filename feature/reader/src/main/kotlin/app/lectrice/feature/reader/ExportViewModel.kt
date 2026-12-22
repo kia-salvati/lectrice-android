@@ -85,8 +85,8 @@ sealed interface ExportPage {
     /** E2 running / waiting / paused by the user, E3 paused by the system, E5/E5b out of space, failed. */
     data class Progress(val export: AudioExport, val kind: ProgressKind, val summary: String, val detail: String, val neededBytes: Long?, val freeBytes: Long?) : ExportPage
 
-    /** E4 */
-    data class Done(val export: AudioExport, val summary: String, val saved: Boolean) : ExportPage
+    /** E4. [made] is what the file is, not what the page has picked: "Heart · Fast · 1.1×". */
+    data class Done(val export: AudioExport, val made: String, val summary: String, val saved: Boolean) : ExportPage
 }
 
 enum class ProgressKind { Running, WaitingOtherExport, WaitingEngine, PausedByUser, PausedTimeLimit, PausedHeat, PausedBattery, OutOfSpaceParts, OutOfSpaceAssemble, Failed }
@@ -213,17 +213,19 @@ class ExportViewModel(
     }
 
     private suspend fun showRecord(export: AudioExport, cause: SystemPauseCause?) {
+        val known = state.value.voices.ifEmpty { suspendRunCatching { voices.listVoices() }.getOrDefault(emptyList()) }
+        val voiceName = known.firstOrNull { it.id == export.voiceId }?.name ?: export.voiceId
+        val modelName = models.statuses.value.firstOrNull { it.model.engineId == export.engineId }?.model?.name
+        val made = listOfNotNull(voiceName, modelName, export.speed.label).joinToString(" · ")
         if (export.status == ExportStatus.Done) {
             choosing = false
             val length = Progress.formatDuration(((export.fileBytes ?: 0) / ExportSpace.BYTES_PER_SECOND).toDouble())
             val summary = listOfNotNull(export.rangeLabel, length, Sizes.format(export.fileBytes ?: 0), "M4B").joinToString(" · ")
-            state.update { it.copy(page = ExportPage.Done(export, summary, saved = export.sharedUri != null)) }
+            state.update { it.copy(page = ExportPage.Done(export, made, summary, saved = export.sharedUri != null)) }
             return
         }
         val kind = kind(export, cause)
-        val voiceName = state.value.voices.firstOrNull { it.id == export.voiceId }?.name ?: export.voiceId
-        val modelName = models.statuses.value.firstOrNull { it.model.engineId == export.engineId }?.model?.name.orEmpty()
-        val summary = listOfNotNull(voiceName, modelName.ifEmpty { null }, export.speed.label, export.rangeLabel).joinToString(" · ")
+        val summary = listOfNotNull(made, export.rangeLabel).joinToString(" · ")
         val detail = when (kind) {
             ProgressKind.Running -> "Part ${export.partsDone + 1} of ${export.partsTotal}" + (export.secondsLeft?.let { " · about ${Progress.formatDuration(it.toDouble())} left" } ?: "")
             else -> "${export.percent} %"

@@ -31,7 +31,7 @@ class AudiobookSourcePresenter(
             fileName = link.displayName,
             duration = Progress.formatDuration(link.durationMs / MS_PER_SECOND),
             voiceName = link.voiceId?.let { id -> voices.firstOrNull { it.id == id }?.name },
-            madeAt = PlaybackSpeed.fromPercent(link.fileSpeedPercent).takeIf { it != PlaybackSpeed.X1 },
+            madeAt = link.fileSpeedPercent.takeIf { it != PlaybackSpeed.X1.percent }?.let(PlaybackSpeed::labelOf),
             kind = link.kind,
             mode = link.mode,
             missing = active && playing.audiobookMissing,

@@ -32,6 +32,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -90,6 +93,8 @@ class LibraryViewModel(
                 state.update { current -> current.copy(continueCard = current.continueCard?.let { it.copy(playing = playing.documentId == it.documentId && playing.isPlaying) }) }
             }
         }
+        // The time left on the card is at the listening speed, which can change in Settings and in the reader.
+        viewModelScope.launch { settings.settings.map { it.speed }.distinctUntilChanged().drop(1).collect { cardSummary?.let(::fillCard) } }
         reload()
     }
 
@@ -155,7 +160,7 @@ class LibraryViewModel(
             // Loading an outdated book cleans it again, which takes long: that waits until the person opens it.
             if (summary.cleanerVersion < (suspendRunCatching { library.currentCleanerVersion() }.getOrNull() ?: return@launch)) return@launch
             val document = suspendRunCatching { library.getDocument(summary.id, markOpened = false) }.getOrNull() ?: return@launch
-            val speed = settings.bookSpeed(summary.id)
+            val speed = settings.settings.value.speed
             val order = PlaybackOrder(library.playbackOrder(summary.id, settings.settings.value.readAloud), document)
             val finished = order.isFinishedAt(summary.lastSentenceId) || Progress.isFinished(Progress.percentRead(summary.lastSentenceId, summary.sentenceCount))
             // A finished book shows where it ended (its saved place can be past the last sentence that is read).

@@ -145,7 +145,7 @@ class ReaderViewModelTest {
 
     @Test
     fun `the slow phone tip shows when the phone catches up, never while a computer makes the audio`() = runTest(dispatcher) {
-        val slow = PlaybackState(documentId = document.id, currentSentenceId = 0, status = PlaybackStatus.CatchingUp, speed = PlaybackSpeed.X1_5, rtf = SLOW_RTF)
+        val slow = PlaybackState(documentId = document.id, currentSentenceId = 0, status = PlaybackStatus.CatchingUp, speed = PlaybackSpeed.fromPercent(150), rtf = SLOW_RTF)
         val helper = FakeHelper().apply { state.value = HelperState(enabled = true, link = HelperLink.Connected) }
         val connected = viewModel(helper = helper)
         playback.state.value = slow
@@ -155,7 +155,16 @@ class ReaderViewModelTest {
         helper.state.value = HelperState()
         playback.state.value = slow.copy(currentSentenceId = 1)
         advanceUntilIdle()
-        assertTrue(connected.uiState.value.banner is ReaderBanner.SlowPhone)
+        val banner = connected.uiState.value.banner as ReaderBanner.SlowPhone
+        assertEquals("0.8 of real time leaves room for 1.125×: the step below", 110, banner.best?.percent)
+    }
+}
+
+class ScrubberSpeedsTest {
+    @Test
+    fun `holding play offers the known speeds, and your own between them`() {
+        assertEquals(PlaybackSpeed.SHORTCUTS, scrubberSpeeds(PlaybackSpeed.fromPercent(125)))
+        assertEquals(listOf(75, 100, 110, 125, 150, 175, 200), scrubberSpeeds(PlaybackSpeed.fromPercent(110)).map { it.percent })
     }
 }
 

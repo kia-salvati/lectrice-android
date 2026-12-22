@@ -220,7 +220,7 @@ class ReaderViewModel(
         val rtf = playing.rtf ?: return current.takeUnless { it is ReaderBanner.VoiceFailed }
         val slow = playing.status == PlaybackStatus.CatchingUp && rtf * playing.speed.rate > SLOW_LIMIT && !settings.isSlowTipShown(documentId)
         if (!slow) return current.takeUnless { it is ReaderBanner.VoiceFailed }
-        val best = PlaybackSpeed.entries.lastOrNull { rtf * it.rate <= SMOOTH_LIMIT }
+        val best = PlaybackSpeed.ALL.lastOrNull { rtf * it.rate <= SMOOTH_LIMIT }
         return ReaderBanner.SlowPhone(playing.speed, best, canPrepare = true)
     }
 

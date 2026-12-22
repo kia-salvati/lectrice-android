@@ -23,6 +23,10 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
     private val prefs: SharedPreferences = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
     private val books: SharedPreferences = context.getSharedPreferences(BOOKS_FILE, Context.MODE_PRIVATE)
 
+    init {
+        moveBookSpeeds()
+    }
+
     private val state = MutableStateFlow(read())
 
     override val settings: StateFlow<AppSettings> = state.asStateFlow()
@@ -35,11 +39,6 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
         state.value = next
     }
 
-    override fun bookSpeed(documentId: String): PlaybackSpeed =
-        if (books.contains(SPEED_PREFIX + documentId)) PlaybackSpeed.fromPercent(books.getInt(SPEED_PREFIX + documentId, 0)) else state.value.defaultSpeed
-
-    override fun setBookSpeed(documentId: String, speed: PlaybackSpeed) = books.edit().putInt(SPEED_PREFIX + documentId, speed.percent).apply()
-
     override fun audioSource(documentId: String): AudioSource =
         AudioSource.entries.firstOrNull { it.name == books.getString(SOURCE_PREFIX + documentId, null) } ?: AudioSource.Generated
 
@@ -50,7 +49,20 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
     override fun setSlowTipShown(documentId: String) = books.edit().putBoolean(SLOW_TIP_PREFIX + documentId, true).apply()
 
     override fun forgetBook(documentId: String) {
-        books.edit().remove(VOICE_PREFIX + documentId).remove(SPEED_PREFIX + documentId).remove(SLOW_TIP_PREFIX + documentId).remove(SOURCE_PREFIX + documentId).apply()
+        books.edit().remove(VOICE_PREFIX + documentId).remove(SLOW_TIP_PREFIX + documentId).remove(SOURCE_PREFIX + documentId).apply()
+    }
+
+    /**
+     * Until v0.1.0 each book had a speed of its own. The one of the book played last is what the user hears today, so it
+     * becomes the speed of every book; without one, the old default stays. Saved before the old ones go, so a killed app
+     * only does it again.
+     */
+    private fun moveBookSpeeds() {
+        val old = books.all.keys.filter { it.startsWith(SPEED_PREFIX) }
+        if (old.isEmpty()) return
+        val lastPlayed = SPEED_PREFIX + books.getString(LAST_PLAYED, null)
+        if (lastPlayed in old) prefs.edit().putInt(SPEED, books.getInt(lastPlayed, 0)).apply()
+        books.edit().apply { old.forEach(::remove) }.apply()
     }
 
     private fun read(): AppSettings {
@@ -59,7 +71,7 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
             theme = enumOr(prefs.getString(THEME, null), defaults.theme),
             textSize = enumOr(prefs.getString(TEXT_SIZE, null), defaults.textSize),
             voiceId = prefs.getString(VOICE, null) ?: defaults.voiceId,
-            defaultSpeed = PlaybackSpeed.fromPercent(prefs.getInt(DEFAULT_SPEED, defaults.defaultSpeed.percent)),
+            speed = PlaybackSpeed.fromStored(prefs.getInt(SPEED, defaults.speed.percent)),
             readAloud = ReadAloud(
                 skippedBlocks = prefs.getBoolean(READ_SKIPPED, defaults.readAloud.skippedBlocks),
                 footnotes = prefs.getBoolean(READ_FOOTNOTES, defaults.readAloud.footnotes),
@@ -82,7 +94,7 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
             .putString(THEME, settings.theme.name)
             .putString(TEXT_SIZE, settings.textSize.name)
             .putString(VOICE, settings.voiceId)
-            .putInt(DEFAULT_SPEED, settings.defaultSpeed.percent)
+            .putInt(SPEED, settings.speed.percent)
             .putBoolean(READ_SKIPPED, settings.readAloud.skippedBlocks)
             .putBoolean(READ_FOOTNOTES, settings.readAloud.footnotes)
             .putInt(READ_AHEAD, settings.readAhead.minutes)
@@ -106,7 +118,7 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
         const val THEME = "theme"
         const val TEXT_SIZE = "textSize"
         const val VOICE = "defaultVoice"
-        const val DEFAULT_SPEED = "defaultSpeed"
+        const val SPEED = "defaultSpeed"
         const val READ_SKIPPED = "readSkipped"
         const val READ_FOOTNOTES = "readFootnotes"
         const val READ_AHEAD = "readAhead"
@@ -121,6 +133,7 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
         const val NOTIFICATION_ASKED = "notificationAsked"
         /** Until v0.1.0 each book had a voice of its own; only removed now. */
         const val VOICE_PREFIX = "voice."
+        /** Only read once ([moveBookSpeeds]). */
         const val SPEED_PREFIX = "speed."
         const val SLOW_TIP_PREFIX = "slowTip."
         const val SOURCE_PREFIX = "source."

@@ -66,7 +66,7 @@ import app.lectrice.core.designsystem.LinearProgress
 import app.lectrice.core.designsystem.PrimaryButton
 import app.lectrice.core.designsystem.RadioMark
 import app.lectrice.core.designsystem.SecondaryButton
-import app.lectrice.core.designsystem.SegmentedControl
+import app.lectrice.core.designsystem.SpeedControl
 import app.lectrice.core.designsystem.SheetBottomSpacer
 import app.lectrice.core.designsystem.SheetHeader
 import app.lectrice.core.designsystem.Spinner
@@ -141,7 +141,7 @@ fun ExportPage(state: ExportUiState, actions: ExportActions, onBack: () -> Unit,
                 }
                 is ExportPage.Done -> {
                     PageHeader(stringResource(R.string.export_title), onBack)
-                    Text(summary, Modifier.padding(horizontal = LectriceTheme.space.l), style = LectriceTheme.type.bodyS, color = c.fg2)
+                    Text(page.made, Modifier.padding(horizontal = LectriceTheme.space.l), style = LectriceTheme.type.bodyS, color = c.fg2)
                     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = LectriceTheme.space.l, top = LectriceTheme.space.s, end = LectriceTheme.space.l)) { DoneBody(page, actions, onSaveAs) }
                 }
             }
@@ -222,13 +222,7 @@ private fun ChooseBody(state: ExportUiState, actions: ExportActions) {
         }
     }
 
-    GroupHeader(stringResource(R.string.export_speed))
-    SegmentedControl(
-        options = PlaybackSpeed.entries.map { it.label },
-        selectedIndex = state.speed.ordinal,
-        onSelect = { actions.setSpeed(PlaybackSpeed.entries[it]) },
-        contentDescription = stringResource(R.string.export_speed_a11y),
-    )
+    SpeedControl(stringResource(R.string.export_speed), state.speed, actions::setSpeed, Modifier.padding(top = LectriceTheme.space.s))
     Text(
         if (state.speed == PlaybackSpeed.X1) stringResource(R.string.export_speed_note_1x) else stringResource(R.string.export_speed_note, state.speed.label),
         Modifier.padding(top = LectriceTheme.space.s),

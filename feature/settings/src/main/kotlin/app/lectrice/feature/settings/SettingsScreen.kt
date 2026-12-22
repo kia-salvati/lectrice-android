@@ -51,6 +51,7 @@ import app.lectrice.core.designsystem.SegmentedControl
 import app.lectrice.core.designsystem.SheetBottomSpacer
 import app.lectrice.core.designsystem.SheetHeader
 import app.lectrice.core.designsystem.StatusBarScrim
+import app.lectrice.core.designsystem.SpeedControl
 import app.lectrice.core.designsystem.Spinner
 import app.lectrice.core.designsystem.StepSlider
 import app.lectrice.core.designsystem.Text
@@ -78,7 +79,7 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, onBack: () 
 
             SectionHeader(stringResource(R.string.settings_listening))
             ListRow(stringResource(R.string.settings_default_voice), subtitle = state.defaultVoiceSummary, onClick = { sheet = SettingsSheet.Voice }, trailing = { ChevronRight() })
-            ListRow(stringResource(R.string.settings_default_speed), subtitle = settings.defaultSpeed.label, onClick = { sheet = SettingsSheet.Speed }, trailing = { ChevronRight() })
+            ListRow(stringResource(R.string.settings_speed), subtitle = stringResource(R.string.settings_speed_value, settings.speed.label), onClick = { sheet = SettingsSheet.Speed }, trailing = { ChevronRight() })
             val readCode = stringResource(R.string.settings_read_code)
             ListRow(readCode, trailing = { LectriceSwitch(settings.readAloud.skippedBlocks, actions::setReadSkipped, contentDescription = readCode) })
             val readFootnotes = stringResource(R.string.settings_read_footnotes)
@@ -133,7 +134,7 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, onBack: () 
         when (sheet) {
             SettingsSheet.None -> Unit
             SettingsSheet.Voice -> VoiceSheet(state.voices, state.activeModel?.title, Voices.usable(settings.voiceId, state.voices), state.voiceSample, onPick = { actions.setDefaultVoice(it); sheet = SettingsSheet.None }, onSample = actions::playVoiceSample, onDismiss = { sheet = SettingsSheet.None })
-            SettingsSheet.Speed -> SpeedSheet(settings.defaultSpeed, onPick = { actions.setDefaultSpeed(it); sheet = SettingsSheet.None }, onDismiss = { sheet = SettingsSheet.None })
+            SettingsSheet.Speed -> SpeedSheet(settings.speed, actions::setSpeed, onDismiss = { sheet = SettingsSheet.None })
             SettingsSheet.ReadAhead -> ReadAheadSheet(settings.readAhead, onPick = { actions.setReadAhead(it); sheet = SettingsSheet.None }, onDismiss = { sheet = SettingsSheet.None })
         }
     }
@@ -212,17 +213,10 @@ private fun SampleButton(voice: Voice, phase: VoiceSampleState.Phase, tint: Colo
 }
 
 @Composable
-private fun SpeedSheet(speed: PlaybackSpeed, onPick: (PlaybackSpeed) -> Unit, onDismiss: () -> Unit) {
-    val title = stringResource(R.string.settings_default_speed)
+private fun SpeedSheet(speed: PlaybackSpeed, onChange: (PlaybackSpeed) -> Unit, onDismiss: () -> Unit) {
+    val title = stringResource(R.string.settings_speed)
     BottomSheet(onDismiss, contentDescription = title) {
-        SheetHeader(title)
-        SegmentedControl(
-            options = PlaybackSpeed.entries.map { it.label },
-            selectedIndex = speed.ordinal,
-            onSelect = { onPick(PlaybackSpeed.entries[it]) },
-            modifier = Modifier.padding(horizontal = 16.dp),
-            contentDescription = stringResource(R.string.settings_speed_a11y),
-        )
+        SpeedControl(title, speed, onChange, Modifier.padding(horizontal = 16.dp), onShortcut = { onChange(it); onDismiss() })
         SheetBottomSpacer()
     }
 }

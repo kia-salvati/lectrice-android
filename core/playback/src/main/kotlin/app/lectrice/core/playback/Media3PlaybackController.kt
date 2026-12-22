@@ -120,6 +120,9 @@ class Media3PlaybackController(
         scope.launch(Dispatchers.Main) {
             settings.settings.map { it.voiceId }.distinctUntilChanged().drop(1).collect { useVoice(usableVoice(availableVoices())) }
         }
+        scope.launch(Dispatchers.Main) {
+            settings.settings.map { it.speed }.distinctUntilChanged().drop(1).collect(::useSpeed)
+        }
     }
 
     private fun buildPlayer(): ExoPlayer {
@@ -153,7 +156,6 @@ class Media3PlaybackController(
     }
 
     private suspend fun load(opened: Document, sentenceId: Int?, play: Boolean) {
-        val speed = settings.bookSpeed(opened.id)
         val available = availableVoices()
         val readAloud = settings.settings.value.readAloud
         val source = settings.audioSource(opened.id)
@@ -174,8 +176,9 @@ class Media3PlaybackController(
         order = built
         pageLabels = Pages.labelLookup(opened.pages)
         window = PlaylistWindow(built.sentenceIds.size)
-        // Read only now: another voice may have been picked while the book loaded.
+        // Read only now: another voice or speed may have been picked while the book loaded.
         val voiceId = usableVoice(available)
+        val speed = settings.settings.value.speed
         params.voiceId = voiceId
         params.rate = speed.rate
         params.readAloud = readAloud
@@ -287,11 +290,15 @@ class Media3PlaybackController(
         publish()
     }
 
-    override fun setSpeed(speed: PlaybackSpeed) = onMain {
+    /** The open book follows through the settings, as it does for a speed set there. */
+    override fun setSpeed(speed: PlaybackSpeed) = settings.update { it.copy(speed = speed) }
+
+    /** The pitch stays; the core plans its read-ahead with the new rate from the next sentence it is asked for. */
+    private fun useSpeed(speed: PlaybackSpeed) {
+        if (document == null) return
         params.rate = speed.rate
         player.playbackParameters = PlaybackParameters(playerRate(speed))
         mutable.update { it.copy(speed = speed) }
-        document?.let { settings.setBookSpeed(it.id, speed) }
     }
 
     /** The voice for every book from now on; the open one follows through the settings. */

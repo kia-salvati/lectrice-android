@@ -38,7 +38,8 @@ data class AppSettings(
      * in use lacks it ([Voices.usable]).
      */
     val voiceId: String = Voices.DEFAULT_VOICE_ID,
-    val defaultSpeed: PlaybackSpeed = PlaybackSpeed.DEFAULT,
+    /** The speed the user set last, in the reader or in Settings: every book is read at it. */
+    val speed: PlaybackSpeed = PlaybackSpeed.DEFAULT,
     val readAloud: ReadAloud = ReadAloud(),
     val readAhead: ReadAheadMinutes = ReadAheadMinutes.DEFAULT,
     val sentenceOnLockScreen: Boolean = true,
@@ -60,11 +61,6 @@ interface SettingsStore {
     val settings: StateFlow<AppSettings>
 
     fun update(change: (AppSettings) -> AppSettings)
-
-    /** The book's own speed, else the default one (file 16). The voice is the same for every book: [AppSettings.voiceId]. */
-    fun bookSpeed(documentId: String): PlaybackSpeed
-
-    fun setBookSpeed(documentId: String, speed: PlaybackSpeed)
 
     /** Where the book's audio comes from (file 23); [AudioSource.Generated] until the user picks the audiobook. */
     fun audioSource(documentId: String): AudioSource

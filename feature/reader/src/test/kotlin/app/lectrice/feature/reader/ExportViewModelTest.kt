@@ -2,6 +2,7 @@ package app.lectrice.feature.reader
 
 import app.lectrice.core.model.ExportStatus
 import app.lectrice.core.model.PauseReason
+import app.lectrice.core.model.PlaybackSpeed
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -69,6 +70,35 @@ class ExportViewModelTest {
 
         assertEquals("af_heart", model.uiState.value.voiceId)
         assertEquals("bf_emma", settings.settings.value.voiceId)
+    }
+
+    @Test
+    fun `an export starts at 1x whatever the listening speed, and takes every step`() = runTest(dispatcher) {
+        val settings = FakeSettings()
+        settings.update { it.copy(speed = PlaybackSpeed.fromPercent(150)) }
+        val exports = FakeExports()
+        val model = viewModel(exports, settings)
+        assertEquals(PlaybackSpeed.X1, model.uiState.value.speed)
+
+        model.setSpeed(PlaybackSpeed.fromPercent(110))
+        advanceUntilIdle()
+        model.start()
+        advanceUntilIdle()
+
+        assertEquals(110, exports.started.single().speed.percent)
+        assertEquals(150, settings.settings.value.speed.percent)
+    }
+
+    @Test
+    fun `a finished export says what it was made with, not what the page has picked`() = runTest(dispatcher) {
+        val exports = FakeExports()
+        exports.list.value = listOf(export(document.id, ExportStatus.Done, done = 100).copy(voiceId = "bf_emma", speed = PlaybackSpeed.fromPercent(110)))
+
+        val model = viewModel(exports)
+
+        assertEquals("af_heart" to PlaybackSpeed.X1, model.uiState.value.run { voiceId to speed })
+        val made = (model.uiState.value.page as ExportPage.Done).made
+        assertTrue(made, made.startsWith("Emma") && made.endsWith("1.1×"))
     }
 
     @Test

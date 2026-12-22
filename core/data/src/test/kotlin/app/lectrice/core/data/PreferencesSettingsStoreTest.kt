@@ -25,18 +25,52 @@ class PreferencesSettingsStoreTest {
     }
 
     @Test
-    fun `the speed stays each book's own`() {
-        store().setBookSpeed("a", PlaybackSpeed.X1_5)
+    fun `the speed set last is kept for every book and after a restart`() {
+        assertEquals(PlaybackSpeed.X1, store().settings.value.speed)
 
-        assertEquals(listOf(PlaybackSpeed.X1_5, PlaybackSpeed.X1), listOf("a", "b").map(store()::bookSpeed))
-        store().forgetBook("a")
-        assertEquals(PlaybackSpeed.X1, store().bookSpeed("a"))
+        store().update { it.copy(speed = PlaybackSpeed.fromPercent(110)) }
+
+        assertEquals(110, store().settings.value.speed.percent)
+        store().forgetBook("a book")
+        assertEquals(110, store().settings.value.speed.percent)
+    }
+
+    @Test
+    fun `an old speed stays the same, and one off the grid goes to the nearest step`() {
+        val speeds = mapOf(75 to 75, 125 to 125, 200 to 200, 112 to 110, 900 to 200, 0 to 100).mapValues { (saved, _) ->
+            phone.settings.edit().putInt("defaultSpeed", saved).apply()
+            store().settings.value.speed.percent
+        }
+        assertEquals(mapOf(75 to 75, 125 to 125, 200 to 200, 112 to 110, 900 to 200, 0 to 100), speeds)
+    }
+
+    @Test
+    fun `the speed of the book played last becomes the speed of every book`() {
+        phone.settings.edit().putInt("defaultSpeed", 100).apply()
+        phone.books.edit().putInt("speed.a", 150).putInt("speed.b", 175).putString("lastPlayedDocumentId", "b").putBoolean("slowTip.a", true).apply()
+
+        assertEquals(175, store().settings.value.speed.percent)
+
+        assertEquals(setOf("lastPlayedDocumentId", "slowTip.a"), phone.books.all.keys)
+        store().update { it.copy(speed = PlaybackSpeed.fromPercent(105)) }
+        assertEquals("only moved once", 105, store().settings.value.speed.percent)
+    }
+
+    @Test
+    fun `without a speed of the book played last, the default stays`() {
+        phone.settings.edit().putInt("defaultSpeed", 125).apply()
+        phone.books.edit().putInt("speed.a", 150).putString("lastPlayedDocumentId", "b").apply()
+
+        assertEquals(125, store().settings.value.speed.percent)
+        assertEquals(setOf("lastPlayedDocumentId"), phone.books.all.keys)
     }
 }
 
 /** Keeps its preferences in memory, by file name. */
 private class Phone : ContextWrapper(null) {
     private val files = mutableMapOf<String, MemoryPreferences>()
+    val settings get() = getSharedPreferences("settings", MODE_PRIVATE)
+    val books get() = getSharedPreferences("books", MODE_PRIVATE)
 
     override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = files.getOrPut(name) { MemoryPreferences() }
 }

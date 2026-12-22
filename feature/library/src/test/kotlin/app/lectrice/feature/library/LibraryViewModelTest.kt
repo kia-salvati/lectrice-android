@@ -1,8 +1,11 @@
 package app.lectrice.feature.library
 
+import app.lectrice.core.model.AppSettings
 import app.lectrice.core.model.AudioExport
 import app.lectrice.core.model.AudiobookImport
 import app.lectrice.core.model.AudiobookRepository
+import app.lectrice.core.model.Block
+import app.lectrice.core.model.BlockKind
 import app.lectrice.core.model.Document
 import app.lectrice.core.model.DocumentSummary
 import app.lectrice.core.model.DocumentUsage
@@ -21,7 +24,10 @@ import app.lectrice.core.model.PdfSource
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackState
+import app.lectrice.core.model.ReadAloud
+import app.lectrice.core.model.Progress
 import app.lectrice.core.model.RemovalController
+import app.lectrice.core.model.Sentence
 import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.StorageUsage
 import app.lectrice.core.model.SummaryPage
@@ -51,6 +57,7 @@ class LibraryViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private val library = FakeLibrary()
     private val exports = FakeExports()
+    private val settings = FakeSettings()
     private val incoming = IncomingFiles()
     private val navigation = FakeNavigation()
 
@@ -68,7 +75,6 @@ class LibraryViewModelTest {
             override val state = MutableStateFlow<VoiceState>(VoiceState.Installed)
             override fun retry() = Unit
         }
-        val settings = unused<SettingsStore>()
         val model = LibraryViewModel(
             library, playback, ImportQueue(library, backgroundScope), RemovalController(library, playback, settings, backgroundScope), settings, voice,
             navigation, FakeAudiobooks, incoming, LibraryNotices(), exports, now = { 0L },
@@ -130,6 +136,19 @@ class LibraryViewModelTest {
         advanceUntilIdle()
 
         assertEquals(2, library.opened)
+    }
+
+    @Test
+    fun `a new speed changes the time left on the card`() = runTest(dispatcher) {
+        library.lastSentenceId = 0
+        library.document = longDocument()
+        val model = viewModel()
+        assertEquals("10 min left", model.uiState.value.continueCard!!.timeLeft)
+
+        settings.update { it.copy(speed = PlaybackSpeed.fromPercent(125)) }
+        advanceUntilIdle()
+
+        assertEquals("8 min left", model.uiState.value.continueCard!!.timeLeft)
     }
 
     @Test
@@ -264,6 +283,8 @@ private class FakeLibrary : LibraryRepository by unused() {
     var lastSentenceId: Int? = null
     var currentVersion = 1
     var opened = 0
+    /** Without it, no book can be opened. */
+    var document: Document? = null
     var listed = 0
     /** An import runs until it completes; without it, no picked file can be read. */
     var importEnds: CompletableDeferred<ImportResult>? = null
@@ -277,8 +298,9 @@ private class FakeLibrary : LibraryRepository by unused() {
     override suspend fun currentCleanerVersion() = currentVersion
     override suspend fun getDocument(documentId: String, markOpened: Boolean): Document {
         opened++
-        throw LectriceError(ErrorName.DocumentNotFound)
+        return document ?: throw LectriceError(ErrorName.DocumentNotFound)
     }
+    override suspend fun playbackOrder(documentId: String, readAloud: ReadAloud) = document!!.blocks.flatMap { block -> block.sentences.map { it.id } }
     override suspend fun storageUsage() = StorageUsage(1, 20, 10, 0, 0, 0, 0, listOf(DocumentUsage(BOOK, 20, 10)))
     override suspend fun describe(source: PdfSource): PdfInfo {
         described += source
@@ -298,6 +320,20 @@ private class FakeNavigation : LibraryNavigation by unused() {
     override fun openReader(documentId: String, play: Boolean) {
         opened += documentId
     }
+}
+
+private class FakeSettings : SettingsStore by unused() {
+    override val settings = MutableStateFlow(AppSettings())
+
+    override fun update(change: (AppSettings) -> AppSettings) {
+        settings.value = change(settings.value)
+    }
+}
+
+/** Ten minutes at 1× after its first sentence. */
+private fun longDocument(): Document {
+    val sentences = listOf(Sentence(0, "Lamps.", 1), Sentence(1, "x".repeat((10 * 60 * Progress.CHARS_PER_SECOND).toInt()), 1))
+    return Document(BOOK, "Copper Lamps", 1, 1, emptyList(), emptyList(), listOf(Block(0, BlockKind.Paragraph, null, 1, true, null, sentences, null)), 0)
 }
 
 private class FakeExports : ExportRepository by unused() {

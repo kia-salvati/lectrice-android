@@ -89,7 +89,7 @@ class SettingsViewModel(
 
     override fun playVoiceSample(voiceId: String) = samples.play(voiceId)
 
-    override fun setDefaultSpeed(speed: PlaybackSpeed) = settings.update { it.copy(defaultSpeed = speed) }
+    override fun setSpeed(speed: PlaybackSpeed) = settings.update { it.copy(speed = speed) }
 
     override fun setReadSkipped(readSkipped: Boolean) = settings.update { it.copy(readAloud = it.readAloud.copy(skippedBlocks = readSkipped)) }
     override fun setReadFootnotes(readFootnotes: Boolean) = settings.update { it.copy(readAloud = it.readAloud.copy(footnotes = readFootnotes)) }

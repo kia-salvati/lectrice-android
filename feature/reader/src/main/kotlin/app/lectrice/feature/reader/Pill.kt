@@ -42,6 +42,7 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -56,7 +57,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.lectrice.core.designsystem.LectriceIcon
 import app.lectrice.core.designsystem.LectriceIconButton
@@ -78,33 +78,38 @@ import kotlin.math.roundToInt
 
 // ===== speed scrubber (file 05 §3.5) =====
 
+/** The scrubber's chips, slowest first: the known speeds, and the user's own one between them when it is another. */
+internal fun scrubberSpeeds(current: PlaybackSpeed): List<PlaybackSpeed> = (PlaybackSpeed.SHORTCUTS + current).distinct().sorted()
+
 /** The scrubber while a finger is down: where it sits (root coords of the ⏯ it grew from) and the chip under the finger. */
 internal class ScrubberState(private val density: Density) {
     var anchor by mutableStateOf<Rect?>(null)
         private set
-    var highlighted by mutableStateOf<Int?>(null)
+    var highlighted by mutableStateOf<PlaybackSpeed?>(null)
+        private set
+    var speeds: List<PlaybackSpeed> = PlaybackSpeed.SHORTCUTS
         private set
 
     val open: Boolean get() = anchor != null
 
     fun start(anchor: Rect, current: PlaybackSpeed) {
+        speeds = scrubberSpeeds(current)
         this.anchor = anchor
-        highlighted = current.ordinal
+        highlighted = current
     }
 
     /** True when the chip under the finger changed (haptic tick). */
     fun move(root: Offset): Boolean {
         val top = scrubberTop(anchor ?: return false)
         val chip = with(density) { ((root.y - top - SCRUB_PADDING.toPx()) / SCRUB_STEP.toPx()).toInt() }
-        if (chip !in 0 until SPEED_COUNT) return false
-        val index = SPEED_COUNT - 1 - chip
-        if (index == highlighted) return false
-        highlighted = index
+        val speed = speeds.getOrNull(speeds.lastIndex - chip) ?: return false
+        if (speed == highlighted) return false
+        highlighted = speed
         return true
     }
 
     fun finish(): PlaybackSpeed? {
-        val picked = highlighted?.let { PlaybackSpeed.entries[it] }
+        val picked = highlighted
         close()
         return picked
     }
@@ -114,10 +119,14 @@ internal class ScrubberState(private val density: Density) {
         highlighted = null
     }
 
-    fun scrubberTop(anchor: Rect): Float = with(density) { anchor.top - SCRUB_GAP.toPx() - SCRUB_HEIGHT.toPx() }
+    /** Above the ⏯, but never past the top edge: a small phone's player sheet starts high. */
+    fun scrubberTop(anchor: Rect): Float = with(density) {
+        val height = SCRUB_PADDING * 2 + SCRUB_STEP * speeds.size - SCRUB_CHIP_GAP
+        (anchor.top - SCRUB_GAP.toPx() - height.toPx()).coerceAtLeast(0f)
+    }
 }
 
-/** The six chips, 2× at the top, above the ⏯ that was long-pressed; [origin] = the host box's position in the root. */
+/** The speed chips, 2× at the top, above the ⏯ that was long-pressed; [origin] = the host box's position in the root. */
 @Composable
 internal fun SpeedScrubberOverlay(state: ScrubberState, origin: Offset) {
     val c = LectriceTheme.colors
@@ -126,7 +135,12 @@ internal fun SpeedScrubberOverlay(state: ScrubberState, origin: Offset) {
     val label = stringResource(R.string.scrubber_a11y)
     Column(
         Modifier
-            .offset { IntOffset((anchor.left - origin.x).roundToInt(), (top - origin.y).roundToInt()) }
+            // From the ⏯'s left edge, and moved in where that is too close to the screen's right one (the collapsed pill).
+            .layout { measurable, constraints ->
+                val chips = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                val left = (anchor.left - origin.x).roundToInt().coerceAtMost(constraints.maxWidth - chips.width - SCRUB_PADDING.roundToPx())
+                layout(chips.width, chips.height) { chips.place(left, (top - origin.y).roundToInt()) }
+            }
             .clip(RoundedCornerShape(12.dp))
             .background(c.bg2)
             .border(1.dp, c.line, RoundedCornerShape(12.dp))
@@ -134,8 +148,8 @@ internal fun SpeedScrubberOverlay(state: ScrubberState, origin: Offset) {
             .semantics { contentDescription = label },
         verticalArrangement = Arrangement.spacedBy(SCRUB_CHIP_GAP),
     ) {
-        PlaybackSpeed.entries.reversed().forEach { speed ->
-            val on = speed.ordinal == state.highlighted
+        state.speeds.asReversed().forEach { speed ->
+            val on = speed == state.highlighted
             val shape = RoundedCornerShape(8.dp)
             Row(
                 Modifier
@@ -285,7 +299,7 @@ internal fun rememberPillStatus(player: PlayerInfo?, voiceMissing: Boolean, scre
     val noVoice = voiceMissing || player.status == PlaybackStatus.VoiceMissing
     // At 200 % font on a narrow screen only the page part ("p. 3") fits; the spoken label keeps the whole location.
     val pageOnly = LocalDensity.current.fontScale >= TALL_FONT_SCALE && screenWidth < WIDE_STATUS
-    val speedPart = if (player.speed != PlaybackSpeed.X1 && screenWidth >= WIDE_STATUS) stringResource(R.string.pill_speed_a11y, player.speed.label) else null
+    val speedPart = if (player.speed != PlaybackSpeed.X1 && screenWidth >= WIDE_STATUS) stringResource(R.string.pill_speed_a11y, player.speed.number) else null
     val sleepPart = player.sleepShort?.let { stringResource(R.string.pill_sleep_a11y, it) }
     val fromFile = player.audiobook?.active == true
     val computerMark = helper?.pillMark == true && !fromFile
@@ -471,7 +485,6 @@ private fun StatusButton(status: PillStatus?, enabled: Boolean, showExpandIcon: 
 }
 
 private const val LONG_PRESS_MS = 500L
-private const val SPEED_COUNT = 6
 private const val HALF = 0.5f
 private const val SEPARATOR = "·"
 private val SWIPE_DISTANCE = 48.dp
@@ -480,7 +493,6 @@ private val SCRUB_CHIP_GAP = 4.dp
 private val SCRUB_PADDING = 8.dp
 private val SCRUB_STEP = SCRUB_CHIP + SCRUB_CHIP_GAP
 private val SCRUB_GAP = 8.dp
-private val SCRUB_HEIGHT = SCRUB_PADDING * 2 + SCRUB_CHIP * SPEED_COUNT + SCRUB_CHIP_GAP * (SPEED_COUNT - 1)
 internal val PILL_SIDE = 12.dp
 internal val PILL_HEIGHT = 56.dp
 internal val PILL_HEIGHT_TALL = 72.dp

@@ -121,8 +121,6 @@ internal class FakeSettings : SettingsStore {
     override fun update(change: (AppSettings) -> AppSettings) {
         settings.value = change(settings.value)
     }
-    override fun bookSpeed(documentId: String) = settings.value.defaultSpeed
-    override fun setBookSpeed(documentId: String, speed: PlaybackSpeed) = Unit
     override fun audioSource(documentId: String) = AudioSource.Generated
     override fun setAudioSource(documentId: String, source: AudioSource) = Unit
     override fun isSlowTipShown(documentId: String) = false

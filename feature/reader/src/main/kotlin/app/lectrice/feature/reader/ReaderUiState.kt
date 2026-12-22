@@ -107,7 +107,7 @@ data class AudiobookUi(
     val duration: String,
     val voiceName: String?,
     /** The speed the file was made at, when not 1×. */
-    val madeAt: PlaybackSpeed?,
+    val madeAt: String?,
     val kind: AudiobookKind,
     /** How the text follows it: each sentence / chapters (another version of the book) / not at all. */
     val mode: AudiobookMode,

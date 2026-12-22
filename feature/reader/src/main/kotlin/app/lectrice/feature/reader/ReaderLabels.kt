@@ -18,7 +18,7 @@ internal fun PrepareSummary.text(): String = when (this) {
 @Composable
 internal fun AudiobookUi.detailText(): String {
     val origin = stringResource(if (kind == AudiobookKind.OwnExport) R.string.audiobook_from_this_phone else R.string.audiobook_imported)
-    val made = madeAt?.let { stringResource(R.string.audiobook_made_at, it.label) }
+    val made = madeAt?.let { stringResource(R.string.audiobook_made_at, it) }
     return listOfNotNull(duration, voiceName, made, origin).joinToString(" · ")
 }
 
