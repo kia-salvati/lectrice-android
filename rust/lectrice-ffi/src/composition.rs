@@ -12,8 +12,9 @@ use lectrice_app::speech::ReadAheadSettings;
 use lectrice_domain::cleaning::RuleBasedCleaner;
 use lectrice_domain::{AppResult, SpeechEngine, SpeechHelper, Voice, VoiceId};
 use lectrice_infra::{
-    CachedLibrary, DeferredSpeechEngine, FsAudioCache, FsDocumentRepository, FsExportRecordStore, FsVoiceSampleCache, IsolatedPdfReader, KokoroSettings,
-    KokoroSpeechEngine, PdfLimits, PdfReader, PdfiumTextSource, SentencexSplitter, Sha256ContentHasher, SonicTimeStretch, SystemClock, WavDecoder, WavEncoder,
+    CachedLibrary, DeferredSpeechEngine, FsAudioCache, FsDocumentRepository, FsExportRecordStore, FsVoiceSampleCache, FsWaitingPlaces, IsolatedPdfReader,
+    KokoroSettings, KokoroSpeechEngine, PdfLimits, PdfReader, PdfiumTextSource, SentencexSplitter, Sha256ContentHasher, SonicTimeStretch, SystemClock,
+    WavDecoder, WavEncoder,
 };
 use tracing::{info, warn};
 
@@ -41,6 +42,7 @@ pub struct Storage {
     pdf_source: Arc<dyn PdfReader>,
     voice_samples: Arc<FsVoiceSampleCache>,
     export_records: Arc<FsExportRecordStore>,
+    waiting_places: Arc<FsWaitingPlaces>,
     pub exporter: Arc<ExporterSlot>,
 }
 
@@ -60,6 +62,7 @@ impl Storage {
             pdf_source: open_pdf_reader(config, pdf_worker)?,
             voice_samples: Arc::new(FsVoiceSampleCache::new(&cache_dir)),
             export_records: Arc::new(FsExportRecordStore::new(&data_dir)),
+            waiting_places: Arc::new(FsWaitingPlaces::new(&data_dir)),
             exporter: Arc::new(ExporterSlot::default()),
         })
     }
@@ -133,6 +136,7 @@ pub fn assemble_services(config: &CoreConfig, storage: &Storage, engine: Option<
         hasher: Arc::new(Sha256ContentHasher),
         pdf_source: storage.pdf_source.clone(),
         figure_source: storage.pdf_source.clone(),
+        page_source: None,
         cleaner: Arc::new(RuleBasedCleaner),
         splitter: Arc::new(SentencexSplitter),
         reader: storage.library.clone(),
@@ -148,6 +152,7 @@ pub fn assemble_services(config: &CoreConfig, storage: &Storage, engine: Option<
         voice_samples: storage.voice_samples.clone(),
         exporter: storage.exporter.clone(),
         export_records: storage.export_records.clone(),
+        waiting_places: storage.waiting_places.clone(),
         time_stretch: Some(Arc::new(SonicTimeStretch)),
     };
     let settings = Settings {

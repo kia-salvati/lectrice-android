@@ -262,7 +262,8 @@ impl LectriceCore {
     }
 
     pub fn save_position(&self, document_id: String, sentence_id: u32) -> CoreResult<()> {
-        let args = SaveReadingPositionArgs { id: DocumentId::parse(&document_id)?, sentence_id: SentenceId(sentence_id) };
+        // The player doesn't tell yet whether the sentence was read aloud, so the core keeps no time of listening.
+        let args = SaveReadingPositionArgs { id: DocumentId::parse(&document_id)?, sentence_id: SentenceId(sentence_id), listened: false };
         Ok(self.services().documents.save_position.run(&self.context(), args)?)
     }
 
