@@ -434,3 +434,28 @@ Gates: 351 JVM tests, lint (0 errors) in every module touched. No Rust of this r
 - A second model's paused card had no words, only its bar. While a finished download was checked, its last speed was still shown.
 
 **Seen, not changed:** a chapter waits to be prepared, the phone charges and no engine can be loaded (here: the voice was taken away by hand): the work service tries again every second and stays in the foreground.
+
+## Before the release: a chapter that waits and no voice (2026-12-24)
+
+**Cause.** `PrepareCenter.hasWork` said yes for every range that isn't ready while the phone charges, and the work service runs as long as there is work. Whether a voice could be loaded, or a start had failed, wasn't asked.
+Shown first with a test on the unchanged rule: the service "ran for 7200 s", which is where the test gives up. For that the Android parts (preferences, battery, core calls) went out of `PrepareCenter` into `PreparePorts.kt`.
+
+**Now.** `EngineHost.canLoad` answers whether loading makes sense: not without an installed voice, and not after one failed. Without it a range is no work, and the service ends after one try. `EngineHost.voiceChanges` goes up when a
+voice is installed, chosen, or loads after a failure; `WorkCenter` then goes on by itself. When the app comes to the front, or the charger or the computer is there, a voice that failed is tried once more.
+- Reasons that pass by themselves (an engine that is being built, too little memory) get up to 30 tries in a row, a second apart (`Tries`). After that the range is "Stopped", until something changes.
+- **Shown** in the player sheet: "Waits for the voice", or "Stopped. Lectrice tries again later." Before, both said "Waits for the charger", with the charger plugged in.
+
+| Depends on it | Same rule? | Now |
+|---|---|---|
+| A range whose start fails (a damaged book) or that ends early (a full phone, a full cache) | yes, it was started again every second, too | stops after the tries |
+| A removed book whose range still waited | yes, for up to 14 days | the range goes with the book |
+| An export whose voice model was deleted, isn't known, or doesn't fit into memory | yes, it "waited while you listen" for as long as the app ran | paused after the tries, with the reason; goes on with the voice, or when the app is opened |
+| An export whose engine fails to load | no: the core pauses it itself | untouched |
+| A range on the computer | another: a computer that refuses is asked every 30 s | untouched, with a test; without a voice on the phone it can't run and waits, too |
+| Read-ahead | no: it follows what is heard and asks for nothing without an engine | untouched |
+| The computer helper | no: it loads the voice only when something happens | untouched |
+| A voice download that was cut off by the end of the app | no: it waits for "Resume" | the range says "Waits for the voice" from the start and goes on when the download ends |
+
+**License texts** are loaded in pieces and no longer kept with the screen's state: the new list of the Rust libraries (`rust-crates.txt`, written by `scripts/licenses.mjs`) has 390 kB, near to what Android lets an app keep.
+
+Not seen on a phone yet: the new words in the sheet and on the export page, and the license page.
