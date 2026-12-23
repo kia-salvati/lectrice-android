@@ -83,6 +83,7 @@ import app.lectrice.core.designsystem.PrimaryButton
 import app.lectrice.core.designsystem.ProgressBarSmall
 import app.lectrice.core.designsystem.SheetBottomSpacer
 import app.lectrice.core.designsystem.StatusLine
+import app.lectrice.core.designsystem.StatusBarScrim
 import app.lectrice.core.designsystem.Text
 import app.lectrice.core.model.BookNames
 import app.lectrice.core.model.ErrorName
@@ -107,6 +108,7 @@ fun LibraryScreen(state: LibraryUiState, actions: LibraryActions, onPickPdf: () 
     }
     Box(Modifier.fillMaxSize().background(c.bg)) {
         if (state.isEmpty) EmptyLibrary(state.damaged, state.waitingBooks, actions::openSettings) else LibraryList(state, actions)
+        StatusBarScrim(Modifier.align(Alignment.TopCenter))
         if (importMenuOpen) {
             Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null) { importMenuOpen = false })
             ImportMenu(
