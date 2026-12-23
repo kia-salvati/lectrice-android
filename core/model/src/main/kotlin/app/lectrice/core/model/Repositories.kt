@@ -28,6 +28,9 @@ interface LibraryRepository {
     /** Books of restored backups that wait for their PDF. */
     suspend fun countWaiting(): Int
 
+    /** Deletes their places, bookmarks and names for good. */
+    suspend fun forgetWaiting()
+
     /** The ids the player reads, in order (core `playback_order`). */
     suspend fun playbackOrder(documentId: String, readAloud: ReadAloud): List<Int>
 

@@ -5,6 +5,7 @@ import app.lectrice.core.model.BackupRepository
 import app.lectrice.core.model.BackupSettings
 import app.lectrice.core.model.BackupSummary
 import app.lectrice.core.model.ErrorName
+import app.lectrice.core.model.ImportOutcome
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.LibraryRepository
 import app.lectrice.core.model.OpenedBackup
@@ -17,6 +18,7 @@ import app.lectrice.core.model.suspendRunCatching
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,7 +27,7 @@ import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class BackupTask { Save, SaveOlder, Open, Restore }
+enum class BackupTask { Save, SaveOlder, Open, Restore, ForgetWaiting }
 
 /** What Settings → Backup shows over the page, or does. */
 sealed interface BackupStep {
@@ -42,8 +44,10 @@ sealed interface BackupStep {
     /** Nothing is changed yet. [problem]: why the last try didn't work; the question stays open for another. */
     data class Asking(val summary: BackupSummary, val isRestoring: Boolean = false, val problem: ErrorName? = null) : BackupStep
 
-    /** [booksMissing]: as the question said. */
-    data class Restored(val report: RestoreReport, val booksMissing: Int) : BackupStep
+    data class Restored(val report: RestoreReport) : BackupStep
+
+    /** Before the [books] that wait for their PDF are forgotten. */
+    data class AskingToForget(val books: Int) : BackupStep
 
     data class Failed(val task: BackupTask, val name: ErrorName) : BackupStep
 
@@ -59,6 +63,10 @@ interface BackupActions {
     fun restore(withSettings: Boolean)
     /** To [uri], as [save]: the older backup that a failed save had to keep. */
     fun saveOlder(uri: String)
+    /** Asks before the books that wait for their PDF are forgotten. */
+    fun askToForget()
+    /** The answer was yes. */
+    fun forgetWaiting()
     /** Ends a save or the reading of a file, also when another app doesn't answer. */
     fun cancel()
     /** The result or the question is closed. Not while it restores. */
@@ -74,6 +82,8 @@ class BackupWork(
     private val settings: SettingsStore,
     private val library: LibraryRepository,
     private val playback: PlaybackController,
+    /** Any of them can be a book that waited. */
+    imports: Flow<ImportOutcome>,
     private val work: CoroutineScope,
 ) : BackupActions {
     private val state = MutableStateFlow<BackupStep>(BackupStep.Idle)
@@ -83,6 +93,10 @@ class BackupWork(
     /** A failed save had to keep the backup it should have replaced. */
     val hasOlder: StateFlow<Boolean> = older.asStateFlow()
 
+    private val waitingCount = MutableStateFlow(0)
+    /** Books of restored backups that wait for their PDF. */
+    val waitingBooks: StateFlow<Int> = waitingCount.asStateFlow()
+
     private var running: Job? = null
 
     /** The one the question is about. */
@@ -90,10 +104,16 @@ class BackupWork(
 
     init {
         work.launch { refreshOlder() }
+        work.launch { refreshWaiting() }
+        work.launch { imports.collect { refreshWaiting() } }
     }
 
     private suspend fun refreshOlder() {
         older.value = suspendRunCatching { backups.hasOlder() }.getOrDefault(older.value)
+    }
+
+    private suspend fun refreshWaiting() {
+        waitingCount.value = suspendRunCatching { library.countWaiting() }.getOrDefault(waitingCount.value)
     }
 
     override fun save(uri: String) = run(BackupTask.Save) { BackupStep.Saved(backups.save(uri, BackupSettings.of(settings.settings.value))) }
@@ -107,6 +127,23 @@ class BackupWork(
         val backup = backups.open(uri)
         opened = backup
         BackupStep.Asking(backup.summary)
+    }
+
+    override fun askToForget() {
+        val books = waitingCount.value
+        if (books > 0) state.update { if (it == BackupStep.Idle) BackupStep.AskingToForget(books) else it }
+    }
+
+    override fun forgetWaiting() {
+        if (state.value !is BackupStep.AskingToForget) return
+        run(BackupTask.ForgetWaiting) {
+            try {
+                library.forgetWaiting()
+            } finally {
+                refreshWaiting()
+            }
+            BackupStep.Idle
+        }
     }
 
     private fun run(task: BackupTask, job: suspend () -> BackupStep) {
@@ -142,10 +179,12 @@ class BackupWork(
                 val report = backups.restore(backup, withSettings && backup.summary.hasSettings, openBookId)
                 report.settings?.let(::use)
                 openBookId?.let { showName(it) }
-                BackupStep.Restored(report, backup.summary.booksMissing)
+                BackupStep.Restored(report)
             } catch (error: LectriceError) {
                 asked.copy(isRestoring = false, problem = error.name)
             }
+            // A restore that failed half-way can have left some, too.
+            refreshWaiting()
         }
     }
 

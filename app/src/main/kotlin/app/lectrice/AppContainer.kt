@@ -90,7 +90,7 @@ class AppContainer(context: Context, debug: Boolean) {
     val voiceModels: VoiceModelRepository = AndroidVoiceModels(appContext, models, installer, work, engine, settings, playback, { media3.modelChanged() }, scope)
     val imports = ImportQueue(library, scope)
     val removal = RemovalController(library, playback, settings, scope) { documentId -> scope.launch { audiobooks.unlink(documentId) } }
-    val backup by lazy { BackupWork(AndroidBackupRepository(appContext, core, BuildConfig.VERSION_NAME), settings, library, playback, scope) }
+    val backup by lazy { BackupWork(AndroidBackupRepository(appContext, core, BuildConfig.VERSION_NAME), settings, library, playback, imports.results, scope) }
     val computerHelper = ComputerHelperHub(appContext, core, engine, media3.state, { settings.settings.value.readAhead.minutes }, scope)
 
     /** Battery and heat feed the read-ahead governor (file 08 §3.3). Main thread. */

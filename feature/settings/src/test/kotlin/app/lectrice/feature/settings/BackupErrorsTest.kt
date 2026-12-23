@@ -17,6 +17,11 @@ class BackupErrorsTest {
     }
 
     @Test
+    fun `each task that can fail has a title of its own`() {
+        assertEquals(3, listOf(BackupTask.Save, BackupTask.Open, BackupTask.ForgetWaiting).map { it.failedTitle() }.toSet().size)
+    }
+
+    @Test
     fun `a failed save says why, and what became of the file`() {
         fun messages(name: ErrorName, file: UnsavedFile, isMade: Boolean = true) = BackupStep.NotSaved(name, file, isMade).messages()
         assertEquals(listOf(R.string.backup_error_storage_full), messages(ErrorName.StorageFull, UnsavedFile.Gone))

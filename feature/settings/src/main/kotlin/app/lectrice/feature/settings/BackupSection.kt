@@ -39,10 +39,11 @@ import java.util.Locale
 /** The system's dialogs that Backup starts with. */
 class BackupPickers(val onSave: () -> Unit, val onRestore: () -> Unit, val onSaveOlder: () -> Unit)
 
-/** "F11 A": the two lines in Settings, and a third while a failed save's older backup is kept in the app. */
+/** "F11 A": the two lines in Settings, one more while a failed save's older backup is kept in the app, and one while books wait for their PDF. */
 @Composable
-internal fun BackupSection(step: BackupStep, hasOlder: Boolean, pickers: BackupPickers, onCancel: () -> Unit) {
+internal fun BackupSection(step: BackupStep, hasOlder: Boolean, waitingBooks: Int, pickers: BackupPickers, actions: BackupActions) {
     val busy = step as? BackupStep.Busy
+    val onCancel = actions::cancel
     SectionHeader(stringResource(R.string.backup_title))
     BackupLine(R.string.backup_save, R.string.backup_save_sub, busy, BackupTask.Save, onCancel, pickers.onSave)
     Divider(inset = LectriceTheme.space.l)
@@ -51,6 +52,13 @@ internal fun BackupSection(step: BackupStep, hasOlder: Boolean, pickers: BackupP
         Divider(inset = LectriceTheme.space.l)
     }
     BackupLine(R.string.backup_restore, R.string.backup_restore_sub, busy, BackupTask.Open, onCancel, pickers.onRestore)
+    if (waitingBooks > 0) {
+        Divider(inset = LectriceTheme.space.l)
+        ListRow(
+            pluralStringResource(R.plurals.backup_waiting, waitingBooks, waitingBooks),
+            trailing = { LectriceTextButton(stringResource(R.string.backup_forget), actions::askToForget, enabled = busy == null) },
+        )
+    }
 }
 
 /** [task]: the one this line shows while it runs. */
@@ -81,15 +89,16 @@ internal fun BackupDialogs(step: BackupStep, actions: BackupActions) {
         is BackupStep.Saved -> Result(stringResource(R.string.backup_saved_title), savedLines(step.backup), actions::dismiss)
         BackupStep.OlderSaved -> Result(stringResource(R.string.backup_older_saved_title), listOf(stringResource(R.string.backup_older_saved)), actions::dismiss)
         is BackupStep.Failed -> Result(
-            stringResource(if (step.task == BackupTask.Open) R.string.backup_not_opened_title else R.string.backup_not_saved_title),
+            stringResource(step.task.failedTitle()),
             listOf(stringResource(step.name.backupMessage(step.task))),
             actions::dismiss,
         )
         is BackupStep.NotSaved -> Result(stringResource(R.string.backup_not_saved_title), step.messages().map { stringResource(it) }, actions::dismiss)
         is BackupStep.Asking -> RestoreQuestion(step, actions)
+        is BackupStep.AskingToForget -> ForgetQuestion(step.books, actions)
         is BackupStep.Restored -> Result(
             stringResource(if (step.report.booksFailed > 0) R.string.backup_restored_partly_title else R.string.backup_restored_title),
-            reportLines(step.report, step.booksMissing).ifEmpty { listOf(stringResource(R.string.backup_restored_nothing)) },
+            reportLines(step.report).ifEmpty { listOf(stringResource(R.string.backup_restored_nothing)) },
             actions::dismiss,
         )
     }
@@ -121,6 +130,18 @@ private fun RestoreQuestion(asked: BackupStep.Asking, actions: BackupActions) {
     ) {
         LectriceTextButton(stringResource(R.string.common_cancel), actions::dismiss, enabled = !asked.isRestoring)
         LectriceTextButton(stringResource(if (asked.isRestoring) R.string.backup_restoring else R.string.backup_ask_restore), { actions.restore(withSettings) }, enabled = !asked.isRestoring)
+    }
+}
+
+@Composable
+private fun ForgetQuestion(books: Int, actions: BackupActions) {
+    LectriceDialog(
+        pluralStringResource(R.plurals.backup_forget_title, books, books),
+        body = pluralStringResource(R.plurals.backup_forget_body, books, books),
+        onDismiss = actions::dismiss,
+    ) {
+        LectriceTextButton(stringResource(R.string.common_cancel), actions::dismiss)
+        LectriceTextButton(stringResource(R.string.backup_forget), actions::forgetWaiting, color = LectriceTheme.colors.errFg)
     }
 }
 
@@ -163,18 +184,19 @@ private fun madeText(summary: BackupSummary): String {
 private fun summaryLines(summary: BackupSummary): List<String> = listOfNotNull(
     count(R.plurals.backup_books_here, summary.booksHere),
     count(R.plurals.backup_books_missing, summary.booksMissing),
-    if (summary.booksHere + summary.booksMissing == 0) stringResource(R.string.backup_books_none) else null,
+    count(R.plurals.backup_books_with_nothing, summary.booksWithNothing),
+    if (summary.booksHere + summary.booksMissing + summary.booksWithNothing == 0) stringResource(R.string.backup_books_none) else null,
     count(R.plurals.backup_books_damaged, summary.booksSkipped),
 )
 
 /** What it came to. A line only where it says something. */
 @Composable
-private fun reportLines(report: RestoreReport, booksMissing: Int): List<String> = listOfNotNull(
+private fun reportLines(report: RestoreReport): List<String> = listOfNotNull(
     count(R.plurals.backup_report_failed, report.booksFailed),
     count(R.plurals.backup_report_updated, report.booksUpdated),
     count(R.plurals.backup_report_unchanged, report.booksUnchanged),
     count(R.plurals.backup_report_waiting, report.booksWaiting),
-    count(R.plurals.backup_report_nothing, report.booksWithNothing(booksMissing)),
+    count(R.plurals.backup_report_nothing, report.booksWithNothing),
     if (report.openBookKeptPlace) stringResource(R.string.backup_report_open_book) else null,
     if (report.settings != null) stringResource(R.string.backup_report_settings) else null,
     count(R.plurals.backup_report_bookmarks_left_out, report.bookmarksLeftOut),

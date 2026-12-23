@@ -9,6 +9,7 @@ import app.lectrice.core.model.BackupSummary
 import app.lectrice.core.model.DocumentOverview
 import app.lectrice.core.model.DocumentSummary
 import app.lectrice.core.model.ErrorName
+import app.lectrice.core.model.ImportOutcome
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.LibraryRepository
 import app.lectrice.core.model.OpenedBackup
@@ -24,6 +25,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -39,9 +41,16 @@ class BackupWorkTest {
     private val player = FakePlayer()
     private val library = object : LibraryRepository by unused() {
         override suspend fun overview(documentId: String) = DocumentOverview(DocumentSummary(documentId, "Lamps", "lamps.pdf", 1, 1, 0, 0, null), isOutdated = false)
+        override suspend fun countWaiting() = waiting
+        override suspend fun forgetWaiting() {
+            backups.failure?.let { throw LectriceError(it) }
+            waiting = 0
+        }
     }
+    private var waiting = 0
+    private val imports = MutableSharedFlow<ImportOutcome>()
 
-    private fun TestScope.viewModel(work: CoroutineScope = backgroundScope) = BackupWork(backups, settings, library, player, work)
+    private fun TestScope.viewModel(work: CoroutineScope = backgroundScope) = BackupWork(backups, settings, library, player, imports, work)
 
     @Test
     fun `saving takes the settings along and tells what is in it`() = runTest {
@@ -179,11 +188,65 @@ class BackupWorkTest {
         advanceTimeBy(1_000)
         assertEquals(true, model.hasOlder.value)
     }
+
+    @Test
+    fun `the waiting books are counted at the start, after a restore and after an import`() = runTest {
+        waiting = 1
+        val model = viewModel()
+        advanceTimeBy(1_000)
+        assertEquals(1, model.waitingBooks.value)
+
+        model.open("content://drive/1")
+        advanceTimeBy(1_000)
+        waiting = 7
+        model.restore(withSettings = true)
+        advanceTimeBy(1_000)
+        assertEquals(7, model.waitingBooks.value)
+
+        waiting = 6
+        imports.emit(ImportOutcome.Cancelled)
+        advanceTimeBy(1_000)
+        assertEquals(6, model.waitingBooks.value)
+    }
+
+    @Test
+    fun `waiting books are forgotten only after a yes, and the line goes`() = runTest {
+        waiting = 3
+        val model = viewModel()
+        advanceTimeBy(1_000)
+        model.forgetWaiting()
+        advanceTimeBy(1_000)
+        assertEquals("nobody asked", 3, waiting)
+
+        model.askToForget()
+        assertEquals(BackupStep.AskingToForget(3), model.step.value)
+        model.dismiss()
+        assertEquals(BackupStep.Idle to 3, model.step.value to waiting)
+
+        model.askToForget()
+        model.forgetWaiting()
+        advanceTimeBy(1_000)
+        assertEquals(BackupStep.Idle to 0, model.step.value to model.waitingBooks.value)
+        model.askToForget()
+        assertEquals("nothing to ask about", BackupStep.Idle, model.step.value)
+    }
+
+    @Test
+    fun `books that couldn't be forgotten say so and stay in the line`() = runTest {
+        waiting = 3
+        val model = viewModel()
+        advanceTimeBy(1_000)
+        backups.failure = ErrorName.StorageFailed
+        model.askToForget()
+        model.forgetWaiting()
+        advanceTimeBy(1_000)
+        assertEquals(BackupStep.Failed(BackupTask.ForgetWaiting, ErrorName.StorageFailed) to 3, model.step.value to model.waitingBooks.value)
+    }
 }
 
-private val SUMMARY = BackupSummary(1_700_000_000, BackupDevice.Computer, 5, 7, 0, hasSettings = true)
+private val SUMMARY = BackupSummary(1_700_000_000, BackupDevice.Computer, 5, 7, 0, 0, hasSettings = true)
 private val RESTORED = BackupSettings(readFootnotes = true)
-private val REPORT = RestoreReport(5, 0, 7, 0, 0, 0, 0, openBookKeptPlace = true, settings = null)
+private val REPORT = RestoreReport(5, 0, 7, 0, 0, 0, 0, 0, openBookKeptPlace = true, settings = null)
 
 private class FakeBackups : BackupRepository {
     var failure: ErrorName? = null

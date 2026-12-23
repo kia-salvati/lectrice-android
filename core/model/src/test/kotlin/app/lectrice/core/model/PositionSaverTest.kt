@@ -138,6 +138,7 @@ object NotUsed : LibraryRepository {
     override suspend fun overview(documentId: String) = error("unused")
     override suspend fun listDamaged() = error("unused")
     override suspend fun countWaiting() = error("unused")
+    override suspend fun forgetWaiting() = error("unused")
     override suspend fun playbackOrder(documentId: String, readAloud: ReadAloud) = error("unused")
     override suspend fun savePosition(documentId: String, sentenceId: Int, listened: Boolean) = error("unused")
     override suspend fun rename(documentId: String, title: String?) = error("unused")

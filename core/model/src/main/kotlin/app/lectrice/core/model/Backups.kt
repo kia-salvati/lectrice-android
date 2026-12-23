@@ -60,7 +60,10 @@ data class BackupSummary(
     val createdAtEpochS: Long,
     val device: BackupDevice,
     val booksHere: Int,
+    /** They would wait for their PDF. */
     val booksMissing: Int,
+    /** They aren't here, and the backup has no place, bookmark or name for them. */
+    val booksWithNothing: Int,
     /** Entries of the file that can't be believed. */
     val booksSkipped: Int,
     val hasSettings: Boolean,
@@ -76,16 +79,15 @@ data class RestoreReport(
     val booksWaiting: Int,
     /** There was no room for them to wait. */
     val booksLeftOut: Int,
+    /** They aren't here, and the backup has nothing for them. */
+    val booksWithNothing: Int,
     val booksSkipped: Int,
     val booksFailed: Int,
     val bookmarksLeftOut: Int,
     val openBookKeptPlace: Boolean,
     /** Null when they weren't asked for. The caller puts them to use ([BackupSettings.applyTo]). */
     val settings: BackupSettings?,
-) {
-    /** Books of the [booksMissing] that nothing waits for. A failed one can be among them or not, so then nobody knows how many these are. */
-    fun booksWithNothing(booksMissing: Int): Int = if (booksFailed > 0) 0 else (booksMissing - booksWaiting - booksLeftOut).coerceAtLeast(0)
-}
+)
 
 /** The file a backup should have gone into, after it wasn't saved. */
 enum class UnsavedFile {

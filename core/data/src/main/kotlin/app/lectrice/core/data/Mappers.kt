@@ -145,6 +145,7 @@ internal object Mappers {
         },
         booksHere = record.booksHere.toInt(),
         booksMissing = record.booksMissing.toInt(),
+        booksWithNothing = record.booksWithNothing.toInt(),
         booksSkipped = record.booksSkipped.toInt(),
         hasSettings = record.hasSettings,
     )
@@ -154,6 +155,7 @@ internal object Mappers {
         booksUnchanged = record.booksUnchanged.toInt(),
         booksWaiting = record.booksWaiting.toInt(),
         booksLeftOut = record.booksLeftOut.toInt(),
+        booksWithNothing = record.booksWithNothing.toInt(),
         booksSkipped = record.booksSkipped.toInt(),
         booksFailed = record.booksFailed.toInt(),
         bookmarksLeftOut = record.bookmarksLeftOut.toInt(),

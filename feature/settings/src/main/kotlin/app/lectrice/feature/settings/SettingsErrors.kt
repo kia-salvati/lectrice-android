@@ -43,6 +43,13 @@ internal fun BackupStep.NotSaved.messages(): List<Int> = listOfNotNull(
 )
 
 @StringRes
+internal fun BackupTask.failedTitle(): Int = when (this) {
+    BackupTask.Open -> R.string.backup_not_opened_title
+    BackupTask.ForgetWaiting -> R.string.backup_not_forgotten_title
+    BackupTask.Save, BackupTask.SaveOlder, BackupTask.Restore -> R.string.backup_not_saved_title
+}
+
+@StringRes
 internal fun ErrorName.backupMessage(task: BackupTask): Int = when (task) {
     BackupTask.Save, BackupTask.SaveOlder -> if (this == ErrorName.StorageFull) R.string.backup_error_storage_full else R.string.backup_error_storage
     BackupTask.Open -> when (this) {
@@ -52,4 +59,5 @@ internal fun ErrorName.backupMessage(task: BackupTask): Int = when (task) {
         else -> R.string.backup_error_open
     }
     BackupTask.Restore -> if (this == ErrorName.StorageFull) R.string.backup_error_restore_full else R.string.backup_error_restore
+    BackupTask.ForgetWaiting -> R.string.backup_error_forget
 }

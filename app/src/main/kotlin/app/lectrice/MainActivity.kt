@@ -348,6 +348,7 @@ private fun SettingsRoute(navigator: Navigator, container: AppContainer) {
     val backup = container.backup
     val step by backup.step.collectAsStateWithLifecycle()
     val hasOlderBackup by backup.hasOlder.collectAsStateWithLifecycle()
+    val waitingBooks by backup.waitingBooks.collectAsStateWithLifecycle()
     val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BACKUP_MIME)) { uri -> uri?.let { backup.save(it.toString()) } }
     val saveOlderBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BACKUP_MIME)) { uri -> uri?.let { backup.saveOlder(it.toString()) } }
     val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { backup.open(it.toString()) } }
@@ -357,6 +358,7 @@ private fun SettingsRoute(navigator: Navigator, container: AppContainer) {
         onBack = { navigator.pop() },
         backup = step,
         hasOlderBackup = hasOlderBackup,
+        waitingBooks = waitingBooks,
         backupActions = backup,
         backupPickers = BackupPickers(
             onSave = { saveBackup.launch("Lectrice backup ${LocalDate.now()}.json") },

@@ -93,14 +93,6 @@ class RemovalTest {
         runCurrent()
         assertEquals(listOf("kite"), purged)
     }
-
-    @Test
-    fun `the numbers of a restore add up`() {
-        val report = RestoreReport(0, 0, booksWaiting = 3, booksLeftOut = 1, booksSkipped = 0, booksFailed = 0, bookmarksLeftOut = 0, openBookKeptPlace = false, settings = null)
-        assertEquals(32, report.booksWithNothing(booksMissing = 36))
-        assertEquals(0, report.booksWithNothing(booksMissing = 2))
-        assertEquals("nobody knows which one failed", 0, report.copy(booksFailed = 1).booksWithNothing(booksMissing = 36))
-    }
 }
 
 /** Every call fails: the fakes override only what the tests use. */

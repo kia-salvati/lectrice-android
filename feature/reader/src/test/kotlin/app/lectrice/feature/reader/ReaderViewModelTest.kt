@@ -347,6 +347,7 @@ private class FakeLibrary(private val document: Document, private val failure: E
     override suspend fun overview(documentId: String) = DocumentOverview(summary, isOutdated = false)
     override suspend fun listDamaged() = emptyList<DamagedBook>()
     override suspend fun countWaiting() = 0
+    override suspend fun forgetWaiting() = Unit
     override suspend fun playbackOrder(documentId: String, readAloud: ReadAloud) = (0 until 6) - silent
     override suspend fun savePosition(documentId: String, sentenceId: Int, listened: Boolean) = Unit
     override suspend fun rename(documentId: String, title: String?) = summary

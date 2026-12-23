@@ -252,6 +252,23 @@ fn a_book_that_is_not_here_waits_and_goes_on_into_the_next_backup() {
     let passed_on = empty.make_backup(settings(), "0.2.0".into()).unwrap();
     assert_eq!(passed_on.books, 0, "it is not in this library");
     assert_eq!(old.inspect_backup(passed_on.bytes).unwrap().books_here, 1);
+
+    assert_eq!((empty.forget_waiting().unwrap(), empty.count_waiting().unwrap()), (1, 0));
+    let after = empty.make_backup(settings(), "0.2.0".into()).unwrap();
+    assert_eq!(old.inspect_backup(after.bytes).unwrap().books_here, 0, "not passed on any more");
+}
+
+#[test]
+fn a_book_that_was_only_opened_is_counted_as_one_with_nothing_to_bring_back() {
+    let old = phone(true);
+    let made = old.make_backup(settings(), "0.2.0".into()).unwrap();
+    let empty = phone(false);
+
+    let summary = empty.inspect_backup(made.bytes.clone()).unwrap();
+    let report = empty.restore_backup(made.bytes, false, None).unwrap();
+
+    assert_eq!((summary.books_missing, summary.books_with_nothing), (0, 1));
+    assert_eq!((report.books_waiting, report.books_with_nothing), (0, 1));
 }
 
 #[test]

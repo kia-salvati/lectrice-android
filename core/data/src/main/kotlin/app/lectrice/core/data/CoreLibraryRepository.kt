@@ -94,6 +94,10 @@ class CoreLibraryRepository(private val context: Context, private val core: Rust
 
     override suspend fun countWaiting(): Int = core.call("count_waiting") { it.countWaiting().toInt() }
 
+    override suspend fun forgetWaiting() {
+        core.call("forget_waiting") { it.forgetWaiting() }
+    }
+
     override suspend fun playbackOrder(documentId: String, readAloud: ReadAloud): List<Int> =
         core.call("playback_order") { core -> core.playbackOrder(documentId, readAloud.toRecord()).map { it.toInt() } }
 

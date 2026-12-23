@@ -77,7 +77,10 @@ pub struct BackupSummaryRecord {
     pub created_at_epoch_s: i64,
     pub device: BackupDeviceRecord,
     pub books_here: u32,
+    /// They would wait for their PDF.
     pub books_missing: u32,
+    /// They aren't here, and the backup has nothing for them.
+    pub books_with_nothing: u32,
     pub books_skipped: u32,
     pub has_settings: bool,
 }
@@ -89,6 +92,7 @@ impl From<BackupSummary> for BackupSummaryRecord {
             device: summary.device.into(),
             books_here: to_u32(summary.books_here),
             books_missing: to_u32(summary.books_missing),
+            books_with_nothing: to_u32(summary.books_with_nothing),
             books_skipped: to_u32(summary.books_skipped),
             has_settings: summary.has_settings,
         }
@@ -103,6 +107,8 @@ pub struct RestoreReportRecord {
     pub books_waiting: u32,
     /// There was no room for them to wait.
     pub books_left_out: u32,
+    /// They aren't here, and the backup has nothing for them.
+    pub books_with_nothing: u32,
     pub books_skipped: u32,
     pub books_failed: u32,
     pub bookmarks_left_out: u32,
@@ -118,6 +124,7 @@ impl From<RestoreReport> for RestoreReportRecord {
             books_unchanged: to_u32(report.books_unchanged),
             books_waiting: to_u32(report.books_waiting),
             books_left_out: to_u32(report.books_left_out),
+            books_with_nothing: to_u32(report.books_with_nothing),
             books_skipped: to_u32(report.books_skipped),
             books_failed: to_u32(report.books_failed),
             bookmarks_left_out: to_u32(report.bookmarks_left_out),
@@ -154,6 +161,12 @@ impl LectriceCore {
     /// How many books of restored backups wait for their PDF.
     pub fn count_waiting(&self) -> CoreResult<u32> {
         let books = self.services().library.count_waiting.run(&self.context(), ())?;
-        Ok(u32::try_from(books).unwrap_or(u32::MAX))
+        Ok(to_u32(books))
+    }
+
+    /// Deletes their places, bookmarks and names for good, and says how many books that were.
+    pub fn forget_waiting(&self) -> CoreResult<u32> {
+        let books = self.services().library.forget_waiting.run(&self.context(), ())?;
+        Ok(to_u32(books))
     }
 }

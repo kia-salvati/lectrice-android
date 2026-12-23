@@ -64,6 +64,10 @@
         <item quantity="one">%1$d book is missing: place and bookmarks come back when you open its PDF</item>
         <item quantity="other">%1$d books are missing: place and bookmarks come back when you open their PDF</item>
     </plurals>
+    <plurals name="backup_books_with_nothing">
+        <item quantity="one">%1$d book has no place, bookmark or name to bring back</item>
+        <item quantity="other">%1$d books have no place, bookmark or name to bring back</item>
+    </plurals>
     <string name="backup_books_none">There are no books in it</string>
     <plurals name="backup_books_damaged">
         <item quantity="one">%1$d book in the file can’t be read and is left out</item>
@@ -102,6 +106,22 @@
         <item quantity="one">%1$d book was left out: too many wait for their PDF already. Open some of those PDFs, then restore the backup again</item>
         <item quantity="other">%1$d books were left out: too many wait for their PDF already. Open some of those PDFs, then restore the backup again</item>
     </plurals>
+
+    <plurals name="backup_waiting">
+        <item quantity="one">%1$d book waits for its PDF.</item>
+        <item quantity="other">%1$d books wait for their PDF.</item>
+    </plurals>
+    <string name="backup_forget">Forget</string>
+    <plurals name="backup_forget_title">
+        <item quantity="one">Forget this book?</item>
+        <item quantity="other">Forget these %1$d books?</item>
+    </plurals>
+    <plurals name="backup_forget_body">
+        <item quantity="one">The saved place, the bookmarks and the name of %1$d book that waits for its PDF will be gone. The books in your library stay as they are.</item>
+        <item quantity="other">The saved places, bookmarks and names of %1$d books that wait for their PDF will be gone. The books in your library stay as they are.</item>
+    </plurals>
+    <string name="backup_not_forgotten_title">Nothing was forgotten</string>
+    <string name="backup_error_forget">The books that wait for their PDF are still there. Try again.</string>
 
     <!-- T1 -->
     <string name="settings_title">Settings</string>
