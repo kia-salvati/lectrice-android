@@ -166,7 +166,7 @@ bookmarks are far above then.
 
 - **Rename:** hold a book → "Rename…", or its TalkBack action. `BookNames` has the page's rules (the PDF's name typed out counts as the PDF's own). `PlaybackController.retitle` tells the player, which puts the new name on the
   lock screen and the notification without a break in the sound. The reader reads the name when it opens. Exports that aren't finished take it in the core.
-- **Backup:** `BackupViewModel` and `BackupSection` in Settings. The work runs in the app's scope, so a restore that has begun also puts its settings to use when the person leaves the page. The open book's id
+- **Backup:** `BackupWork` and `BackupSection` in Settings. There is one for the whole app, so a restore that has begun also puts its settings to use when the person leaves the page. The open book's id
   goes along, so its place stays; its name and what is read aloud follow at once.
 - What was left out has its own line each: books that can't be read or found no room, waiting books, bookmarks ("there is no room for more", which isn't always the limit of 500).
 - Files go through the system's dialogs only. No new permission.
@@ -187,3 +187,39 @@ playlist. The switch "Sentence on the lock screen" uses the same function, follo
 
 **Not checked:** TalkBack by ear (the labels were read from the accessibility tree, which doesn't list the actions of a paragraph), pinching with two fingers (double tap was), the lock screen itself, a new export with
 a renamed book, a file from the real desktop app, cloud folders in the system's dialogs.
+
+## After the review of A1 to A6
+
+| Problem | Cause | Now |
+|---|---|---|
+| A save over an older backup that failed deleted the older one | the file was taken for one that the dialog had just made | what is in the file is read and copied first (`BackupFiles`, `noBackupFilesDir/older-backups`), and put back when the save fails |
+| Over the lock screen, Chapters led to the search, the bookmarks and their names; sheets and viewers left open stayed usable | Chapters asked for no unlocking, and the window showed over the lock screen whatever lay over the Listen view | `ListeningGuard`, and `ReaderScreenState.showsOnlyListening` decides about the window |
+| Backup stayed busy without an end when another app didn't answer | a blocking call without a limit, and no Cancel | `ForeignCalls` and "Cancel" on the busy line |
+| A panic of the core ended the app, with the panic's text in the crash log | the bindings report it with an exception nobody caught | an ordinary `Internal` error; only the class is logged |
+| Chapter titles were searched on the main thread at each key and each answer | `publishFound` ran there | off the main thread, once for each query |
+| A result of Backup was lost when Settings was left | each visit had its own view model | `BackupWork` lives as long as the app |
+
+**Rules for a failed save.** The backup is made before the file is touched. A file that can't be read whole is not overwritten. A new file is deleted. An older one is put back and compared; when that fails, or a
+call to the other app was given up and can still reach the file, the copy stays in Lectrice: the message says so, and "Save the older backup…" stands in Settings, also after a restart. It goes with the next backup that is saved.
+
+**What depends on the same rules**
+
+| Depends on it | Same rule? | Now |
+|---|---|---|
+| "Save as…" for an audiobook | no: too large to keep the older file, and the export stays in the app | `ExportCopy`: the export is opened before the file is touched; only a new file is deleted; a damaged older one is said. It also wrote without cutting off the end of a longer older file, and said nothing when there was no file to write to; both fixed |
+| "Save to Audiobooks" | no: always a new entry | untouched |
+| Picked and shared PDFs, audiobooks and model files | yes: another app that never answers held up all later imports, also after a cancel | `ForeignCalls`: 60 s without a byte, 10 minutes until the file is open (a cloud folder can fetch it all first), 10 s for a name or a type; Cancel at once |
+| The `:pdf` process | yes, for a panic | the same error; the app sees the closed pipes |
+| Taking a bookmark away in the Listen view | yes: it can delete a name | asks to unlock; setting one doesn't |
+| Speed, sleep timer, sections, "Back to p. …" | listening | also while locked |
+
+A sheet or a viewer that is open when the phone locks is behind the lock screen, and is still there after unlocking. The Listen view is over the lock screen again the next time it is open alone.
+
+**Checked.** JVM tests of all modules (288); put back, the old behaviour fails 15 of them (all but the ones for the export and the kept result). `lectrice-ffi` tests, clippy and fmt (no Rust was changed), lint (0 errors) in every module touched, the debug APK builds.
+
+**Not checked on a phone** (another app's question was on its screen):
+- a failed "Overwrite" with the system's dialog, "Save the older backup…", Cancel and the busy line at 360 dp with 200 % font;
+- a result that waits after Settings was left;
+- a made-up lock state: Chapters, More and a set bookmark ask to unlock, speed and sleep don't; `setShowWhenLocked` with each sheet and viewer open;
+- "Save as…" over a longer older file;
+- by the user, because an agent must not lock the phone: the real lock screen with the setting on, with nothing, Chapters, the player sheet and a page open.
