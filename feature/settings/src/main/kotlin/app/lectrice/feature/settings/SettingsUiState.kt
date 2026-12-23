@@ -33,6 +33,7 @@ interface SettingsActions {
     fun setDefaultVoice(voiceId: String)
     fun playVoiceSample(voiceId: String)
     fun setSpeed(speed: PlaybackSpeed)
+    fun setStepBack(on: Boolean)
     fun setReadSkipped(readSkipped: Boolean)
     fun setReadFootnotes(readFootnotes: Boolean)
     fun setReadAhead(minutes: ReadAheadMinutes)

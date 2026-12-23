@@ -8,6 +8,13 @@
     <string name="common_try_again">Try again</string>
     <string name="common_something_wrong">Something went wrong.</string>
 
+    <!-- backup -->
+    <string name="backup_error_invalid">This isn’t a Lectrice backup, or it is damaged. Choose a file that Lectrice saved as a backup.</string>
+    <string name="backup_error_too_new">This backup was made by a newer Lectrice. Update this app, then restore it.</string>
+    <string name="backup_error_unreadable">The file couldn’t be opened. If it’s in a cloud folder, download it first and try again.</string>
+    <string name="backup_error_storage_full">Your phone is out of space. Free up space and try again.</string>
+    <string name="backup_error_storage">The backup couldn’t be written there. Try again, or save it in another folder.</string>
+
     <!-- T1 -->
     <string name="settings_title">Settings</string>
     <string name="settings_listening">Listening</string>
@@ -20,6 +27,8 @@
     <string name="settings_default_voice">Default voice</string>
     <string name="settings_speed">Speed</string>
     <string name="settings_speed_value">%1$s · for all books</string>
+    <string name="settings_step_back">Step back after a long pause</string>
+    <string name="settings_step_back_sub">After 5 minutes, Play starts a sentence earlier</string>
     <string name="settings_read_code">Read code &amp; tables aloud</string>
     <string name="settings_read_footnotes">Read footnotes aloud</string>
     <string name="settings_read_ahead">Read ahead</string>

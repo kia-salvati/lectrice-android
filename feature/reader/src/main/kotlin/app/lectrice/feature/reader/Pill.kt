@@ -344,6 +344,8 @@ internal fun Pill(
     onDragUp: () -> Unit,
     onExpand: () -> Unit,
     onSetSpeed: (PlaybackSpeed) -> Unit,
+    back: BackUi?,
+    onGoBack: () -> Unit,
     onGestureUsed: () -> Unit,
     onBounds: (pill: Rect, play: Rect) -> Unit,
     modifier: Modifier = Modifier,
@@ -366,6 +368,7 @@ internal fun Pill(
     val chaptersLabel = stringResource(R.string.pill_chapters)
     val moreLabel = stringResource(R.string.pill_more)
     val speedLabel = stringResource(R.string.pill_change_speed)
+    val backLabel = back?.spokenLabel()
     val showPlayerLabel = stringResource(R.string.pill_show_player)
     val playPauseLabel = stringResource(if (playing) R.string.pill_pause else R.string.pill_play)
     val handlers = remember(enabled, collapsed, scrubber, speed) {
@@ -396,7 +399,8 @@ internal fun Pill(
             .pointerInput(handlers) { detectPillGestures(haptics, handlers) }
             .semantics {
                 if (enabled && !collapsed) {
-                    customActions = listOf(
+                    customActions = listOfNotNull(
+                        backLabel?.let { CustomAccessibilityAction(it) { onGoBack(); true } },
                         CustomAccessibilityAction(listenLabel) { onStatusTap(); true },
                         CustomAccessibilityAction(chaptersLabel) { onChapters(); true },
                         CustomAccessibilityAction(moreLabel) { onMore(); true },

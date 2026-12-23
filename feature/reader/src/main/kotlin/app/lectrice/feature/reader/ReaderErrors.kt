@@ -19,3 +19,20 @@ internal fun ErrorName.exportMessage(): Int = when (this) {
     ErrorName.VoiceUnknown -> R.string.export_snack_voice_unknown
     else -> R.string.reader_failed
 }
+
+/** What a page of the PDF that isn't shown leaves the reader with. */
+@StringRes
+internal fun ErrorName.pageMessage(): Int = when (this) {
+    ErrorName.PageNotFound -> R.string.page_error_missing
+    ErrorName.PdfReadFailed, ErrorName.PdfTooComplex, ErrorName.PdfInvalid, ErrorName.PdfEncrypted -> R.string.page_error_not_safe
+    ErrorName.PdfReaderMissing -> R.string.page_error_reader_missing
+    ErrorName.NotEnoughMemory -> R.string.page_error_memory
+    else -> R.string.page_error_other
+}
+
+@StringRes
+internal fun ErrorName.bookmarkMessage(): Int = when (this) {
+    ErrorName.TooManyBookmarks -> R.string.bookmark_error_full
+    ErrorName.StorageFull -> R.string.export_snack_storage_full
+    else -> R.string.bookmark_error_other
+}

@@ -1,0 +1,18 @@
+package app.lectrice.feature.reader
+
+import app.lectrice.core.model.ErrorName
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Test
+
+class ReaderErrorsTest {
+    @Test
+    fun `a page that isn't shown says why`() {
+        val named = listOf(ErrorName.PageNotFound, ErrorName.PdfReadFailed, ErrorName.PdfReaderMissing, ErrorName.NotEnoughMemory, ErrorName.Internal)
+        assertEquals(named.size, named.map { it.pageMessage() }.toSet().size)
+        assertEquals("whatever ended the worker was the PDF", ErrorName.PdfReadFailed.pageMessage(), ErrorName.PdfTooComplex.pageMessage())
+    }
+
+    @Test
+    fun `a full list of bookmarks has a text of its own`() = assertNotEquals(ErrorName.Internal.bookmarkMessage(), ErrorName.TooManyBookmarks.bookmarkMessage())
+}

@@ -10,6 +10,7 @@ import app.lectrice.core.model.HelperLink
 import app.lectrice.core.model.HelperNotice
 import app.lectrice.core.model.HelperState
 import app.lectrice.core.model.ImportResult
+import app.lectrice.core.model.JumpHistory
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.LibraryRepository
 import app.lectrice.core.model.PairResult
@@ -36,6 +37,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -144,6 +146,27 @@ class ReaderViewModelTest {
     }
 
     @Test
+    fun `after a jump the way back shows its page for ten seconds and stays reachable`() = runTest(dispatcher) {
+        val model = viewModel()
+        assertNull(model.uiState.value.back)
+
+        val jumped = PlaybackState(documentId = document.id, currentSentenceId = 0, jumps = JumpHistory(backTo = 4, arrival = 1))
+        playback.state.value = jumped
+        advanceTimeBy(1)
+        assertEquals("sentence 4 is on page 3", BackUi("3", isOffered = true), model.uiState.value.back)
+
+        advanceTimeBy(10_001)
+        assertEquals(BackUi("3", isOffered = false), model.uiState.value.back)
+
+        val follows = model.uiState.value.followRequest
+        model.goBack()
+        assertEquals(1 to follows + 1, playback.backs to model.uiState.value.followRequest)
+        playback.state.value = jumped.copy(jumps = JumpHistory(arrival = 1))
+        advanceTimeBy(1)
+        assertNull("settled", model.uiState.value.back)
+    }
+
+    @Test
     fun `the slow phone tip shows when the phone catches up, never while a computer makes the audio`() = runTest(dispatcher) {
         val slow = PlaybackState(documentId = document.id, currentSentenceId = 0, status = PlaybackStatus.CatchingUp, speed = PlaybackSpeed.fromPercent(150), rtf = SLOW_RTF)
         val helper = FakeHelper().apply { state.value = HelperState(enabled = true, link = HelperLink.Connected) }
@@ -175,6 +198,11 @@ private const val SLOW_RTF = 0.8f
 private class OpeningPlayback : PlaybackControllerFake() {
     var opened: Pair<String, Int?>? = null
     var source: AudioSource? = null
+    var backs = 0
+
+    override fun goBack() {
+        backs++
+    }
 
     override fun open(document: Document, sentenceId: Int?, play: Boolean) {
         opened = document.id to sentenceId

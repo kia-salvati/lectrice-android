@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import app.lectrice.core.model.AudiobookKind
 import app.lectrice.core.model.AudiobookMode
+import app.lectrice.core.model.ReadAloud
 
 /** Typed reader labels to the screen's words. */
 @Composable
@@ -37,5 +38,20 @@ internal fun ExportMessage.text(): String = stringResource(
         ExportMessage.SavedToAudiobooks -> R.string.export_snack_saved
         ExportMessage.CantFollowText -> R.string.export_snack_cant_follow
         is ExportMessage.Failed -> name.exportMessage()
+    },
+)
+
+/** "Back to page 37", for TalkBack. */
+@Composable
+internal fun BackUi.spokenLabel(): String = stringResource(R.string.reader_back_to_page_a11y, pageLabel)
+
+/** "Footnotes on · code and tables off" */
+@Composable
+internal fun ReadAloud.summary(): String = stringResource(
+    when {
+        footnotes && skippedBlocks -> R.string.sheet_read_aloud_both
+        footnotes -> R.string.sheet_read_aloud_footnotes
+        skippedBlocks -> R.string.sheet_read_aloud_code
+        else -> R.string.sheet_read_aloud_none
     },
 )

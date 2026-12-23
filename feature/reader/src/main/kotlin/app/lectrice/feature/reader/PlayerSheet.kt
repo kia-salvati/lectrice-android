@@ -64,14 +64,12 @@ import app.lectrice.core.designsystem.motionSpring
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.PrepareScope
+import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.SleepTimer
 import app.lectrice.core.model.Voice
 import app.lectrice.core.model.VoiceSampleState
 
-/**
- * R4 (file 05 §3.6): transport, book slider, chapter line, speed, voice, sleep, read code, export, library. Opens at
- * the half detent; the export page is pushed over it at the full detent.
- */
+/** R4 (file 05 §3.6). Opens at the half detent; the export page is pushed over it at the full detent. */
 @Composable
 internal fun PlayerSheet(
     state: ReaderUiState,
@@ -125,17 +123,22 @@ internal fun PlayerSheet(
     }
 }
 
+/** Design "P A": where you are, then how it sounds, then the book. */
 @Composable
 private fun ColumnScope.PlayerContent(state: ReaderUiState, actions: ReaderActions, scrubber: ScrubberState, onOpenExport: () -> Unit, onChapters: () -> Unit, onAudioSource: () -> Unit, onLibrary: () -> Unit) {
+    PlaceGroup(state, actions, scrubber, onChapters)
+    SoundGroup(state, actions, onAudioSource)
+    BookGroup(state, actions, onOpenExport, onLibrary)
+    SheetBottomSpacer()
+}
+
+@Composable
+private fun PlaceGroup(state: ReaderUiState, actions: ReaderActions, scrubber: ScrubberState, onChapters: () -> Unit) {
     val c = LectriceTheme.colors
     val player = state.player
     val enabled = player != null && player.status != PlaybackStatus.VoiceMissing && player.status != PlaybackStatus.VoiceFailed && !state.voiceMissing
     val playing = player?.isPlaying == true
     val preparing = player?.status == PlaybackStatus.Preparing || player?.status == PlaybackStatus.CatchingUp
-    val speed = player?.speed ?: PlaybackSpeed.X1
-    var voiceOpen by rememberSaveable { mutableStateOf(false) }
-    var sleepOpen by rememberSaveable { mutableStateOf(false) }
-    var prepareOpen by rememberSaveable { mutableStateOf(false) }
 
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
         LectriceIconButton(LectriceIcons.KeyboardDoubleArrowLeft, stringResource(R.string.sheet_previous_section), actions::previousSection, enabled = enabled && player.canPreviousSection)
@@ -144,7 +147,7 @@ private fun ColumnScope.PlayerContent(state: ReaderUiState, actions: ReaderActio
             playing = playing,
             onClick = actions::playPause,
             contentDescription = stringResource(if (playing) R.string.pill_pause else R.string.pill_play),
-            modifier = Modifier.longPressScrubber(scrubber, speed, actions::setSpeed),
+            modifier = Modifier.longPressScrubber(scrubber, player?.speed ?: PlaybackSpeed.X1, actions::setSpeed),
             size = 64.dp,
             discSize = 56.dp,
             preparing = preparing,
@@ -153,42 +156,36 @@ private fun ColumnScope.PlayerContent(state: ReaderUiState, actions: ReaderActio
         LectriceIconButton(LectriceIcons.KeyboardDoubleArrowRight, stringResource(R.string.sheet_next_section), actions::nextSection, enabled = enabled && player.canNextSection)
     }
 
-    if (player != null) {
-        BookSlider(
-            fraction = player.bookFraction,
-            bufferedFraction = player.bufferedFraction,
-            ticks = player.chapterTicks,
-            label = actions::seekLabel,
-            onSeek = actions::seekTo,
-            contentDescription = stringResource(R.string.sheet_slider_a11y),
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
-        )
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(player.sliderCaption, style = LectriceTheme.type.caption, color = c.fg2, maxLines = 1)
-            Text(player.bookTimeLeft, style = LectriceTheme.type.caption, color = c.fg2, maxLines = 1)
-        }
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(top = 12.dp)
-                .heightIn(min = 56.dp)
-                .clickable(role = Role.Button, onClick = onChapters)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(player.chapterLineTitle, style = LectriceTheme.type.labelL, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(player.chapterLineDetail, style = LectriceTheme.type.bodyS, color = c.fg2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                LectriceIcon(LectriceIcons.Toc, null, tint = c.accent)
-                Text(stringResource(R.string.sheet_chapters), style = LectriceTheme.type.label, color = c.accent)
-            }
-        }
+    if (player == null) return
+    BookSlider(
+        fraction = player.bookFraction,
+        bufferedFraction = player.bufferedFraction,
+        ticks = player.chapterTicks,
+        label = actions::seekLabel,
+        onSeek = actions::seekTo,
+        contentDescription = stringResource(R.string.sheet_slider_a11y),
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
+    )
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(player.sliderCaption, style = LectriceTheme.type.caption, color = c.fg2, maxLines = 1)
+        Text(player.bookTimeLeft, style = LectriceTheme.type.caption, color = c.fg2, maxLines = 1)
     }
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp).semantics(mergeDescendants = true) { }) {
+        Text(player.chapterLineTitle, style = LectriceTheme.type.labelL, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(player.chapterLineDetail, style = LectriceTheme.type.bodyS, color = c.fg2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+    val chapters = stringResource(R.string.sheet_chapters)
+    ToolRow(listOf(Tool(chapters, chapters, onChapters) { LectriceIcon(LectriceIcons.Toc, null) }), Modifier.padding(horizontal = 8.dp))
+}
 
-    SpeedControl(stringResource(R.string.sheet_speed), speed, actions::setSpeed, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+@Composable
+private fun SoundGroup(state: ReaderUiState, actions: ReaderActions, onAudioSource: () -> Unit) {
+    val c = LectriceTheme.colors
+    val player = state.player
+    var voiceOpen by rememberSaveable { mutableStateOf(false) }
+    var sleepOpen by rememberSaveable { mutableStateOf(false) }
+
+    SpeedControl(stringResource(R.string.sheet_speed), player?.speed ?: PlaybackSpeed.X1, actions::setSpeed, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
 
     val audiobook = player?.audiobook
     val fromFile = audiobook?.active == true
@@ -242,25 +239,14 @@ private fun ColumnScope.PlayerContent(state: ReaderUiState, actions: ReaderActio
     ListRow(stringResource(R.string.sheet_sleep), subtitle = player?.sleepSummary, leadingIcon = LectriceIcons.Bedtime, onClick = { sleepOpen = !sleepOpen }, trailing = { ExpandIcon(sleepOpen) })
     if (sleepOpen && player != null) SleepChips(player.sleep, player.hasToc, actions::setSleep, Modifier.padding(horizontal = 16.dp))
     Divider(inset = 0.dp)
+}
 
-    val readCode = stringResource(R.string.sheet_read_code)
-    ListRow(
-        readCode,
-        if (fromFile) Modifier.alpha(DISABLED_ALPHA) else Modifier,
-        subtitle = if (fromFile) fromAudiobook else null,
-        leadingIcon = LectriceIcons.Code,
-        trailing = { LectriceSwitch(player?.readAloud?.skippedBlocks == true, actions::setReadSkipped, contentDescription = readCode, enabled = !fromFile) },
-    )
-    Divider(inset = 0.dp)
+@Composable
+private fun BookGroup(state: ReaderUiState, actions: ReaderActions, onOpenExport: () -> Unit, onLibrary: () -> Unit) {
+    val c = LectriceTheme.colors
+    var prepareOpen by rememberSaveable { mutableStateOf(false) }
 
-    val readFootnotes = stringResource(R.string.sheet_read_footnotes)
-    ListRow(
-        readFootnotes,
-        if (fromFile) Modifier.alpha(DISABLED_ALPHA) else Modifier,
-        subtitle = if (fromFile) fromAudiobook else null,
-        leadingIcon = LectriceIcons.Description,
-        trailing = { LectriceSwitch(player?.readAloud?.footnotes == true, actions::setReadFootnotes, contentDescription = readFootnotes, enabled = !fromFile) },
-    )
+    ReadAloudRows(state.player, actions)
     Divider(inset = 0.dp)
 
     state.prepare?.let { prepare ->
@@ -296,7 +282,24 @@ private fun ColumnScope.PlayerContent(state: ReaderUiState, actions: ReaderActio
     )
     Divider(inset = 0.dp)
     ListRow(stringResource(R.string.sheet_library), leadingIcon = LectriceIcons.MenuBook, onClick = onLibrary, trailing = { LectriceIcon(LectriceIcons.ChevronRight, null, tint = c.fg2) })
-    SheetBottomSpacer()
+}
+
+/** The two switches share one line, which opens them. The audiobook file says itself what it reads. */
+@Composable
+private fun ReadAloudRows(player: PlayerInfo?, actions: ReaderActions) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val title = stringResource(R.string.sheet_read_aloud)
+    if (player?.audiobook?.active == true) {
+        ListRow(title, Modifier.alpha(DISABLED_ALPHA), subtitle = stringResource(R.string.sheet_from_audiobook), leadingIcon = LectriceIcons.VolumeUp, trailing = { ExpandIcon(false) })
+        return
+    }
+    val readAloud = player?.readAloud ?: ReadAloud()
+    ListRow(title, subtitle = readAloud.summary(), leadingIcon = LectriceIcons.VolumeUp, onClick = { open = !open }, trailing = { ExpandIcon(open) })
+    if (!open) return
+    val readFootnotes = stringResource(R.string.sheet_read_footnotes)
+    ListRow(readFootnotes, Modifier.padding(start = SUB_ROW_INDENT), trailing = { LectriceSwitch(readAloud.footnotes, actions::setReadFootnotes, contentDescription = readFootnotes) })
+    val readCode = stringResource(R.string.sheet_read_code)
+    ListRow(readCode, Modifier.padding(start = SUB_ROW_INDENT), trailing = { LectriceSwitch(readAloud.skippedBlocks, actions::setReadSkipped, contentDescription = readCode) })
 }
 
 @Composable
@@ -401,6 +404,8 @@ private const val GROUP_PREVIEW = 6
 private const val HALF_SHARE = 0.7f
 private const val DISABLED_ALPHA = 0.6f
 private val HALF_MAX = 600.dp
+/** A row under another one starts where that one's title does. */
+private val SUB_ROW_INDENT = 40.dp
 private val HANDLE_HEIGHT = 48.dp
 private val SAMPLE_BUTTON = 48.dp
 private val SAMPLE_RIPPLE = 20.dp

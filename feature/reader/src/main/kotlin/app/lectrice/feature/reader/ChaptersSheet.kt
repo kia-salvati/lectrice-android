@@ -40,9 +40,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.lectrice.core.designsystem.BottomSheet
 import app.lectrice.core.designsystem.Divider
+import app.lectrice.core.designsystem.LectriceIcon
 import app.lectrice.core.designsystem.LectriceIconButton
 import app.lectrice.core.designsystem.LectriceIcons
 import app.lectrice.core.designsystem.LectriceTheme
+import app.lectrice.core.designsystem.ListRow
 import app.lectrice.core.designsystem.SearchField
 import app.lectrice.core.designsystem.SheetBottomSpacer
 import app.lectrice.core.designsystem.SheetHeader
@@ -53,7 +55,7 @@ import app.lectrice.core.designsystem.Text
  * path gets the accent bar, the deepest path row is centred on open. [search] gives the rows for a query (matches bold).
  */
 @Composable
-internal fun ChaptersSheet(outline: List<OutlineRow>, search: (String) -> List<OutlineRow>, onPick: (OutlineRow) -> Unit, onDismiss: () -> Unit) {
+internal fun ChaptersSheet(outline: List<OutlineRow>, back: BackUi?, search: (String) -> List<OutlineRow>, onPick: (OutlineRow) -> Unit, onBack: () -> Unit, onDismiss: () -> Unit) {
     val c = LectriceTheme.colors
     val title = stringResource(R.string.chapters_title)
     var query by rememberSaveable { mutableStateOf("") }
@@ -73,6 +75,7 @@ internal fun ChaptersSheet(outline: List<OutlineRow>, search: (String) -> List<O
     BottomSheet(onDismiss, contentDescription = title, fullHeight = true) {
         SheetHeader(title) { LectriceIconButton(LectriceIcons.Close, stringResource(R.string.common_close), onDismiss) }
         if (outline.isEmpty()) {
+            back?.let { BackRow(it, onBack) }
             Text(stringResource(R.string.chapters_empty), Modifier.padding(horizontal = 16.dp, vertical = 24.dp), style = LectriceTheme.type.body, color = c.fg2)
             return@BottomSheet
         }
@@ -84,6 +87,8 @@ internal fun ChaptersSheet(outline: List<OutlineRow>, search: (String) -> List<O
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
             contentDescription = stringResource(R.string.chapters_search_a11y),
         )
+        // Above the list, which opens scrolled to the current chapter.
+        if (query.isBlank()) back?.let { BackRow(it, onBack) }
         if (rows.isEmpty()) {
             Text(stringResource(R.string.chapters_no_match, query.trim()), Modifier.padding(horizontal = 16.dp, vertical = 24.dp), style = LectriceTheme.type.body, color = c.fg2)
             return@BottomSheet
@@ -93,6 +98,19 @@ internal fun ChaptersSheet(outline: List<OutlineRow>, search: (String) -> List<O
             item("bottom") { SheetBottomSpacer() }
         }
     }
+}
+
+@Composable
+private fun BackRow(back: BackUi, onBack: () -> Unit) {
+    val spoken = back.spokenLabel()
+    ListRow(
+        stringResource(R.string.chapters_back),
+        Modifier.semantics { contentDescription = spoken },
+        leading = { LectriceIcon(LectriceIcons.Undo, null, tint = LectriceTheme.colors.accent) },
+        onClick = onBack,
+        trailing = { Text(stringResource(R.string.page_short, back.pageLabel), style = LectriceTheme.type.caption, color = LectriceTheme.colors.fg2, maxLines = 1) },
+    )
+    Divider(inset = 0.dp)
 }
 
 private fun LazyListScope.outlineItems(rows: List<OutlineRow>, sticky: Boolean, onPick: (OutlineRow) -> Unit) {

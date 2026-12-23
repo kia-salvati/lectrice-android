@@ -64,6 +64,7 @@ internal class ReaderScreenState(
     var pillBounds by mutableStateOf<Rect?>(null)
     var lastTouchMs by mutableLongStateOf(System.currentTimeMillis())
     var locked by mutableStateOf(false)
+    var backFocused by mutableStateOf(false)
 
     /** The slow-phone tip's measured height: the text list gets that much extra bottom padding so the tip never covers it. */
     var tipHeight: Dp by mutableStateOf(0.dp)

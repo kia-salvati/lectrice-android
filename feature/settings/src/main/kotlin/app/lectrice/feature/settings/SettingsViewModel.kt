@@ -91,6 +91,8 @@ class SettingsViewModel(
 
     override fun setSpeed(speed: PlaybackSpeed) = settings.update { it.copy(speed = speed) }
 
+    override fun setStepBack(on: Boolean) = settings.update { it.copy(stepBack = on) }
+
     override fun setReadSkipped(readSkipped: Boolean) = settings.update { it.copy(readAloud = it.readAloud.copy(skippedBlocks = readSkipped)) }
     override fun setReadFootnotes(readFootnotes: Boolean) = settings.update { it.copy(readAloud = it.readAloud.copy(footnotes = readFootnotes)) }
 

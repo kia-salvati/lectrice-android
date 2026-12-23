@@ -161,12 +161,21 @@ sealed interface ReaderContent {
     ) : ReaderContent
 }
 
+/** The way back after a jump: "Back to p. 37". Later it is a line in the Chapters sheet and an action of the pill. */
+data class BackUi(
+    val pageLabel: String,
+    /** The first 10 seconds: the button is shown. */
+    val isOffered: Boolean,
+)
+
 data class ReaderUiState(
     val content: ReaderContent = ReaderContent.Loading,
     val textSize: TextSize = TextSize.DEFAULT,
     val currentSentenceId: Int? = null,
     /** Index of the block holding [currentSentenceId]. */
     val currentBlockIndex: Int? = null,
+    /** Null when there is nowhere to go back to. */
+    val back: BackUi? = null,
     /** Bumped on every jump the reader should follow (tap, chapter, section, slider, back to current): turns follow-scroll on. */
     val followRequest: Int = 0,
     val player: PlayerInfo? = null,
@@ -268,6 +277,10 @@ interface ReaderActions : PrepareActions, AudiobookSourceActions {
     fun nextSection()
     fun previousSection()
     fun jumpToSentence(sentenceId: Int)
+    /** To where the listening was before the last jumps; again: back to here. */
+    fun goBack()
+    /** The Back button is covered or has the focus: its time stands still meanwhile. */
+    fun holdBackOffer(isHeld: Boolean)
     /** A tap on a code/table/caption block or a heading block as a whole (file 04 §3.5). */
     fun tapBlock(blockIndex: Int)
     /** Book slider release at [fraction] 0–1. */

@@ -12,6 +12,10 @@
     <string name="reader_play_from_here">Play from here</string>
     <string name="reader_back_to_current">Back to current</string>
     <string name="reader_back_to_current_a11y">Back to current sentence</string>
+    <string name="page_short">p. %1$s</string>
+    <string name="reader_back_to_page">Back to p. %1$s</string>
+    <string name="reader_back_to_page_a11y">Back to page %1$s</string>
+    <string name="reader_back_offer_a11y">You can go back to page %1$s</string>
     <string name="reader_code_block_a11y">Code example</string>
     <string name="reader_table_block_a11y">Table</string>
     <string name="reader_figure_missing">This image couldn’t be shown. It’s on page %1$s of the PDF.</string>
@@ -81,6 +85,11 @@
     <string name="sleep_end_of_chapter">End of chapter</string>
     <string name="sheet_read_code">Read code &amp; tables aloud</string>
     <string name="sheet_read_footnotes">Read footnotes aloud</string>
+    <string name="sheet_read_aloud">Read aloud</string>
+    <string name="sheet_read_aloud_both">Footnotes on · code and tables on</string>
+    <string name="sheet_read_aloud_footnotes">Footnotes on · code and tables off</string>
+    <string name="sheet_read_aloud_code">Footnotes off · code and tables on</string>
+    <string name="sheet_read_aloud_none">Footnotes off · code and tables off</string>
     <string name="sheet_export">Export audiobook</string>
     <string name="sheet_export_sub">Pick the voice, quality and speed</string>
     <string name="sheet_export_needs_voice">Needs the voice</string>
@@ -99,6 +108,7 @@
     <string name="chapters_search_a11y">Find a chapter or section, search</string>
     <string name="chapters_clear">Clear search</string>
     <string name="chapters_empty">This PDF has no chapters or headings, so there’s nothing to list. The page numbers in the text show where you are.</string>
+    <string name="chapters_back">Back to where you were</string>
     <string name="chapters_no_match">No chapter or section matches “%1$s”.</string>
     <string name="chapters_row_a11y">%1$s, page %2$s</string>
     <string name="chapters_row_current_a11y">%1$s, page %2$s, current</string>
@@ -189,6 +199,16 @@
     <string name="reader_snack_audiobook_other_book">This audiobook belongs to another book.</string>
     <string name="reader_snack_audiobook_not_lectrice">This audiobook can’t follow the text, so it can’t be played here yet.</string>
     <string name="reader_snack_audiobook_failed">The audiobook couldn’t be opened.</string>
+
+    <!-- the page of the PDF, and bookmarks -->
+    <string name="page_error_missing">This PDF doesn’t have that page. Go back and pick another one.</string>
+    <string name="page_error_not_safe">This page couldn’t be drawn safely, so it was stopped. The text of the book is not affected.</string>
+    <string name="page_error_reader_missing">A part of Lectrice that reads PDFs is missing. Reinstall Lectrice and try again.</string>
+    <string name="page_error_memory">There isn’t enough free memory to show this page. Close other apps and try again.</string>
+    <string name="page_error_other">This page couldn’t be shown. Try again.</string>
+    <string name="bookmark_error_full">This book has 500 bookmarks, the most Lectrice keeps. Delete one to add another.</string>
+    <string name="bookmark_error_other">The bookmark couldn’t be saved. Try again.</string>
+
     <string name="reader_snack_computer_lost">Your computer isn’t reachable. The phone carries on by itself.</string>
     <string name="sheet_helper">Computer helper</string>
     <string name="sheet_helper_fix">Fix</string>

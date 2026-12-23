@@ -26,3 +26,13 @@ internal fun ErrorName.downloadFailedMessage(): Int = when (this) {
     // Everything else happens after the last byte (ModelInstaller.install).
     else -> R.string.download_install_failed
 }
+
+@StringRes
+internal fun ErrorName.backupMessage(): Int = when (this) {
+    ErrorName.BackupInvalid -> R.string.backup_error_invalid
+    ErrorName.BackupTooNew -> R.string.backup_error_too_new
+    ErrorName.FileUnreadable -> R.string.backup_error_unreadable
+    ErrorName.StorageFull -> R.string.backup_error_storage_full
+    ErrorName.StorageFailed -> R.string.backup_error_storage
+    else -> R.string.common_something_wrong
+}

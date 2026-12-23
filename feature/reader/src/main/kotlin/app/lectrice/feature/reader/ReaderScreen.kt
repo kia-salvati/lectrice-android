@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyListState
@@ -51,8 +52,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -77,6 +81,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.lectrice.core.designsystem.Banner
 import app.lectrice.core.designsystem.BannerAction
 import app.lectrice.core.designsystem.BannerKind
+import app.lectrice.core.designsystem.BesideOrStacked
 import app.lectrice.core.designsystem.HintTooltip
 import app.lectrice.core.designsystem.LectriceIcon
 import app.lectrice.core.designsystem.LectriceIconButton
@@ -227,6 +232,15 @@ fun ReaderScreen(
         snapshotFlow { chipDirection }.collect { if (it == null && !ui.follow && listState.layoutInfo.totalItemsCount > 0) ui.follow = true }
     }
 
+    // The Back button can only be used where it is seen.
+    val back = state.back
+    val backHeld = ui.sheet != ReaderSheet.None || ui.openFigure != null || (back?.isOffered == true && ui.backFocused)
+    LaunchedEffect(backHeld) { actions.holdBackOffer(backHeld) }
+    val goBack: () -> Unit = {
+        ui.follow = true
+        actions.goBack()
+    }
+
     // Snackbar messages (shown 4 s).
     LaunchedEffect(state.message) {
         if (state.message != null) {
@@ -309,7 +323,7 @@ fun ReaderScreen(
 
             if (ui.collapsed) ProgressLine(player?.bookPercent?.div(PERCENT) ?: 0f, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
 
-            ReaderBanners(state, actions, ui, abovePill, chipDirection) {
+            ReaderBanners(state, actions, ui, abovePill, chipDirection, goBack) {
                 ui.follow = true
                 scope.launch {
                     val blockIndex = state.currentBlockIndex ?: return@launch
@@ -335,14 +349,20 @@ fun ReaderScreen(
                 onDragUp = { ui.sheet = ReaderSheet.Player },
                 onExpand = { ui.collapsed = false },
                 onSetSpeed = actions::setSpeed,
+                back = back,
+                onGoBack = goBack,
                 onGestureUsed = actions::pillHintDone,
                 onBounds = { pill, _ -> ui.pillBounds = pill },
                 modifier = Modifier.align(Alignment.BottomStart).padding(bottom = navInset + PILL_BOTTOM),
             )
         }
 
+        // Said once for each jump, whichever view shows the button. It is always there: only a change is spoken.
+        val offer = back?.takeIf { it.isOffered }?.let { stringResource(R.string.reader_back_offer_a11y, it.pageLabel) }.orEmpty()
+        Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = offer })
+
         ListenLayer(state, actions, ui, scrubber, ::whenUnlocked)
-        ReaderSheets(state, actions, ui, scrubber, onPickAudiobook, exportPage)
+        ReaderSheets(state, actions, ui, scrubber, onPickAudiobook, goBack, exportPage)
         FigureLayer(ready?.blocks, ui, pictures)
 
         if (scrubber.open) {
@@ -353,9 +373,9 @@ fun ReaderScreen(
     }
 }
 
-/** What floats over the text: the voice-failed banner, the slow-phone tip, the back-to-current chip, the snackbar and the pill hint. */
+/** What floats over the text: the voice-failed banner, the slow-phone tip, the two ways back, the snackbar and the pill hint. */
 @Composable
-private fun BoxScope.ReaderBanners(state: ReaderUiState, actions: ReaderActions, ui: ReaderScreenState, abovePill: Dp, chipDirection: ChipDirection?, onBackToCurrent: () -> Unit) {
+private fun BoxScope.ReaderBanners(state: ReaderUiState, actions: ReaderActions, ui: ReaderScreenState, abovePill: Dp, chipDirection: ChipDirection?, onGoBack: () -> Unit, onBackToCurrent: () -> Unit) {
     val c = LectriceTheme.colors
     val density = LocalDensity.current
     val context = LocalContext.current
@@ -381,9 +401,15 @@ private fun BoxScope.ReaderBanners(state: ReaderUiState, actions: ReaderActions,
         }
     }
 
-    chipDirection?.let { direction ->
-        BackToCurrentChip(direction, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = abovePill), onBackToCurrent)
-    }
+    // Above the tip, and above each other where they don't fit side by side.
+    val aboveTip = abovePill + if (ui.tipHeight > 0.dp) ui.tipHeight + 8.dp else 0.dp
+    var chipsHeight by remember { mutableStateOf(0.dp) }
+    BesideOrStacked(
+        start = { state.back?.takeIf { it.isOffered }?.let { BackToPageChip(it.pageLabel, Modifier, onFocused = { focused -> ui.backFocused = focused }, onGoBack) } },
+        end = { chipDirection?.let { BackToCurrentChip(it, onBackToCurrent) } },
+        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = aboveTip).onSizeChanged { chipsHeight = with(density) { it.height.toDp() } },
+        gap = 8.dp,
+    )
 
     state.message?.let { message ->
         val text = when (message) {
@@ -393,7 +419,7 @@ private fun BoxScope.ReaderBanners(state: ReaderUiState, actions: ReaderActions,
             is ReaderMessage.SentenceSkipped -> stringResource(R.string.reader_snack_skipped)
             is ReaderMessage.AudiobookFailed -> stringResource(message.name.audiobookMessage())
         }
-        LectriceSnackbar(text, Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = abovePill))
+        LectriceSnackbar(text, Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = aboveTip + chipsHeight))
     }
 
     LaunchedEffect(playing, ui.collapsed, state.pillHintSeen, ui.sheet, ui.listenOpen) {
@@ -427,6 +453,7 @@ private fun ListenLayer(state: ReaderUiState, actions: ReaderActions, ui: Reader
                 onChapters = { ui.sheet = ReaderSheet.Chapters },
                 onMore = { ui.sheet = ReaderSheet.Player },
                 onHintDone = actions::listenHintDone,
+                onBackFocused = { ui.backFocused = it },
                 whenUnlocked = whenUnlocked,
             )
         },
@@ -448,7 +475,7 @@ private fun FigureLayer(blocks: List<ReaderBlock>?, ui: ReaderScreenState, pictu
 }
 
 @Composable
-private fun ReaderSheets(state: ReaderUiState, actions: ReaderActions, ui: ReaderScreenState, scrubber: ScrubberState, onPickAudiobook: () -> Unit, exportPage: @Composable (onBack: () -> Unit) -> Unit) {
+private fun ReaderSheets(state: ReaderUiState, actions: ReaderActions, ui: ReaderScreenState, scrubber: ScrubberState, onPickAudiobook: () -> Unit, onGoBack: () -> Unit, exportPage: @Composable (onBack: () -> Unit) -> Unit) {
     val player = state.player
     when (ui.sheet) {
         ReaderSheet.None -> Unit
@@ -472,8 +499,10 @@ private fun ReaderSheets(state: ReaderUiState, actions: ReaderActions, ui: Reade
             BackHandler { ui.sheet = ReaderSheet.None }
             ChaptersSheet(
                 outline = (state.content as? ReaderContent.Ready)?.outline.orEmpty(),
+                back = state.back,
                 search = actions::searchOutline,
                 onPick = { row -> ui.follow = true; actions.jumpToSentence(row.sentenceId); ui.sheet = ReaderSheet.None },
+                onBack = { onGoBack(); ui.sheet = ReaderSheet.None },
                 onDismiss = { ui.sheet = ReaderSheet.None },
             )
         }
@@ -546,11 +575,30 @@ private fun SlowPhoneTip(banner: ReaderBanner.SlowPhone, actions: ReaderActions,
     }
 }
 
-/** R2: right 16, 12 above the pill; 40 dp visible in a 48 dp target; ↓ or ↑. */
+/** R2: right 16, 12 above the pill; ↓ or ↑. */
 @Composable
-private fun BackToCurrentChip(direction: ChipDirection, modifier: Modifier, onClick: () -> Unit) {
+private fun BackToCurrentChip(direction: ChipDirection, onClick: () -> Unit) {
+    val icon = if (direction == ChipDirection.Down) LectriceIcons.ArrowDownward else LectriceIcons.ArrowUpward
+    FloatingChip(icon, stringResource(R.string.reader_back_to_current), stringResource(R.string.reader_back_to_current_a11y), Modifier, onClick = onClick)
+}
+
+/** After a jump, for 10 seconds: left 16, as high as "Back to current"; also above the Listen view's buttons. */
+@Composable
+internal fun BackToPageChip(pageLabel: String, modifier: Modifier, onFocused: (Boolean) -> Unit, onClick: () -> Unit) {
+    FloatingChip(
+        LectriceIcons.Undo,
+        stringResource(R.string.reader_back_to_page, pageLabel),
+        stringResource(R.string.reader_back_to_page_a11y, pageLabel),
+        modifier.onFocusChanged { onFocused(it.hasFocus) },
+        LectriceTheme.colors.accent,
+        onClick,
+    )
+}
+
+/** 40 dp visible in a 48 dp target. */
+@Composable
+private fun FloatingChip(icon: ImageVector, text: String, label: String, modifier: Modifier, tint: Color = LectriceTheme.colors.fg, onClick: () -> Unit) {
     val c = LectriceTheme.colors
-    val label = stringResource(R.string.reader_back_to_current_a11y)
     Box(modifier.height(48.dp), contentAlignment = Alignment.Center) {
         Row(
             Modifier
@@ -564,8 +612,8 @@ private fun BackToCurrentChip(direction: ChipDirection, modifier: Modifier, onCl
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LectriceIcon(if (direction == ChipDirection.Down) LectriceIcons.ArrowDownward else LectriceIcons.ArrowUpward, null, size = 20.dp)
-            Text(stringResource(R.string.reader_back_to_current), style = LectriceTheme.type.label)
+            LectriceIcon(icon, null, tint = tint, size = 20.dp)
+            Text(text, style = LectriceTheme.type.label, maxLines = 1)
         }
     }
 }

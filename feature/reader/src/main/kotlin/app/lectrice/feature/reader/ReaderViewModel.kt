@@ -78,6 +78,7 @@ class ReaderViewModel(
     private var order: PlaybackOrder? = null
     private var pageLabels: Map<Int, String> = emptyMap()
     private var chapterStarts: List<Int> = emptyList()
+    private val backOffer = BackOffer(playback.state.value.jumps, viewModelScope, onChange = ::publishBack)
 
     init {
         viewModelScope.launch { open() }
@@ -197,6 +198,8 @@ class ReaderViewModel(
             readAloud = playing.readAloud,
             audiobook = audiobook.ui(playing, state.value.voices),
         )
+        backOffer.onJumps(playing.jumps)
+        publishBack()
         state.update {
             it.copy(
                 currentSentenceId = sentenceId,
@@ -208,6 +211,12 @@ class ReaderViewModel(
                 content = (it.content as? ReaderContent.Ready)?.let { ready -> ready.copy(outline = ReaderModel.outline(opened, pageLabels, sentenceId)) } ?: it.content,
             )
         }
+    }
+
+    private fun publishBack() {
+        val target = playback.state.value.jumps.backTo?.let { order?.resolvePlayable(it) }
+        val page = target?.let { order?.sentence(it)?.pageIndex }
+        state.update { it.copy(back = page?.let { index -> BackUi(Pages.printedLabel(pageLabels, index), backOffer.isOpen) }) }
     }
 
     private var lastSkipped = 0
@@ -335,6 +344,13 @@ class ReaderViewModel(
 
     override fun jumpToSentence(sentenceId: Int) = jump(order?.resolvePlayable(sentenceId) ?: sentenceId)
 
+    override fun goBack() {
+        playback.goBack()
+        follow()
+    }
+
+    override fun holdBackOffer(isHeld: Boolean) = backOffer.hold(isHeld)
+
     override suspend fun figureBytes(imageId: String): ByteArray? = suspendRunCatching { library.figureImage(documentId, imageId) }.getOrNull()
 
     override fun tapBlock(blockIndex: Int) {
@@ -344,8 +360,10 @@ class ReaderViewModel(
 
     private fun jump(sentenceId: Int) {
         playback.jumpTo(sentenceId)
-        state.update { it.copy(followRequest = it.followRequest + 1) }
+        follow()
     }
+
+    private fun follow() = state.update { it.copy(followRequest = it.followRequest + 1) }
 
     override fun seekTo(fraction: Float) {
         val target = seekTarget(fraction) ?: return
@@ -379,7 +397,7 @@ class ReaderViewModel(
         val readAloud = change(settings.settings.value.readAloud)
         settings.update { it.copy(readAloud = readAloud) }
         playback.setReadAloud(readAloud)
-        state.update { it.copy(followRequest = it.followRequest + 1) }
+        follow()
     }
 
     override fun setSleep(timer: SleepTimer) = playback.setSleepTimer(timer)
