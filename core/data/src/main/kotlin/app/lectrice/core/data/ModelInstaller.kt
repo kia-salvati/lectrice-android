@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.storage.StorageManager
+import app.lectrice.core.model.DownloadNetwork
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.ModelInstallState
@@ -34,7 +35,7 @@ data class DownloadProgress(
     /** Bytes per second over the last 5 s; null in the first 3 s. */
     val bytesPerSecond: Long?,
     val state: ModelInstallState,
-    /** The user chose "Wait for Wi-Fi". */
+    /** "Wait for Wi-Fi", or nobody was asked about mobile data. */
     val wifiOnly: Boolean,
 )
 
@@ -108,16 +109,18 @@ class ModelInstaller(
         val spec = ModelSpec.entries.filter { downloadedBytes(it) > 0 && !models.isInstalled(it) }.maxByOrNull { partFile(it).lastModified() } ?: return null
         val done = downloadedBytes(spec)
         val paused = ModelInstallState.Downloading(done, spec.info.downloadBytes, paused = true, waitingForNetwork = false, waitingForWifi = false)
-        return DownloadProgress(spec, done, spec.info.downloadBytes, bytesPerSecond = null, paused, isWifiOnly(spec))
+        return DownloadProgress(spec, done, spec.info.downloadBytes, bytesPerSecond = null, paused, wifiOnly = networkChoice(spec) != DownloadNetwork.Any)
     }
 
-    /** "Wait for Wi-Fi" stands beside the part file, so it holds after a restart, too. */
-    private fun wifiOnlyMark(spec: ModelSpec): File = File(partsDir, "${spec.info.id}.wifi-only")
+    /** The answer about mobile data stands beside the part file, so it holds after a restart, too. */
+    private fun mark(spec: ModelSpec, network: DownloadNetwork): File =
+        File(partsDir, spec.info.id + if (network == DownloadNetwork.WifiOnly) ".wifi-only" else ".any-network")
 
-    fun isWifiOnly(spec: ModelSpec): Boolean = wifiOnlyMark(spec).exists()
+    /** Null: nobody was asked. */
+    fun networkChoice(spec: ModelSpec): DownloadNetwork? = DownloadNetwork.entries.firstOrNull { mark(spec, it).exists() }
 
-    private fun keepWifiOnly(spec: ModelSpec, wifiOnly: Boolean) {
-        if (wifiOnly) wifiOnlyMark(spec).createNewFile() else wifiOnlyMark(spec).delete()
+    private fun keep(spec: ModelSpec, network: DownloadNetwork) {
+        DownloadNetwork.entries.forEach { if (it == network) mark(spec, it).createNewFile() else mark(spec, it).delete() }
     }
 
     fun publish(progress: DownloadProgress?) {
@@ -128,13 +131,15 @@ class ModelInstaller(
      * Downloads (resuming), checks and installs. Suspends while there's no (allowed) network. Throws [LectriceError]:
      * `StorageFull`, `ModelChecksumMismatch` (after one retry), `ModelDownloadFailed` (refused, or [MAX_FAILED_TRIES] tries
      * without a new byte; the part file stays); any other name means the download is complete but couldn't be installed.
-     * Cancelling keeps the part file (pause); [discard] deletes it.
+     * Cancelling keeps the part file (pause); [discard] deletes it. [network] null: the answer given before, if there is one.
      */
-    suspend fun install(spec: ModelSpec, wifiOnly: Boolean) = installing.withLock { installLocked(spec, wifiOnly) }
+    suspend fun install(spec: ModelSpec, network: DownloadNetwork?) = installing.withLock { installLocked(spec, network) }
 
-    private suspend fun installLocked(spec: ModelSpec, wifiOnly: Boolean) {
+    private suspend fun installLocked(spec: ModelSpec, network: DownloadNetwork?) {
         partsDir.mkdirs()
-        storageErrors(spec) { keepWifiOnly(spec, wifiOnly) }
+        if (network != null) storageErrors(spec) { keep(spec, network) }
+        // Mobile data is used only after a yes.
+        val wifiOnly = networkChoice(spec) != DownloadNetwork.Any
         var mismatches = 0
         var failedTries = 0
         var backoff = FIRST_BACKOFF_MS
@@ -258,7 +263,7 @@ class ModelInstaller(
 
     fun discard(spec: ModelSpec) {
         partFile(spec).delete()
-        wifiOnlyMark(spec).delete()
+        DownloadNetwork.entries.forEach { mark(spec, it).delete() }
     }
 
     private suspend fun download(spec: ModelSpec, wifiOnly: Boolean) {

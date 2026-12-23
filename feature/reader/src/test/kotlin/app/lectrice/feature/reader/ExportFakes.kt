@@ -15,6 +15,7 @@ import app.lectrice.core.model.BlockKind
 import app.lectrice.core.model.CopyNotSaved
 import app.lectrice.core.model.Document
 import app.lectrice.core.model.DownloadInfo
+import app.lectrice.core.model.DownloadNetwork
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.ExportEstimate
 import app.lectrice.core.model.ExportRepository
@@ -88,14 +89,18 @@ internal class FakeModels(private val slowPhone: Boolean = false) : VoiceModelRe
     override val statuses = MutableStateFlow(listOf(ModelStatus(model, ModelInstallState.Installed, inUse = true)))
     override val download = MutableStateFlow<DownloadInfo?>(null)
     override fun refresh() = Unit
-    override fun startDownload(modelId: String, wifiOnly: Boolean) = Unit
+    var asks = false
+    val started = mutableListOf<Pair<String, DownloadNetwork?>>()
+    override fun needsNetworkChoice(modelId: String) = asks
+    override fun startDownload(modelId: String, network: DownloadNetwork?) {
+        started += modelId to network
+    }
     override fun pauseDownload() = Unit
     override fun resumeDownload(modelId: String) = Unit
     override fun cancelDownload(modelId: String) = Unit
     override suspend fun importArchive(uri: String, onRecognized: (VoiceModelInfo) -> Unit) = ModelImport(model, alreadyInstalled = false)
     override fun use(modelId: String) = Unit
     override suspend fun delete(modelId: String) = Unit
-    override fun isMetered() = false
     override suspend fun freeBytes() = 10_000_000_000
     override fun spaceNeeded(modelId: String) = 0L
     override fun rtf(modelId: String) = 0.5f

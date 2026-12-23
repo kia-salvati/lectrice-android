@@ -107,7 +107,7 @@ class ModelDownloadOverHttpTest {
     fun `the archive is redirected, downloaded, checked, unpacked and installed`() = runTest {
         val store = ModelStore(folder.root)
 
-        installer(store).install(spec, wifiOnly = false)
+        installer(store).install(spec, network = null)
 
         assertTrue(store.isInstalled(spec))
         assertTrue(File(store.dir(spec), spec.modelFile).isFile)
@@ -123,7 +123,7 @@ class ModelDownloadOverHttpTest {
         val installer = installer(store)
         val watching = CoroutineScope(Dispatchers.Unconfined).launch { installer.progress.collect { progress -> progress?.let { states += it.state } } }
 
-        installer.install(spec, wifiOnly = false)
+        installer.install(spec, network = null)
         watching.cancel()
 
         assertTrue(store.isInstalled(spec))
@@ -137,7 +137,7 @@ class ModelDownloadOverHttpTest {
         cutAt = spec.info.downloadBytes - 100_000
         staysOpen = true
 
-        installer(store).install(spec, wifiOnly = false)
+        installer(store).install(spec, network = null)
 
         assertTrue(store.isInstalled(spec))
         assertEquals(listOf(0L, spec.info.downloadBytes - 100_000), offsets)
@@ -151,7 +151,7 @@ class ModelDownloadOverHttpTest {
         val installer = installer(store)
         val watching = CoroutineScope(Dispatchers.Unconfined).launch { installer.progress.collect { progress -> progress?.let { states += it.state } } }
 
-        installer.install(spec, wifiOnly = false)
+        installer.install(spec, network = null)
         watching.cancel()
 
         assertTrue(store.isInstalled(spec))
@@ -162,12 +162,12 @@ class ModelDownloadOverHttpTest {
     @Test
     fun `a failure after the last byte is about the install, and a retry downloads nothing`() = runTest {
         val store = ModelStore(folder.root)
-        val failure = runCatching { installer(store) { _, _, _ -> throw IOException("read-only") }.install(spec, wifiOnly = false) }.exceptionOrNull()
+        val failure = runCatching { installer(store) { _, _, _ -> throw IOException("read-only") }.install(spec, network = null) }.exceptionOrNull()
 
         assertEquals(ErrorName.StorageFailed, (failure as LectriceError).name)
         assertFalse(store.isInstalled(spec))
 
-        installer(store).install(spec, wifiOnly = false)
+        installer(store).install(spec, network = null)
         assertTrue(store.isInstalled(spec))
         assertEquals("the second install starts from the finished download", listOf(0L), offsets)
     }

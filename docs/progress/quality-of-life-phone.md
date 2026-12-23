@@ -459,3 +459,10 @@ voice is installed, chosen, or loads after a failure; `WorkCenter` then goes on 
 **License texts** are loaded in pieces and no longer kept with the screen's state: the new list of the Rust libraries (`rust-crates.txt`, written by `scripts/licenses.mjs`) has 390 kB, near to what Android lets an app keep.
 
 Not seen on a phone yet: the new words in the sheet and on the export page, and the license page.
+
+## Mobile data only after a yes (2026-12-24)
+**Cause.** Only the first start of a download asked about mobile data. Going on with a paused one didn't, and since it works after a restart of the app that can be days later on another network. The export page never asked. "Wait for Wi-Fi" was kept beside
+the part file, but the other answer wasn't, so nobody could tell "yes" from "not asked".
+- Both answers are kept now (`<model>.wifi-only`, `<model>.any-network`), and `needsNetworkChoice` is the one question for all: the first start, Resume, Try again, and the export page. A download from 0.1.0 has no answer, so it asks.
+- **Without an answer a download uses Wi-Fi only.** One that began on Wi-Fi used to go on over mobile data when the Wi-Fi ended; now it says "Waiting for Wi-Fi". To use mobile data all the same: Pause, Resume, "Download now".
+- Untouched: an import from a file and the model that is in use need no network; the link to the computer is Wi-Fi by itself.

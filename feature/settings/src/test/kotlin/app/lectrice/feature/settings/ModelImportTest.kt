@@ -2,6 +2,7 @@ package app.lectrice.feature.settings
 
 import app.lectrice.core.model.AppSettings
 import app.lectrice.core.model.DownloadInfo
+import app.lectrice.core.model.DownloadNetwork
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.ModelImport
@@ -162,6 +163,23 @@ class ModelImportTest {
     }
 
     @Test
+    fun `going on asks about mobile data when nobody did, and stays on its page`() = runTest(dispatcher) {
+        val waiting = ModelInstallState.Downloading(4, 10, paused = true, waitingForNetwork = false, waitingForWifi = false)
+        models.statuses.value = listOf(ModelStatus(MODEL, waiting, inUse = false))
+        models.asks = true
+        val model = viewModel()
+        advanceUntilIdle()
+
+        model.resume(MODEL.id)
+        assertEquals(SetupDialog.MobileData(MODEL.id, MODEL.title, bytes = 6, resumes = true), model.uiState.value.dialog)
+        assertEquals(emptyList<String>(), models.asked)
+
+        model.confirmMobileData(DownloadNetwork.WifiOnly)
+        assertEquals(listOf("start fast WifiOnly"), models.asked)
+        assertEquals(emptyList<String>(), navigation.calls)
+    }
+
+    @Test
     fun `each card says how far its own download is`() = runTest(dispatcher) {
         val waiting = ModelInstallState.Downloading(25_000_000, 100_000_000, paused = true, waitingForNetwork = false, waitingForWifi = false)
         models.statuses.value = listOf(ModelStatus(MODEL, ModelInstallState.NotInstalled, inUse = false), ModelStatus(MODEL.copy(id = "small"), waiting, inUse = false))
@@ -198,7 +216,11 @@ private class FakeModels : VoiceModelRepository by unused() {
     override val statuses = MutableStateFlow(listOf(ModelStatus(MODEL, ModelInstallState.NotInstalled, inUse = false)))
     override val download = MutableStateFlow<DownloadInfo?>(null)
     val asked = mutableListOf<String>()
-    override fun startDownload(modelId: String, wifiOnly: Boolean) = Unit
+    var asks = false
+    override fun needsNetworkChoice(modelId: String) = asks
+    override fun startDownload(modelId: String, network: DownloadNetwork?) {
+        asked += "start $modelId $network"
+    }
     override fun resumeDownload(modelId: String) {
         asked += "resume $modelId"
     }
@@ -214,7 +236,6 @@ private class FakeModels : VoiceModelRepository by unused() {
         cancelled = true
         throw error
     }
-    override fun isMetered() = false
     override suspend fun freeBytes() = 1_000L
     override fun spaceNeeded(modelId: String) = 0L
     var rtf = 0.5f

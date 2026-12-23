@@ -11,6 +11,7 @@ import app.lectrice.core.data.ModelInstaller
 import app.lectrice.core.data.ModelSpec
 import app.lectrice.core.data.ModelStore
 import app.lectrice.core.model.DownloadInfo
+import app.lectrice.core.model.DownloadNetwork
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.ModelImport
@@ -93,8 +94,10 @@ class AndroidVoiceModels(
         }
     }
 
-    override fun startDownload(modelId: String, wifiOnly: Boolean) {
-        work.startDownload(spec(modelId), wifiOnly)
+    override fun needsNetworkChoice(modelId: String): Boolean = installer.isMetered() && installer.networkChoice(spec(modelId)) == null
+
+    override fun startDownload(modelId: String, network: DownloadNetwork?) {
+        work.startDownload(spec(modelId), network)
         refresh()
     }
 
@@ -103,7 +106,7 @@ class AndroidVoiceModels(
         refresh()
     }
 
-    override fun resumeDownload(modelId: String) = startDownload(modelId, installer.isWifiOnly(spec(modelId)))
+    override fun resumeDownload(modelId: String) = startDownload(modelId, network = null)
 
     override fun cancelDownload(modelId: String) {
         cancelDownload(spec(modelId))
@@ -154,8 +157,6 @@ class AndroidVoiceModels(
         models.delete(spec)
         refresh()
     }
-
-    override fun isMetered(): Boolean = installer.isMetered()
 
     override suspend fun freeBytes(): Long = withContext(Dispatchers.IO) { installer.freeBytes() }
 

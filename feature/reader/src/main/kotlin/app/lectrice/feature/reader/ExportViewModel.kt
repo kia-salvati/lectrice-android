@@ -9,6 +9,7 @@ import app.lectrice.core.model.AudiobookMode
 import app.lectrice.core.model.AudiobookRepository
 import app.lectrice.core.model.CopyNotSaved
 import app.lectrice.core.model.Document
+import app.lectrice.core.model.DownloadNetwork
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.ExportEstimate
 import app.lectrice.core.model.ExportRepository
@@ -111,11 +112,15 @@ data class ExportUiState(
     val rangeFrom: Int = 0,
     val rangeTo: Int = 0,
     val confirmCancel: Boolean = false,
+    /** The voice model whose download would use mobile data. */
+    val askMobileData: MobileDataQuestion? = null,
     val message: ExportMessage? = null,
     /** The open book is set to play from its audiobook file. */
     val isListeningFromFile: Boolean = false,
     val voiceSample: VoiceSampleState = VoiceSampleState(),
 )
+
+data class MobileDataQuestion(val modelId: String, val modelTitle: String, val bytes: Long)
 
 /** The export page's snackbar. */
 sealed interface ExportMessage {
@@ -137,6 +142,8 @@ interface ExportActions {
     fun playSample(voiceId: String)
     fun setModel(modelId: String)
     fun downloadModel(modelId: String)
+    fun confirmMobileData(network: DownloadNetwork)
+    fun dismissMobileData()
     fun setSpeed(speed: PlaybackSpeed)
     fun setReadSkipped(readSkipped: Boolean)
     fun setReadFootnotes(readFootnotes: Boolean)
@@ -426,7 +433,20 @@ class ExportViewModel(
         recompute()
     }
 
-    override fun downloadModel(modelId: String) = models.startDownload(modelId, wifiOnly = false)
+    override fun downloadModel(modelId: String) {
+        val status = models.statuses.value.firstOrNull { it.model.id == modelId } ?: return
+        if (!models.needsNetworkChoice(modelId)) return models.startDownload(modelId, network = null)
+        val done = (status.state as? ModelInstallState.Downloading)?.doneBytes ?: 0
+        state.update { it.copy(askMobileData = MobileDataQuestion(modelId, status.model.title, status.model.downloadBytes - done)) }
+    }
+
+    override fun confirmMobileData(network: DownloadNetwork) {
+        val question = state.value.askMobileData ?: return
+        dismissMobileData()
+        models.startDownload(question.modelId, network)
+    }
+
+    override fun dismissMobileData() = state.update { it.copy(askMobileData = null) }
 
     override fun setSpeed(speed: PlaybackSpeed) {
         state.update { it.copy(speed = speed) }

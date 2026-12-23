@@ -66,6 +66,7 @@ import app.lectrice.core.designsystem.LectriceTextButton
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.LinearProgress
 import app.lectrice.core.designsystem.PrimaryButton
+import app.lectrice.core.designsystem.MobileDataDialog
 import app.lectrice.core.designsystem.RadioMark
 import app.lectrice.core.designsystem.SecondaryButton
 import app.lectrice.core.designsystem.SpeedControl
@@ -91,6 +92,7 @@ fun ExportPage(state: ExportUiState, actions: ExportActions, onBack: () -> Unit,
     val page = state.page
     BackHandler {
         when {
+            state.askMobileData != null -> actions.dismissMobileData()
             list != null -> list = null
             page is ExportPage.Part -> actions.backToChoose()
             else -> onBack()
@@ -166,6 +168,7 @@ fun ExportPage(state: ExportUiState, actions: ExportActions, onBack: () -> Unit,
                 onDismiss = { list = null },
             )
         }
+        state.askMobileData?.let { MobileDataDialog(it.modelTitle, it.bytes, onAnswer = actions::confirmMobileData, onDismiss = actions::dismissMobileData) }
         if (state.confirmCancel) {
             LectriceDialog(stringResource(R.string.export_cancel_title), stringResource(R.string.export_cancel_body), onDismiss = actions::dismissCancel) {
                 LectriceTextButton(stringResource(R.string.export_cancel_keep), actions::dismissCancel)

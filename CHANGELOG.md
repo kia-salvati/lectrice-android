@@ -29,6 +29,7 @@ Uses the core 0.5.0.
 - **A chapter that waits to be prepared no longer costs battery** when no voice can be loaded, the phone is full, or the book is gone. Lectrice tried again every second for as long as the phone was
   charging. Now it says what it waits for, stops, and goes on by itself when the voice is there or the app is opened. An export whose voice is missing does the same.
 - **Voice downloads:** a complete one is finished as soon as every byte is there, a stuck one goes on by itself, and one that was cut off by closing the app can be continued or cancelled.
+- **Mobile data:** a voice download uses it only after you said yes. Lectrice also asks before a paused download goes on, and on the export page. Without an answer it waits for Wi-Fi.
 - A voice that needs more memory than is free is refused with a message.
 - The place is saved when a sentence starts. A full phone that can't save it says so.
 - An audiobook file that was deleted or moved is named, and the phone's own voice can go on at the same sentence.

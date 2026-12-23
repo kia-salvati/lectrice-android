@@ -1,5 +1,6 @@
 package app.lectrice.feature.reader
 
+import app.lectrice.core.model.DownloadNetwork
 import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.CopyNotSaved
 import app.lectrice.core.model.ErrorName
@@ -18,6 +19,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -38,8 +40,8 @@ class ExportViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun TestScope.viewModel(exports: FakeExports, settings: FakeSettings = FakeSettings()): ExportViewModel {
-        val model = ExportViewModel(document, exports, FakeModels(), FakeVoices(), playback, settings, platform, audiobooks)
+    private fun TestScope.viewModel(exports: FakeExports, settings: FakeSettings = FakeSettings(), models: FakeModels = FakeModels()): ExportViewModel {
+        val model = ExportViewModel(document, exports, models, FakeVoices(), playback, settings, platform, audiobooks)
         advanceUntilIdle()
         return model
     }
@@ -222,6 +224,26 @@ class ExportViewModelTest {
 
         assertEquals(listOf("e1"), exports.resumed)
         assertEquals(1, platform.workStarts)
+    }
+
+    @Test
+    fun `a voice model is downloaded over mobile data only after a yes`() = runTest(dispatcher) {
+        val models = FakeModels()
+        val model = viewModel(FakeExports(), models = models)
+        model.downloadModel("fast")
+        assertEquals(listOf<Pair<String, DownloadNetwork?>>("fast" to null), models.started)
+
+        models.started.clear()
+        models.asks = true
+        model.downloadModel("fast")
+        model.dismissMobileData()
+        model.downloadModel("fast")
+        assertEquals(MobileDataQuestion("fast", "Fast · Test Model v1", 100_000_000), model.uiState.value.askMobileData)
+        assertEquals(0, models.started.size)
+
+        model.confirmMobileData(DownloadNetwork.WifiOnly)
+        assertEquals(listOf<Pair<String, DownloadNetwork?>>("fast" to DownloadNetwork.WifiOnly), models.started)
+        assertNull(model.uiState.value.askMobileData)
     }
 
     @Test

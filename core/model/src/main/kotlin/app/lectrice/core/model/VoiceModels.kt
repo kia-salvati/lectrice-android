@@ -68,6 +68,9 @@ object SpeechPace {
     fun keepsUp(rtf: Float, speed: PlaybackSpeed = PlaybackSpeed.X1): Boolean = rtf * speed.rate <= MAX_LOAD
 }
 
+/** The answer to "You're on mobile data". Without one a download uses Wi-Fi only. */
+enum class DownloadNetwork { WifiOnly, Any }
+
 /** The voice models: what's installed and in use, downloads, switching and deleting (files 01, 11 §3.2). */
 interface VoiceModelRepository {
     val statuses: StateFlow<List<ModelStatus>>
@@ -75,10 +78,13 @@ interface VoiceModelRepository {
 
     fun refresh()
 
-    /** One download at a time: another one that runs is paused. */
-    fun startDownload(modelId: String, wifiOnly: Boolean)
+    /** Mobile data is in use now and nobody was asked about it for this model's download: ask before it starts or goes on. */
+    fun needsNetworkChoice(modelId: String): Boolean
 
-    /** Goes on with what is there of the model, also after a restart of the app, and still waits for Wi-Fi if that was chosen. */
+    /** One download at a time: another one that runs is paused. [network] null: nobody was asked; an answer given before holds. */
+    fun startDownload(modelId: String, network: DownloadNetwork?)
+
+    /** Goes on with what is there of the model, also after a restart of the app, and keeps to the answer about mobile data. */
     fun resumeDownload(modelId: String)
 
     fun pauseDownload()
@@ -97,8 +103,6 @@ interface VoiceModelRepository {
     fun use(modelId: String)
 
     suspend fun delete(modelId: String)
-
-    fun isMetered(): Boolean
 
     suspend fun freeBytes(): Long
 

@@ -9,6 +9,7 @@ import app.lectrice.core.data.EngineHost
 import app.lectrice.core.data.Log
 import app.lectrice.core.data.ModelInstaller
 import app.lectrice.core.data.ModelSpec
+import app.lectrice.core.model.DownloadNetwork
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.ExportStatus
 import app.lectrice.core.model.LectriceError
@@ -61,9 +62,10 @@ class WorkCenter(
 
     /**
      * Starts or resumes a model download (file 01 §3.4); another model's is paused for it, unless that is being installed already.
-     * [wifiOnly]: "Wait for Wi-Fi".
+     * [network] null: nobody was asked about mobile data now.
      */
-    fun startDownload(spec: ModelSpec, wifiOnly: Boolean) {
+    fun startDownload(spec: ModelSpec, network: DownloadNetwork?) {
+        val wifiOnly = (network ?: installer.networkChoice(spec)) != DownloadNetwork.Any
         val running = installer.progress.value?.takeIf { isDownloading }
         if (running != null && (running.spec == spec || running.state == ModelInstallState.Installing)) return
         downloadJob?.cancel()
@@ -71,7 +73,7 @@ class WorkCenter(
         installer.publish(DownloadProgress(spec, installer.downloadedBytes(spec), spec.info.downloadBytes, null, ModelInstallState.Downloading(installer.downloadedBytes(spec), spec.info.downloadBytes, false, false, false), wifiOnly))
         downloadJob = scope.launch {
             try {
-                installer.install(spec, wifiOnly)
+                installer.install(spec, network)
                 installer.publish(DownloadProgress(spec, spec.info.downloadBytes, spec.info.downloadBytes, null, ModelInstallState.Installed, wifiOnly))
                 if (engine.activeModel() == spec || settings.settings.value.activeModelId == null) settings.update { it.copy(activeModelId = spec.info.id) }
                 engine.modelChanged()

@@ -58,6 +58,7 @@ import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.LinearProgress
 import app.lectrice.core.designsystem.PlayButton
 import app.lectrice.core.designsystem.PrimaryButton
+import app.lectrice.core.designsystem.MobileDataDialog
 import app.lectrice.core.designsystem.RadioMark
 import app.lectrice.core.designsystem.SecondaryButton
 import app.lectrice.core.designsystem.SheetBottomSpacer
@@ -224,14 +225,7 @@ private fun SetupDialogView(dialog: SetupDialog, actions: ModelSetupActions) {
     val c = LectriceTheme.colors
     BackHandler(onBack = actions::dismissDialog)
     when (dialog) {
-        is SetupDialog.MobileData -> LectriceDialog(
-            title = stringResource(R.string.metered_title),
-            body = stringResource(R.string.metered_body, dialog.modelTitle, Sizes.format(dialog.downloadBytes)),
-            onDismiss = actions::dismissDialog,
-        ) {
-            LectriceTextButton(stringResource(R.string.metered_wait), { actions.confirmMobileData(true) })
-            LectriceTextButton(stringResource(R.string.metered_now), { actions.confirmMobileData(false) })
-        }
+        is SetupDialog.MobileData -> MobileDataDialog(dialog.modelTitle, dialog.bytes, onAnswer = actions::confirmMobileData, onDismiss = actions::dismissDialog)
         is SetupDialog.Delete -> LectriceDialog(
             title = stringResource(R.string.model_delete_title, dialog.name),
             body = stringResource(R.string.model_delete_body),

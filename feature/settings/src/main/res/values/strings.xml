@@ -183,10 +183,6 @@
     <string name="choose_import">Import from a file…</string>
     <string name="choose_importing">Checking and installing the file…</string>
     <string name="choose_importing_model">Installing %1$s…</string>
-    <string name="metered_title">You’re on mobile data</string>
-    <string name="metered_body">This download (%1$s) is %2$s and may use your data plan. If you wait for Wi-Fi, it starts by itself when you connect.</string>
-    <string name="metered_wait">Wait for Wi-Fi</string>
-    <string name="metered_now">Download now</string>
     <string name="import_failed_title">This file isn’t a Lectrice voice model.</string>
     <string name="import_failed_body">Pick the .tar.bz2 file you downloaded for Lectrice. If this is that file, its download may be incomplete: download it again.</string>
     <string name="import_install_failed">The voice couldn’t be installed from this file. Restart Lectrice and try again.</string>

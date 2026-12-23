@@ -1,10 +1,13 @@
 package app.lectrice.core.data
 
+import app.lectrice.core.model.DownloadNetwork
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.ModelInstallState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
@@ -30,10 +33,10 @@ class ModelInstallerTest {
     @get:Rule val folder = TemporaryFolder()
     private val spec = ModelSpec.Fast
 
-    private class Device : InstallerDevice {
+    private class Device(var onMobileData: Boolean = false) : InstallerDevice {
         override fun freeBytes() = Long.MAX_VALUE / 2
-        override fun isMetered() = false
-        override fun hasNetwork(wifiOnly: Boolean) = true
+        override fun isMetered() = onMobileData
+        override fun hasNetwork(wifiOnly: Boolean) = !(wifiOnly && onMobileData)
     }
 
     /** Answers each request with the next of [answers] (status, body), recording the Range header asked for. */
@@ -55,8 +58,8 @@ class ModelInstallerTest {
         }
     }
 
-    private fun installer(server: Server, unpacked: MutableList<ModelSpec> = mutableListOf()) =
-        ModelInstaller(ModelStore(folder.root), Device(), server::connect, unpack = { _, spec, _ -> unpacked += spec })
+    private fun installer(server: Server, unpacked: MutableList<ModelSpec> = mutableListOf(), device: Device = Device()) =
+        ModelInstaller(ModelStore(folder.root), device, server::connect, unpack = { _, spec, _ -> unpacked += spec })
 
     private suspend fun failure(block: suspend () -> Unit): ErrorName {
         try {
@@ -75,7 +78,7 @@ class ModelInstallerTest {
         val installer = installer(server, unpacked)
         installer.partFile(spec).apply { parentFile.mkdirs() }.writeBytes(ByteArray(5))
 
-        val name = failure { installer.install(spec, wifiOnly = false) }
+        val name = failure { installer.install(spec, network = null) }
 
         assertEquals(ErrorName.ModelChecksumMismatch, name)
         // Each copy is continued while it grows, and given up when the server has no more for it.
@@ -89,7 +92,7 @@ class ModelInstallerTest {
         val interrupted = installer(Server(listOf(HttpURLConnection.HTTP_FORBIDDEN to ByteArray(0))))
         assertNull(interrupted.progress.value)
         interrupted.partFile(ModelSpec.Small).apply { parentFile.mkdirs() }.writeBytes(ByteArray(5))
-        failure { interrupted.install(ModelSpec.Small, wifiOnly = true) }
+        failure { interrupted.install(ModelSpec.Small, DownloadNetwork.WifiOnly) }
 
         val restarted = installer(Server(emptyList()))
         val left = restarted.progress.value!!
@@ -98,7 +101,25 @@ class ModelInstallerTest {
 
         restarted.discard(ModelSpec.Small)
         val again = installer(Server(emptyList()))
-        assertEquals(null to false, again.progress.value to again.isWifiOnly(ModelSpec.Small))
+        assertEquals(null to null, again.progress.value to again.networkChoice(ModelSpec.Small))
+    }
+
+    /** A download from version 0.1.0, which kept no answer, or one that began on Wi-Fi. */
+    @Test
+    fun `mobile data is used only after a yes, and the yes holds after a restart`() = runTest {
+        val server = Server(listOf(HttpURLConnection.HTTP_FORBIDDEN to ByteArray(0)))
+        val device = Device(onMobileData = true)
+        val unasked = launch { installer(server, device = device).install(spec, network = null) }
+        delay(60_000)
+        assertEquals(0, server.ranges.size)
+        unasked.cancelAndJoin()
+
+        failure { installer(server, device = device).install(spec, DownloadNetwork.Any) }
+        assertEquals(1, server.ranges.size)
+        val restarted = installer(server, device = device)
+        assertEquals(DownloadNetwork.Any, restarted.networkChoice(spec))
+        failure { restarted.install(spec, network = null) }
+        assertEquals(2, server.ranges.size)
     }
 
     @Test
@@ -118,7 +139,7 @@ class ModelInstallerTest {
         val installer = installer(server)
         installer.partFile(spec).apply { parentFile.mkdirs() }.writeBytes(ByteArray(5))
 
-        val name = failure { installer.install(spec, wifiOnly = false) }
+        val name = failure { installer.install(spec, network = null) }
 
         assertEquals(ErrorName.ModelChecksumMismatch, name)
         assertEquals(listOf("bytes=5-", null, "bytes=20-"), server.ranges)
@@ -134,7 +155,7 @@ class ModelInstallerTest {
         val installer = installer(server)
         installer.partFile(spec).apply { parentFile.mkdirs() }.writeBytes(ByteArray(5))
 
-        val name = failure { installer.install(spec, wifiOnly = false) }
+        val name = failure { installer.install(spec, network = null) }
 
         assertEquals(ErrorName.ModelDownloadFailed, name)
         assertEquals(List(8) { "bytes=5-" }, server.ranges)
@@ -151,7 +172,7 @@ class ModelInstallerTest {
         installer.publish(DownloadProgress(spec, 0, spec.info.downloadBytes, null, ModelInstallState.NotInstalled, wifiOnly = false))
         val watching = CoroutineScope(Dispatchers.Unconfined).launch { installer.progress.collect { progress -> progress?.let { states += it.state } } }
 
-        val name = failure { installer.install(spec, wifiOnly = false) }
+        val name = failure { installer.install(spec, network = null) }
         watching.cancel()
 
         assertEquals(ErrorName.ModelChecksumMismatch, name)
@@ -167,7 +188,7 @@ class ModelInstallerTest {
         val downloading = ModelInstallState.Downloading(1, spec.info.downloadBytes, paused = false, waitingForNetwork = false, waitingForWifi = false)
         installer.publish(DownloadProgress(spec, 1, spec.info.downloadBytes, bytesPerSecond = 1_000, downloading, wifiOnly = false))
         installer.partFile(spec).apply { parentFile.mkdirs() }.let { RandomAccessFile(it, "rw").use { file -> file.setLength(spec.info.downloadBytes) } }
-        installer.install(spec, wifiOnly = false)
+        installer.install(spec, network = null)
 
         val shown = installer.progress.value!!
         assertEquals(ModelInstallState.Installing to null, shown.state to shown.bytesPerSecond)
@@ -192,7 +213,7 @@ class ModelInstallerTest {
     fun `server errors are retried, then the download fails`() = runTest {
         val server = Server(listOf(HttpURLConnection.HTTP_UNAVAILABLE to ByteArray(0)))
 
-        val name = failure { installer(server).install(spec, wifiOnly = false) }
+        val name = failure { installer(server).install(spec, network = null) }
 
         assertEquals(ErrorName.ModelDownloadFailed, name)
         assertEquals(8, server.ranges.size)

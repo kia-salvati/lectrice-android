@@ -3,6 +3,7 @@ package app.lectrice.feature.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.lectrice.core.model.DownloadInfo
+import app.lectrice.core.model.DownloadNetwork
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.ModelInstallState
@@ -70,8 +71,8 @@ data class DownloadUi(
 )
 
 sealed interface SetupDialog {
-    /** S2b: "You're on mobile data". */
-    data class MobileData(val modelId: String, val modelTitle: String, val downloadBytes: Long) : SetupDialog
+    /** S2b: "You're on mobile data". [bytes]: what is still to come; [resumes] a download that is there in part. */
+    data class MobileData(val modelId: String, val modelTitle: String, val bytes: Long, val resumes: Boolean) : SetupDialog
 
     /** T2c: confirm deleting a model that isn't in use. */
     data class Delete(val modelId: String, val name: String, val bytes: Long) : SetupDialog
@@ -112,7 +113,7 @@ interface ModelSetupActions {
     fun skip()
     fun select(modelId: String)
     fun download(modelId: String)
-    fun confirmMobileData(waitForWifi: Boolean)
+    fun confirmMobileData(network: DownloadNetwork)
     fun pause()
     /** Also after a failed download, and after a restart of the app. */
     fun resume(modelId: String)
@@ -235,29 +236,39 @@ class ModelSetupViewModel(
                 state.update { it.copy(dialog = SetupDialog.ImportFailed(ErrorName.StorageFull, needed, card.title)) }
                 return@launch
             }
-            if (models.isMetered()) state.update { it.copy(dialog = SetupDialog.MobileData(modelId, card.title, card.downloadBytes)) } else start(modelId, wifiOnly = false)
+            if (models.needsNetworkChoice(modelId)) askAboutMobileData(card, resumes = false) else start(modelId, network = null)
         }
     }
 
-    private fun start(modelId: String, wifiOnly: Boolean) {
+    private fun askAboutMobileData(card: ModelCard, resumes: Boolean) {
+        val done = (card.state as? ModelInstallState.Downloading)?.doneBytes ?: 0
+        state.update { it.copy(dialog = SetupDialog.MobileData(card.id, card.title, card.downloadBytes - done, resumes)) }
+    }
+
+    private fun start(modelId: String, network: DownloadNetwork?) {
         settings.update { it.copy(firstRunDone = true) }
         imported = null
         state.update { it.copy(ready = false) }
-        models.startDownload(modelId, wifiOnly)
+        models.startDownload(modelId, network)
         navigation.toDownload()
     }
 
-    override fun confirmMobileData(waitForWifi: Boolean) {
+    override fun confirmMobileData(network: DownloadNetwork) {
         val dialog = state.value.dialog as? SetupDialog.MobileData ?: return
         state.update { it.copy(dialog = null) }
-        start(dialog.modelId, waitForWifi)
+        if (dialog.resumes) resumeWith(dialog.modelId, network) else start(dialog.modelId, network)
     }
 
     override fun pause() = models.pauseDownload()
 
     override fun resume(modelId: String) {
+        val card = state.value.cards.firstOrNull { it.id == modelId }
+        if (card != null && models.needsNetworkChoice(modelId)) askAboutMobileData(card, resumes = true) else resumeWith(modelId, network = null)
+    }
+
+    private fun resumeWith(modelId: String, network: DownloadNetwork?) {
         imported = null
-        models.resumeDownload(modelId)
+        if (network == null) models.resumeDownload(modelId) else models.startDownload(modelId, network)
     }
 
     override fun cancel(modelId: String) = models.cancelDownload(modelId)
