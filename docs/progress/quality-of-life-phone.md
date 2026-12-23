@@ -415,9 +415,22 @@ with two part files they would have meant the other model. The download page too
 - **P14-13:** the player's tip begins at 0.95 s of work per second of speech, the card and Prepare looked for more than 1. In between (the tester's log has 0.96 and 0.98) they contradicted each other. `SpeechPace` is the one answer. The cards say "Fast enough for 1× on this phone" or "Not always fast enough for 1×…".
 - **P14-14:** the row "Prepare while charging" was hidden on a phone that was measured as fast enough, also when the tip had just asked for a chapter. What was asked for is always shown now. The message itself was there for 4 s; it says now where to look.
 
-**To check on a phone:** the banner and its button at 360 dp with 200 % letters; the export page after the file was deleted with another app, and Storage; each switch by its words, and with TalkBack; three PDFs in a row, two of them bad, with the sheet; the import row at the
-phone's letter size; a book opened and played on a full phone;
-Settings → Voice model: end the app while Small downloads and while it is paused, then Resume, and once more with Cancel; the same with the download page open and the app ended in the background; a second model with a part file; the cards at 360 dp with 200 % letters; the
-library scrolled under the clock; a text file picked as an audiobook; "Prepare this chapter" from the tip, then the row in ⋯.
+**Not checked on a phone:** TalkBack by ear, a book opened and played on a full phone.
 
-Gates: 348 JVM tests, lint (0 errors) in every module touched. No Rust of this repo was changed. Nothing of this was seen on a phone yet.
+Gates: 351 JVM tests, lint (0 errors) in every module touched. No Rust of this repo was changed.
+
+**Seen on the Galaxy S10+ (2026-12-24)**, debug app, invented books, voices from the local mock server. The app's data was put aside before and back afterwards, byte for byte.
+- **P14-8:** Small, ended by a force-stop while it ran and while it was paused: "Paused", and Resume asks for the next byte. Cancel leaves no part file, also after another start. With part files of two models each button means its own.
+- **P14-9:** ended in the background with the download page open: the same page, paused. After Cancel the voices, or the first choice when none is installed.
+- **P14-3:** the banner (also at 360 dp with 200 % letters), Play, the export page, Storage; "Use this phone's voice" goes on at the same sentence. The file was deleted over USB debugging.
+- **P14-4:** the words switch the switch in Settings (5), "Read aloud" (2), the export page (2) and the computer helper (1 of 2: the one before a computer is paired was not seen). In the accessibility tree each is one thing with its state.
+- **P14-5, 6, 7, 10, 11, 12, 14:** as described above. The words of a search stay for "Find" until "Chapters" is opened.
+- **P14-13:** the card with 0.95 and 0.97 written into the measured number; the player's tip only at 1.5×.
+- **The place** in a list of two-word sentences at 2×, three force-stops: the sentence that was heard last.
+
+**Found there and fixed**
+- After a force-stop during the *first* download the library said "Voice not installed" and led to an empty choice. Setting up the computer helper at each start calls `EngineHost.modelChanged`, and that forgot the download. The state without an engine
+  now always comes from one place. The banner says "Voice download paused", and the reader's "Voice not installed" leads to the download, too.
+- A second model's paused card had no words, only its bar. While a finished download was checked, its last speed was still shown.
+
+**Seen, not changed:** a chapter waits to be prepared, the phone charges and no engine can be loaded (here: the voice was taken away by hand): the work service tries again every second and stays in the foreground.
