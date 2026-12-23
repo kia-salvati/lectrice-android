@@ -15,12 +15,21 @@
     <string name="backup_error_storage_full">Your phone is out of space. Free up space and try again.</string>
     <string name="backup_error_storage">The backup couldn’t be written there. Try again, or save it in another folder.</string>
 
+    <string name="backup_error_make">Lectrice couldn’t put the backup together. Try again.</string>
+    <string name="backup_error_cancelled">You stopped it while the file was being written.</string>
+    <string name="backup_file_unchanged">The file you chose is as it was before.</string>
+    <string name="backup_file_kept">The file you chose may be damaged now. Lectrice kept a copy of what was in it. Tap “Save the older backup…” to put it in a file again.</string>
     <string name="backup_error_open">The backup couldn’t be opened. Try again.</string>
     <string name="backup_error_restore_full">Not everything could be restored: your phone is out of space. Free up space, then press Restore again.</string>
     <string name="backup_error_restore">Not everything could be restored. Press Restore again. What came back already stays.</string>
     <string name="backup_title">Backup</string>
     <string name="backup_save">Save a backup…</string>
     <string name="backup_save_sub">Places, bookmarks, names and settings. No PDFs.\nThe file shows which books you read.</string>
+    <string name="backup_save_older">Save the older backup…</string>
+    <string name="backup_save_older_sub">A new backup couldn’t be saved over it. Lectrice kept a copy until your next backup.</string>
+    <string name="backup_older_saved_title">Older backup saved</string>
+    <string name="backup_older_saved">It is in the file you chose.</string>
+    <string name="backup_cancelling">Cancelling…</string>
     <string name="backup_restore">Restore…</string>
     <string name="backup_restore_sub">From a file made by Lectrice on any device</string>
     <string name="backup_saved_title">Backup saved</string>

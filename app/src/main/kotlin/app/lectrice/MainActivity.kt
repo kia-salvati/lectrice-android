@@ -68,7 +68,7 @@ import app.lectrice.feature.settings.ModelSetupNavigation
 import app.lectrice.feature.settings.ModelSetupViewModel
 import app.lectrice.feature.settings.SettingsNavigation
 import app.lectrice.feature.settings.SettingsScreen
-import app.lectrice.feature.settings.BackupViewModel
+import app.lectrice.feature.settings.BackupPickers
 import app.lectrice.feature.settings.SettingsViewModel
 import app.lectrice.feature.settings.StorageNavigation
 import app.lectrice.feature.settings.StorageScreen
@@ -341,18 +341,24 @@ private fun SettingsRoute(navigator: Navigator, container: AppContainer) {
     }
     LaunchedEffect(viewModel) { viewModel.refresh() }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val backup: BackupViewModel = viewModel { BackupViewModel(container.backups, container.settings, container.library, container.playback, container.scope) }
+    val backup = container.backup
     val step by backup.step.collectAsStateWithLifecycle()
+    val hasOlderBackup by backup.hasOlder.collectAsStateWithLifecycle()
     val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BACKUP_MIME)) { uri -> uri?.let { backup.save(it.toString()) } }
+    val saveOlderBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BACKUP_MIME)) { uri -> uri?.let { backup.saveOlder(it.toString()) } }
     val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { backup.open(it.toString()) } }
     SettingsScreen(
         state,
         viewModel,
         onBack = { navigator.pop() },
         backup = step,
+        hasOlderBackup = hasOlderBackup,
         backupActions = backup,
-        onSaveBackup = { saveBackup.launch("Lectrice backup ${LocalDate.now()}.json") },
-        onRestoreBackup = { openBackup.launch(arrayOf(ANY_MIME)) },
+        backupPickers = BackupPickers(
+            onSave = { saveBackup.launch("Lectrice backup ${LocalDate.now()}.json") },
+            onRestore = { openBackup.launch(arrayOf(ANY_MIME)) },
+            onSaveOlder = { saveOlderBackup.launch("Lectrice older backup.json") },
+        ),
     )
 }
 

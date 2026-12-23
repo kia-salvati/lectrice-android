@@ -78,10 +78,34 @@ data class RestoreReport(
     val settings: BackupSettings?,
 )
 
-/** Files are named by a content URI from the system's dialogs. Every call may throw [LectriceError]. */
+/** The file a backup should have gone into, after it wasn't saved. */
+enum class UnsavedFile {
+    /** It was new, and is deleted. */
+    Gone,
+
+    /** What was in it before still is. */
+    Unchanged,
+
+    /** It may be damaged. What was in it is kept in the app: [BackupRepository.saveOlder]. */
+    Kept,
+}
+
+/** [isMade]: the backup itself was ready, and the file was the problem. */
+class BackupNotSaved(name: ErrorName, val file: UnsavedFile, val isMade: Boolean = true, cause: Throwable? = null) : LectriceError(name, cause)
+
+/**
+ * Files are named by a content URI from the system's dialogs. Every call may throw [LectriceError]. Cancelling [save], [saveOlder]
+ * and [open] works at any time, also while another app doesn't answer; one that never does ends them after a while.
+ */
 interface BackupRepository {
-    /** Writes the backup to [uri]. A failure leaves no half file there. */
+    /** Writes the backup to [uri], which may be an older one. Throws [BackupNotSaved]; also when it was cancelled and the older one had to be [UnsavedFile.Kept]. */
     suspend fun save(uri: String, settings: BackupSettings): SavedBackup
+
+    /** An older backup that a failed [save] had to keep in the app. It goes with the next backup that is saved. */
+    suspend fun hasOlder(): Boolean
+
+    /** Writes it to [uri]. Throws as [save]. */
+    suspend fun saveOlder(uri: String)
 
     /** `BackupInvalid`, `BackupTooNew` or `FileUnreadable` when it can't be used. Changes nothing. */
     suspend fun open(uri: String): OpenedBackup

@@ -18,7 +18,6 @@ import app.lectrice.core.data.ModelStore
 import app.lectrice.core.data.PreferencesSettingsStore
 import app.lectrice.core.data.RustCore
 import app.lectrice.core.model.AudiobookRepository
-import app.lectrice.core.model.BackupRepository
 import app.lectrice.core.model.BookSearch
 import app.lectrice.core.model.BookmarkRepository
 import app.lectrice.core.model.ImportQueue
@@ -46,6 +45,7 @@ import app.lectrice.core.link.ComputerHelperHub
 import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.suspendRunCatching
 import app.lectrice.core.playback.ReadAheadGovernor
+import app.lectrice.feature.settings.BackupWork
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -71,7 +71,6 @@ class AppContainer(context: Context, debug: Boolean) {
     val bookmarks: BookmarkRepository = coreBook
     val bookSearch: BookSearch = coreBook
     val pages: PageRepository = coreBook
-    val backups: BackupRepository = AndroidBackupRepository(appContext, core, BuildConfig.VERSION_NAME)
     val models = ModelStore(appContext.filesDir)
     val engine = EngineHost(core, models, EngineFactory(models), settings, scope) { availableMemory(appContext) }
     val positions = PositionSaver(library, scope)
@@ -91,6 +90,7 @@ class AppContainer(context: Context, debug: Boolean) {
     val voiceModels: VoiceModelRepository = AndroidVoiceModels(appContext, models, installer, work, engine, settings, playback, { media3.modelChanged() }, scope)
     val imports = ImportQueue(library, scope)
     val removal = RemovalController(library, playback, settings, scope) { documentId -> scope.launch { audiobooks.unlink(documentId) } }
+    val backup by lazy { BackupWork(AndroidBackupRepository(appContext, core, BuildConfig.VERSION_NAME), settings, library, playback, scope) }
     val computerHelper = ComputerHelperHub(appContext, core, engine, media3.state, { settings.settings.value.readAhead.minutes }, scope)
 
     /** Battery and heat feed the read-ahead governor (file 08 §3.3). Main thread. */

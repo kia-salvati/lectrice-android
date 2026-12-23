@@ -36,19 +36,39 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** "F11 A": the two lines in Settings. [onSave] and [onRestore] open the system's dialogs. */
+/** The system's dialogs that Backup starts with. */
+class BackupPickers(val onSave: () -> Unit, val onRestore: () -> Unit, val onSaveOlder: () -> Unit)
+
+/** "F11 A": the two lines in Settings, and a third while a failed save's older backup is kept in the app. */
 @Composable
-internal fun BackupSection(step: BackupStep, onSave: () -> Unit, onRestore: () -> Unit) {
-    val busy = (step as? BackupStep.Busy)?.task
+internal fun BackupSection(step: BackupStep, hasOlder: Boolean, pickers: BackupPickers, onCancel: () -> Unit) {
+    val busy = step as? BackupStep.Busy
     SectionHeader(stringResource(R.string.backup_title))
-    BackupLine(R.string.backup_save, R.string.backup_save_sub, isBusy = busy == BackupTask.Save, isEnabled = busy == null, onSave)
+    BackupLine(R.string.backup_save, R.string.backup_save_sub, busy, BackupTask.Save, onCancel, pickers.onSave)
     Divider(inset = LectriceTheme.space.l)
-    BackupLine(R.string.backup_restore, R.string.backup_restore_sub, isBusy = busy == BackupTask.Open, isEnabled = busy == null, onRestore)
+    if (hasOlder) {
+        BackupLine(R.string.backup_save_older, R.string.backup_save_older_sub, busy, BackupTask.SaveOlder, onCancel, pickers.onSaveOlder)
+        Divider(inset = LectriceTheme.space.l)
+    }
+    BackupLine(R.string.backup_restore, R.string.backup_restore_sub, busy, BackupTask.Open, onCancel, pickers.onRestore)
+}
+
+/** [task]: the one this line shows while it runs. */
+@Composable
+private fun BackupLine(title: Int, subtitle: Int, busy: BackupStep.Busy?, task: BackupTask, onCancel: () -> Unit, onClick: () -> Unit) {
+    val isBusy = busy != null && busy.task == task
+    ListRow(
+        stringResource(title),
+        subtitle = stringResource(subtitle),
+        onClick = if (busy == null) onClick else null,
+        extra = if (isBusy) ({ CancelLine(busy.isCancelling, onCancel) }) else null,
+        trailing = { if (isBusy) Spinner(size = LectriceTheme.size.icon) else ChevronRight() },
+    )
 }
 
 @Composable
-private fun BackupLine(title: Int, subtitle: Int, isBusy: Boolean, isEnabled: Boolean, onClick: () -> Unit) {
-    ListRow(stringResource(title), subtitle = stringResource(subtitle), onClick = if (isEnabled) onClick else null, trailing = { if (isBusy) Spinner(size = LectriceTheme.size.icon) else ChevronRight() })
+private fun CancelLine(isCancelling: Boolean, onCancel: () -> Unit) {
+    LectriceTextButton(stringResource(if (isCancelling) R.string.backup_cancelling else R.string.common_cancel), onCancel, enabled = !isCancelling)
 }
 
 /** What a backup led to, over the whole page. */
@@ -59,11 +79,13 @@ internal fun BackupDialogs(step: BackupStep, actions: BackupActions) {
     when (step) {
         BackupStep.Idle, is BackupStep.Busy -> Unit
         is BackupStep.Saved -> Result(stringResource(R.string.backup_saved_title), savedLines(step.backup), actions::dismiss)
+        BackupStep.OlderSaved -> Result(stringResource(R.string.backup_older_saved_title), listOf(stringResource(R.string.backup_older_saved)), actions::dismiss)
         is BackupStep.Failed -> Result(
-            stringResource(if (step.task == BackupTask.Save) R.string.backup_not_saved_title else R.string.backup_not_opened_title),
+            stringResource(if (step.task == BackupTask.Open) R.string.backup_not_opened_title else R.string.backup_not_saved_title),
             listOf(stringResource(step.name.backupMessage(step.task))),
             actions::dismiss,
         )
+        is BackupStep.NotSaved -> Result(stringResource(R.string.backup_not_saved_title), step.messages().map { stringResource(it) }, actions::dismiss)
         is BackupStep.Asking -> RestoreQuestion(step, actions)
         is BackupStep.Restored -> Result(
             stringResource(if (step.report.booksFailed > 0) R.string.backup_restored_partly_title else R.string.backup_restored_title),

@@ -2,6 +2,7 @@ package app.lectrice.feature.settings
 
 import androidx.annotation.StringRes
 import app.lectrice.core.model.ErrorName
+import app.lectrice.core.model.UnsavedFile
 
 // `StorageFull` is not mapped here: its message carries the missing bytes, so the screens build it themselves.
 
@@ -27,9 +28,23 @@ internal fun ErrorName.downloadFailedMessage(): Int = when (this) {
     else -> R.string.download_install_failed
 }
 
+/** Why, and what became of the file. */
+internal fun BackupStep.NotSaved.messages(): List<Int> = listOfNotNull(
+    when {
+        !isMade -> R.string.backup_error_make
+        name == ErrorName.RequestCancelled -> R.string.backup_error_cancelled
+        else -> name.backupMessage(BackupTask.Save)
+    },
+    when (file) {
+        UnsavedFile.Gone -> null
+        UnsavedFile.Unchanged -> R.string.backup_file_unchanged
+        UnsavedFile.Kept -> R.string.backup_file_kept
+    },
+)
+
 @StringRes
 internal fun ErrorName.backupMessage(task: BackupTask): Int = when (task) {
-    BackupTask.Save -> if (this == ErrorName.StorageFull) R.string.backup_error_storage_full else R.string.backup_error_storage
+    BackupTask.Save, BackupTask.SaveOlder -> if (this == ErrorName.StorageFull) R.string.backup_error_storage_full else R.string.backup_error_storage
     BackupTask.Open -> when (this) {
         ErrorName.BackupInvalid -> R.string.backup_error_invalid
         ErrorName.BackupTooNew -> R.string.backup_error_too_new

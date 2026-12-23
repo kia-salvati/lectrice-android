@@ -2,6 +2,7 @@ package app.lectrice.feature.settings
 
 import app.lectrice.core.model.AppSettings
 import app.lectrice.core.model.BackupDevice
+import app.lectrice.core.model.BackupNotSaved
 import app.lectrice.core.model.BackupRepository
 import app.lectrice.core.model.BackupSettings
 import app.lectrice.core.model.BackupSummary
@@ -16,6 +17,9 @@ import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.RestoreReport
 import app.lectrice.core.model.SavedBackup
 import app.lectrice.core.model.SettingsStore
+import app.lectrice.core.model.UnsavedFile
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -28,7 +32,7 @@ import org.junit.Test
 import java.lang.reflect.Proxy
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class BackupViewModelTest {
+class BackupWorkTest {
     private val settings = FakeSettings()
     private val backups = FakeBackups()
     private val player = FakePlayer()
@@ -36,7 +40,7 @@ class BackupViewModelTest {
         override suspend fun summary(documentId: String) = DocumentSummary(documentId, "Lamps", "lamps.pdf", 1, 1, 1, 0, 0, null)
     }
 
-    private fun TestScope.viewModel(work: CoroutineScope = backgroundScope) = BackupViewModel(backups, settings, library, player, work)
+    private fun TestScope.viewModel(work: CoroutineScope = backgroundScope) = BackupWork(backups, settings, library, player, work)
 
     @Test
     fun `saving takes the settings along and tells what is in it`() = runTest {
@@ -103,6 +107,77 @@ class BackupViewModelTest {
         advanceTimeBy(1_000)
         assertEquals(true, model.step.value is BackupStep.Restored)
     }
+
+    @Test
+    fun `cancel ends what another app doesn't answer, and Backup can be used again`() = runTest {
+        val model = viewModel()
+        backups.answers = CompletableDeferred()
+        for (start in listOf<() -> Unit>({ model.save("content://cloud/1") }, { model.open("content://cloud/1") }, { model.saveOlder("content://cloud/1") })) {
+            start()
+            advanceTimeBy(1_000)
+            model.dismiss()
+            assertEquals("closing isn't cancelling", true, model.step.value is BackupStep.Busy)
+            model.cancel()
+            assertEquals(true, (model.step.value as BackupStep.Busy).isCancelling)
+            advanceTimeBy(1_000)
+            assertEquals(BackupStep.Idle, model.step.value)
+        }
+        backups.answers = null
+        model.save("content://drive/1")
+        advanceTimeBy(1_000)
+        assertEquals(true, model.step.value is BackupStep.Saved)
+    }
+
+    @Test
+    fun `a cancel before anything ran ends it too, and one after the end changes nothing`() = runTest {
+        val model = viewModel()
+        model.save("content://drive/1")
+        model.cancel()
+        advanceTimeBy(1_000)
+        assertEquals(BackupStep.Idle, model.step.value)
+        model.save("content://drive/1")
+        advanceTimeBy(1_000)
+        model.cancel()
+        assertEquals(true, model.step.value is BackupStep.Saved)
+    }
+
+    @Test
+    fun `a result waits, however long nobody looks, until it is closed`() = runTest {
+        val model = viewModel()
+        backups.failure = ErrorName.StorageFull
+        model.save("content://drive/1")
+        advanceTimeBy(3_600_000)
+        assertEquals(BackupStep.Failed(BackupTask.Save, ErrorName.StorageFull), model.step.value)
+        model.dismiss()
+        assertEquals(BackupStep.Idle, model.step.value)
+    }
+
+    @Test
+    fun `an older backup that had to be kept is offered until it is saved, also after a cancelled save`() = runTest {
+        val model = viewModel()
+        backups.answers = CompletableDeferred()
+        backups.keepsOlderWhenCancelled = true
+        model.save("content://cloud/1")
+        advanceTimeBy(1_000)
+        model.cancel()
+        advanceTimeBy(1_000)
+        assertEquals(BackupStep.NotSaved(ErrorName.RequestCancelled, UnsavedFile.Kept, isMade = true), model.step.value)
+        assertEquals(true, model.hasOlder.value)
+
+        model.dismiss()
+        backups.answers = null
+        model.saveOlder("content://drive/2")
+        advanceTimeBy(1_000)
+        assertEquals(BackupStep.OlderSaved to false, model.step.value to model.hasOlder.value)
+    }
+
+    @Test
+    fun `one kept before the app was closed is offered at the next start`() = runTest {
+        backups.older = true
+        val model = viewModel()
+        advanceTimeBy(1_000)
+        assertEquals(true, model.hasOlder.value)
+    }
 }
 
 private val SUMMARY = BackupSummary(1_700_000_000, BackupDevice.Computer, 5, 7, 0, hasSettings = true)
@@ -113,11 +188,25 @@ private class FakeBackups : BackupRepository {
     var failure: ErrorName? = null
     var saved: BackupSettings? = null
     val restored = mutableListOf<Pair<Boolean, String?>>()
+    /** Set: the other app doesn't answer. */
+    var answers: CompletableDeferred<Unit>? = null
+    var keepsOlderWhenCancelled = false
+    var older = false
 
     override suspend fun save(uri: String, settings: BackupSettings): SavedBackup {
         work()
         saved = settings
         return SavedBackup(5, 1, 0)
+    }
+
+    override suspend fun hasOlder(): Boolean {
+        delay(1)
+        return older
+    }
+
+    override suspend fun saveOlder(uri: String) {
+        work()
+        older = false
     }
 
     override suspend fun open(uri: String): OpenedBackup {
@@ -133,6 +222,13 @@ private class FakeBackups : BackupRepository {
 
     private suspend fun work() {
         delay(100)
+        try {
+            answers?.await()
+        } catch (cancelled: CancellationException) {
+            if (!keepsOlderWhenCancelled) throw cancelled
+            older = true
+            throw BackupNotSaved(ErrorName.RequestCancelled, UnsavedFile.Kept)
+        }
         failure?.let { throw LectriceError(it) }
     }
 }
