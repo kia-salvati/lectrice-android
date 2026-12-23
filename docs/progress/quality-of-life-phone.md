@@ -51,13 +51,82 @@ export at 1.1×, and that file as the source (rate 0.91 at 1×, 1.0 at 1.1×, 1.
 **Not checked:** a computer that makes the audio (none was reachable; its plan got the new rate, seen in the log), how it sounds (the volume
 was 0), and TalkBack by ear (the labels, the slider and the disabled ends were read from the accessibility tree).
 
-**Seen, not changed here:** on a 360 dp phone with 200 % font, the export page breaks the text of a voice model that isn't downloaded into one
-letter per line, because its download button takes the width. It is the same on `feature/images`.
+## The export page's text in one letter per line (old bug, fixed)
 
-## For A2 and A3
-- `lectrice-ffi` compiles against the new core with two placeholders: `save_position` passes `listened: false` (so the core keeps no time of
-  listening), and `Adapters.page_source` is `None` (pages can't be drawn yet: pass the `IsolatedPdfReader`, the same object as `pdf_source`).
-- `FsWaitingPlaces` is in `Storage`, not in `assemble_services`: it guards its file with a lock and the services are assembled more than once.
-- `ErrorName` mirrors the core's registry, and a Rust test compares the two: every new core error needs its line in `ErrorName.kt`.
-- `sharedCases("….json")` in the `core:model` tests reads any file of `shared-cases/` (jump history, step back and sleep timer are there).
-- A3 groups the player sheet: `SpeedControl` is one call there and brings its own label.
+**Cause**, shown on the S10+ at 360 dp and 200 % font: in the list of voice models the download button ("Download · 326 MB") was laid out first and
+took 260 dp. The text beside it got what was left, 19.5 dp. A long word had one letter per line.
+
+**Rule.** The button goes under the text when fewer than about ten letters would fit beside it (`BesideOrStacked`, in the design system).
+Looked at, not affected: the model cards, banners and storage lists (buttons on a line of their own), "Fix" and "Undo" (short words).
+
+## A2: bindings and repositories
+
+| What | Rust (`lectrice-ffi`) | Kotlin |
+|---|---|---|
+| Heard places | `save_position(…, listened)`; `listened_at_epoch_ms` in document and summary | `LibraryRepository.savePosition(…, listened)`, `Document.listenedAtMs` |
+| Own names | `rename_document`; `pdf_title` in the summary | `LibraryRepository.rename`, `DocumentSummary.pdfTitle` |
+| Bookmarks | `list_`, `set_`, `delete_bookmark` | `BookmarkRepository` |
+| Find | `search_document` with a cancel signal | `BookSearch`; cancelling the coroutine ends the search |
+| Page pictures | `page_image` with a cancel signal | `PageRepository`, and `PageLoader` for the viewer |
+| Backup | `make_`, `inspect_`, `restore_backup`, `max_backup_bytes` | `BackupRepository`, `BackupSettings.of` and `.applyTo` |
+| Memory | `release_memory` | `RustCore.releaseMemory`, on every call of `onTrimMemory` |
+
+- **Pages are drawn in the `:pdf` process only.** `Adapters.page_source` is the same `IsolatedPdfReader` that reads the books. A core without the
+  worker gets `None` and answers `PdfReaderMissing`. App and worker are one library, so both speak protocol version 2.
+- `PageLoader` holds one picture and draws one page at a time: the next request starts when the one before has ended. Closing it, or the end of its
+  scope, ends the worker. After 3 s it says that it takes long.
+- A backup file is read up to the core's limit and not further. A failed save deletes the file that the system's dialog had made.
+- **Error texts:** `ErrorName.pageMessage()` and `bookmarkMessage()` in the reader, `backupMessage()` in Settings. The words are the desktop's where it has them.
+- `delete_unfinished_at_start` was called already; it now also clears waiting places that were used.
+- Several small interfaces instead of a longer `LibraryRepository`, so a screen and its test see only what they need.
+
+**Measured on the Galaxy S10+** (debug build of the app, release build of the core, screen on), from the request to the picture, invented PDFs. A new process
+is started for every page.
+
+| PDF | fit | zoom | Worker's memory at its peak |
+|---|---|---|---|
+| 184 MB, 400 pages, a raw picture on every fourth page | 0.9 to 1.6 s | 1.3 to 2.7 s | 441 MB |
+| 2 MB, 60 pages | 0.6 to 1.0 s | 0.9 to 1.2 s | 225 MB |
+
+The larger numbers are from a run that also read the worker's memory all the time. Drawing alone takes 0.1 to 0.7 s; the rest is the new process and handing
+over the PDF. Files are 0.3 to 0.4 MB (fit) and 0.6 to 1.1 MB (zoom); decoded 6 and 17 MB. The app itself never holds the PDF. A page that nobody waits for any more ends
+within 0.3 s. Finding a word in a book of 2,302 sentences: 20 ms the first time, 5 to 10 ms after that.
+
+## A3: grouped sheet, back after a jump, step back after a pause
+
+- **Player sheet (P A):** where you are, how it sounds, the book. The two "read aloud" switches share one line that opens. "Chapters" is the only
+  button of its row so far. The audiobook and computer lines stay in the sound group, "Prepare" in the book group: the picture leaves them out, but
+  they only show when they apply.
+- **`PlaceMemory`** (`core:model`) knows when the place was last heard and the way back. The player asks it, so every button follows the same rules. The page's
+  cases (`jump-history.json`, `step-back.json`) run against it.
+- **Every play goes through `Media3PlaybackController.prepareToPlay`:** the app's button and, through `SentencePlayer`, the lock screen, the
+  notification, headsets and cars. A phone call that ends does the same.
+- **Next and previous from outside** went straight to the player. Now they count as steps: a step in silence is saved at once and is not "heard".
+- **A place is written again only when it was heard again.** The core stamps the time of the write, so closing a book an hour after the pause must not
+  write.
+- **The sleep timer** moves to the next sentence, which counts as heard, and that place is saved. Before, the finished sentence stayed on disk.
+- After a step back, a second press on Play while the audio is prepared doesn't step again.
+- **Back button:** 10 seconds in which it can be seen. While a sheet or a picture covers it, or a keyboard's focus is on it, its time stands still. So after
+  a jump with the slider it comes when the sheet closes. It also stands in the Listen view. Above the pill it shares the line with "Back to current"; if they
+  don't fit, they stand above each other. TalkBack hears it once, and the pill keeps the action "Back to page 37" as long as there is a way back.
+- Both ways back and the messages now stand above the slow-phone tip; "Back to current" was drawn over it.
+
+**Checked**
+- JVM tests of all modules, `lectrice-ffi` tests (also those that need PDFium, now each in a worker process of its own), clippy, fmt, lint (0 errors).
+- On the Galaxy S10+, debug build, invented texts. A place that was heard 10 minutes ago, and Play from the app after a restart, from a media key with the
+  app gone (as from the lock screen), and with an exported audiobook as the source: one sentence back each time. A real pause in the running app with a media key:
+  nothing before 5 minutes, one sentence after. Nothing after 4 minutes, after a move in silence, at the first sentence of a chapter, or with the switch off.
+- The sleep timer at the end of a chapter; next from a media key in silence; the Back button's 10 seconds, its swap, the line in Chapters, the Listen view.
+- 411 dp, and 360 dp with 200 % font; light and dark. Labels were read from the accessibility tree.
+
+**Not checked:** a real computer helper (none was paired; the step is decided before anybody makes the sound), a real phone call, the lock screen itself (the
+phone must not be locked; the media keys take the same way), TalkBack by ear, how it sounds (the volume was 0).
+
+## For A4, A5 and A6
+- **A4:** `ToolRow` in the sheet's place group takes Find and Bookmark. `BackRow` stays above the list of the Chapters sheet. `BookSearch.search` belongs in a
+  `collectLatest` or `mapLatest`: a new word then ends the old search. Results and bookmarks move with `actions.jumpToSentence`, which makes them a jump. The
+  Listen view's top bar has room at the right for the bookmark.
+- **A5:** one `PageLoader(container.pages, documentId, viewModelScope)`; `show`, `sharpen`, `close`. "See page" joins the `ToolRow`. Add the viewer to `backHeld` in
+  `ReaderScreen`, as the picture viewer is. Decode the picture off the main thread.
+- **A6:** `LibraryRepository.rename`, `container.backups`. The open player keeps its old title until it is told (spec §15, `retitle`, not built). After a
+  restore: `settings.update { report.settings?.applyTo(it) ?: it }`, then load the library again; pass the open book's id to `restore`.
