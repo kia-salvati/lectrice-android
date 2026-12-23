@@ -473,9 +473,14 @@ private fun removedText(titles: List<String>): String =
     titles.singleOrNull()?.let { stringResource(R.string.library_snack_removed, it) } ?: pluralStringResource(R.plurals.library_snack_removed_many, titles.size, titles.size)
 
 @StringRes
-private fun snackbarText(name: ErrorName): Int = when (name) {
+internal fun snackbarText(name: ErrorName): Int = when (name) {
     ErrorName.StorageFull -> R.string.library_snack_storage_full
     ErrorName.DocumentDamaged -> R.string.library_snack_book_damaged
+    ErrorName.AudiobookUnreadable -> R.string.library_snack_audiobook_unreadable
+    ErrorName.AudiobookOtherBook -> R.string.library_snack_audiobook_other_book
+    // Only a file that was picked or sent can be unreadable or too large here: an audiobook.
+    ErrorName.FileUnreadable -> R.string.library_snack_file_unreadable
+    ErrorName.UploadTooLarge -> R.string.library_snack_file_too_large
     else -> R.string.library_error_other
 }
 
