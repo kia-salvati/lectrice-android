@@ -358,3 +358,18 @@ when it is shown. New bindings `forget_waiting`, and `books_with_nothing` in the
 - That the count in Settings follows an import, on a screen (JVM test).
 
 **Known from the test:** Android empties the app's folder and its keys before a restore. The debug app on the S10+ has a new pairing key since, so the computers it was paired with have to be paired again there.
+
+## Small faults before the release (2026-12-23)
+- **Back right after "Remove", or after "Undo".** On Android 10 and 11 Back in the library ends the activity, and with it the purge, which had already taken the books off its list. They stayed on the phone, hidden, until the next start, which then
+  kept the audiobooks that should have gone. The same rule was broken in three more places: "Remove book" on the Storage page, a removal cut off half-way, and "Undo", after which the next start would have deleted the book. Now whatever
+  `RemovalController` has begun it finishes, whoever asked (test: remove, purge and undo with the caller gone; it fails without the change), and leaving the app uses `purgeSoon`.
+- **The file for a new phone** read the text of every book with a place each time the app was left. `make_backup` takes the file written before now, and reads only books with a place that isn't in it, usually the open one.
+- **`files/new-phone/`** holds nothing but that file: everything else in it is deleted when the app starts and before each writing.
+- **`assembleRelease`** also runs `scripts/check-transfer-rules.sh` on the APK.
+
+**For the release notes:** nothing comes along from a phone with 0.1.0. Update the old phone and leave the app once before moving.
+
+**Left as it is**
+- A book of nearly a million sentences may be too large for the app's Java memory. The longest real one has 22,000. Nobody has tried it on a phone, and a limit of the phone's own needs a new setting through all layers of the core.
+- An exported part's file name has its sentence numbers and not the cleaner version. After a re-clean another part could get the same name, if both ends match. The names are also used to find and delete files, so that needs a step of its own.
+- A removed book that is added again and is cleaned for more than 8 s loses its link to an audiobook: the core only says how many books it deleted, not which.
