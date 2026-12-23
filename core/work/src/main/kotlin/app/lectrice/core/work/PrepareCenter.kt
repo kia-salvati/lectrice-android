@@ -1,35 +1,33 @@
 package app.lectrice.core.work
 
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.os.BatteryManager
 import app.lectrice.core.data.Log
-import app.lectrice.core.data.RustCore
-import app.lectrice.core.data.toRecord
 import app.lectrice.core.model.PrepareController
 import app.lectrice.core.model.PrepareRequest
 import app.lectrice.core.model.PrepareState
-import app.lectrice.core.model.ReadAloud
-import app.lectrice.core.model.suspendRunCatching
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import org.json.JSONObject
-import uniffi.lectrice_ffi.PrepareStatusRecord
+import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Prepare jobs (file 14): the requests are kept in a small preferences file (they outlive the process, the core's job
- * doesn't), run by [BackgroundWorkService] only while the phone charges and the battery isn't low, and lifted after
- * 14 days or when the user turns them off.
+ * Prepare jobs (file 14): the requests are kept in [store], run by [BackgroundWorkService] only while the phone charges
+ * and the battery isn't low, and lifted after 14 days or when the user turns them off.
+ *
+ * A range that can't be made isn't work ([hasWork]), so the service ends: without a voice that can load, and after [Tries].
+ * [tryAgain] brings it back.
  */
-class PrepareCenter(private val context: Context, private val core: RustCore, private val scope: CoroutineScope) : PrepareController {
-    private val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-    private val requests = MutableStateFlow(load())
-    private val mutableStates = MutableStateFlow<Map<String, PrepareState>>(requests.value.mapValues { PrepareState.WaitingForCharger })
+class PrepareCenter(
+    private val store: PrepareStore,
+    private val jobs: PrepareJobs,
+    private val isCharging: () -> Boolean,
+    private val canLoadVoice: () -> Boolean,
+    private val scope: CoroutineScope,
+) : PrepareController {
+    private val requests = MutableStateFlow(store.load())
+    private val mutableStates = MutableStateFlow<Map<String, PrepareState>>(requests.value.mapValues { waiting() })
     override val states: StateFlow<Map<String, PrepareState>> = mutableStates.asStateFlow()
 
     /** Set by [prepare]; the work service starts when there's something to run. */
@@ -41,49 +39,62 @@ class PrepareCenter(private val context: Context, private val core: RustCore, pr
     /** When a range the computer stopped short of its end is sent again (only touched by [tick]). */
     private val computerRetryAt = mutableMapOf<String, Long>()
 
+    /** The starts of each range that made no new sentence. */
+    private val tries = ConcurrentHashMap<String, Tries>()
+
     override fun prepare(request: PrepareRequest) {
         requests.update { it + (request.documentId to request) }
-        save()
-        mutableStates.update { it + (request.documentId to PrepareState.WaitingForCharger) }
+        store.save(requests.value)
+        tries.remove(request.documentId)
+        mutableStates.update { it + (request.documentId to waiting()) }
         onWork()
     }
 
     override fun cancel(documentId: String) {
         requests.update { it - documentId }
-        save()
+        store.save(requests.value)
+        tries.remove(documentId)
         mutableStates.update { it - documentId }
-        scope.launch { suspendRunCatching { core.call("cancel_prepare") { it.cancelPrepare(documentId) } } }
+        scope.launch { jobs.cancel(documentId) }
     }
 
-    fun hasWork(): Boolean = requests.value.keys.any { mutableStates.value[it] !is PrepareState.Ready } && canRun()
+    fun hasWork(): Boolean = canLoadVoice() && isPowered() && requests.value.keys.any { id -> mutableStates.value[id].let { it !is PrepareState.Ready && it != PrepareState.Stopped } }
 
-    fun hasRequests(): Boolean = requests.value.isNotEmpty()
+    /** A range could be made now, but no voice can load. */
+    fun needsVoice(): Boolean = !canLoadVoice() && isPowered() && mutableStates.value.values.any { it == PrepareState.WaitingForVoice }
+
+    /** Something changed (a voice, the charger, the computer, the app came to the front): what waited or stopped may run again. */
+    fun tryAgain() {
+        tries.clear()
+        mutableStates.update { states -> states.mapValues { (_, state) -> if (state == PrepareState.Stopped) waiting() else state } }
+        showWhatIsMissing()
+    }
+
+    /** The voice came or went: what waits says for what. */
+    fun showWhatIsMissing() = mutableStates.update { states ->
+        states.mapValues { (_, state) -> if (state == PrepareState.WaitingForCharger || state == PrepareState.WaitingForVoice) waiting() else state }
+    }
+
+    private fun waiting(): PrepareState = if (canLoadVoice()) PrepareState.WaitingForCharger else PrepareState.WaitingForVoice
 
     /** A range is being made on the computer: the helper must stay connected for it. */
     fun runsOnHelper(): Boolean = mutableStates.value.values.any { it is PrepareState.Running && it.onComputer }
 
     /** Charging and not low (file 14 §3), or the computer makes it. */
-    fun canRun(): Boolean = helperConnected() || charging()
-
-    private fun charging(): Boolean {
-        val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return false
-        val plugged = battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
-        val level = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) * PERCENT / battery.getIntExtra(BatteryManager.EXTRA_SCALE, PERCENT).coerceAtLeast(1)
-        return plugged && level > LOW_PERCENT
-    }
+    private fun isPowered(): Boolean = helperConnected() || isCharging()
 
     /** One step of the service loop: start, watch or stop each request. */
     suspend fun tick(nowMs: Long) {
         val onComputer = helperConnected()
-        val runnable = onComputer || charging()
+        val runnable = canLoadVoice() && isPowered()
         val looks = requests.value.values.mapNotNull { request ->
             if (nowMs - request.createdAtEpochMs > PIN_DAYS_MS) {
                 cancel(request.documentId)
                 return@mapNotNull null
             }
-            val status = suspendRunCatching { core.call("prepare_status") { it.prepareStatus(request.documentId) } }.getOrNull()
-            val onHelper = status?.running == true && suspendRunCatching { core.call("prepare_on_helper") { it.prepareOnHelper(request.documentId) } }.getOrDefault(false)
-            Look(request, status, onHelper)
+            val status = jobs.status(request.documentId)
+            status?.let { tries[request.documentId]?.saw(it.ready) }
+            Look(request, status, onHelper = status?.running == true && jobs.isOnHelper(request.documentId))
         }
         // The computer makes one range at a time: a second start replaces the first, so two books would take turns
         // restarting each other and neither would finish.
@@ -94,30 +105,35 @@ class PrepareCenter(private val context: Context, private val core: RustCore, pr
             val misplaced = status?.running == true && onHelper != onComputer
             val before = mutableStates.value[documentId]
             val state = when {
-                status != null && status.total > 0u && status.ready >= status.total -> PrepareState.Ready(request.upToLabel)
+                status?.done == true -> PrepareState.Ready(request.upToLabel)
                 // Made on the computer, which has moved on to another book's range since (its progress is gone).
                 before is PrepareState.Ready && status?.running != true -> before
+                before == PrepareState.Stopped && status?.running != true -> before
                 !runnable || misplaced -> {
-                    if (status?.running == true) suspendRunCatching { core.call("stop_prepare") { it.stopPrepare(documentId) } }
-                    PrepareState.WaitingForCharger
+                    if (status?.running == true) jobs.stop(documentId)
+                    waiting()
                 }
-                status?.running == true -> PrepareState.Running(percent(status.ready, status.total), onComputer)
+                status?.running == true -> running(status, onComputer)
                 // The computer refused some sentences (busy, security S15): ask it again a little later, not every tick.
-                status != null && onComputer && endedShort(documentId, status, nowMs) -> PrepareState.Running(percent(status.ready, status.total), onComputer = true)
+                status != null && onComputer && endedShort(documentId, status, nowMs) -> running(status, onComputer = true)
                 onComputer && computerTaken -> PrepareState.Running(0, onComputer = true)
+                tries.getOrPut(documentId, ::Tries).isOver() -> {
+                    Log.w(SCOPE, "prepare stopped, nothing new after ${Tries.MAX} starts doc=$documentId")
+                    PrepareState.Stopped
+                }
                 else -> {
-                    val started = suspendRunCatching {
-                        val (from, to) = request.fromSentence.toUInt() to request.toSentence.toUInt()
-                        if (onComputer) {
-                            core.call("start_prepare_on_helper") { it.startPrepareOnHelper(documentId, request.voiceId, request.readAloud.toRecord(), from, to) }
-                        } else {
-                            core.call("start_prepare") { it.startPrepare(documentId, request.voiceId, request.readAloud.toRecord(), from, to) }
-                        }
-                    }.onFailure { Log.w(SCOPE, "prepare couldn't start", it) }.getOrNull()
+                    val started = jobs.start(request, onComputer)
                     when {
-                        started == null -> PrepareState.WaitingForCharger
-                        started.total > 0u && started.ready >= started.total -> PrepareState.Ready(request.upToLabel)
-                        else -> PrepareState.Running(percent(started.ready, started.total), onComputer).also { if (onComputer) computerTaken = true }
+                        // The engine is being built, or the computer has just gone.
+                        started == null -> PrepareState.Running((before as? PrepareState.Running)?.percent ?: 0)
+                        started.done -> PrepareState.Ready(request.upToLabel)
+                        onComputer -> {
+                            computerTaken = true
+                            // What the computer refuses has a pause of its own ([endedShort]).
+                            tries.remove(documentId)
+                            running(started, onComputer = true)
+                        }
+                        else -> running(started, onComputer = false)
                     }
                 }
             }
@@ -126,56 +142,23 @@ class PrepareCenter(private val context: Context, private val core: RustCore, pr
     }
 
     /** The document's range on the computer stopped before its end; true while the retry pause after that runs. */
-    private fun endedShort(documentId: String, status: PrepareStatusRecord, nowMs: Long): Boolean {
-        if (status.running || status.total == 0u || status.ready >= status.total) return false
+    private fun endedShort(documentId: String, status: PrepareProgress, nowMs: Long): Boolean {
+        if (status.running || status.total == 0 || status.done) return false
         val retryAt = computerRetryAt.getOrPut(documentId) { nowMs + COMPUTER_RETRY_MS }
         if (nowMs < retryAt) return true
         computerRetryAt.remove(documentId)
         return false
     }
 
-    private fun percent(ready: UInt, total: UInt): Int = (ready.toLong() * PERCENT / total.toLong().coerceAtLeast(1)).toInt()
+    private fun running(progress: PrepareProgress, onComputer: Boolean) =
+        PrepareState.Running((progress.ready.toLong() * PERCENT / progress.total.coerceAtLeast(1)).toInt(), onComputer)
 
     /** One request as the core sees it now; [onHelper]: its range is being made on the computer. */
-    private data class Look(val request: PrepareRequest, val status: PrepareStatusRecord?, val onHelper: Boolean)
-
-    private fun load(): Map<String, PrepareRequest> = prefs.all.mapNotNull { (key, value) ->
-        suspendRunCatching {
-            val json = JSONObject(value as String)
-            key to PrepareRequest(
-                documentId = key,
-                voiceId = json.getString("voice"),
-                // A range asked for by an older version says nothing about footnotes.
-                readAloud = ReadAloud(skippedBlocks = json.getBoolean("readSkipped"), footnotes = json.optBoolean("readFootnotes")),
-                fromSentence = json.getInt("from"),
-                toSentence = json.getInt("to"),
-                upToLabel = json.getString("upTo"),
-                createdAtEpochMs = json.getLong("created"),
-            )
-        }.getOrNull()
-    }.toMap()
-
-    private fun save() {
-        val editor = prefs.edit().clear()
-        requests.value.forEach { (id, request) ->
-            val json = JSONObject()
-                .put("voice", request.voiceId)
-                .put("readSkipped", request.readAloud.skippedBlocks)
-                .put("readFootnotes", request.readAloud.footnotes)
-                .put("from", request.fromSentence)
-                .put("to", request.toSentence)
-                .put("upTo", request.upToLabel)
-                .put("created", request.createdAtEpochMs)
-            editor.putString(id, json.toString())
-        }
-        editor.apply()
-    }
+    private data class Look(val request: PrepareRequest, val status: PrepareProgress?, val onHelper: Boolean)
 
     private companion object {
-        const val FILE = "prepare"
         const val SCOPE = "Prepare"
         const val PERCENT = 100
-        const val LOW_PERCENT = 15
         const val PIN_DAYS_MS = 14L * 24 * 60 * 60 * 1000
         const val COMPUTER_RETRY_MS = 30_000L
     }

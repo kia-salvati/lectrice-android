@@ -58,6 +58,11 @@ class EngineHost(
      */
     val assembled: StateFlow<Long?> = assembledLoad.asStateFlow()
 
+    private val voiceChanged = MutableStateFlow(0L)
+
+    /** Goes up when loading may work that didn't before: a voice was installed, chosen or made new, or one loaded after a failure. */
+    val voiceChanges: StateFlow<Long> = voiceChanged.asStateFlow()
+
     /**
      * Shows a download as the voice's state while no voice is installed (file 01; the library banner reads it). Paused, it
      * is still under way; failed, finished or cancelled, it isn't.
@@ -103,8 +108,18 @@ class EngineHost(
     suspend fun ensureLoadedForExport(spec: ModelSpec? = null): String? = withContext(Dispatchers.IO) {
         mutex.withLock {
             val model = spec ?: activeModel()
-            if (model != null && models.isInstalled(model)) loadLocked(model, exportThreads()) else null
+            if (model == null || models.isInstalled(model)) loadLocked(model, exportThreads()) else null
         }
+    }
+
+    /**
+     * Whether it makes sense to load a voice now. Not without one, and not after one failed, until [voiceChanges] or [retry]: a
+     * try costs seconds of full load. Too little memory costs nothing to ask for and passes by itself.
+     */
+    fun canLoad(): Boolean = loadedModelId != null || when (val now = voiceState.value) {
+        VoiceState.Installed -> true
+        is VoiceState.Failed -> now.lowMemory
+        is VoiceState.Downloading, VoiceState.NotInstalled -> false
     }
 
     /** The model whose engine is loaded now, if any. */
@@ -135,8 +150,10 @@ class EngineHost(
                 loadedModelId = spec.info.id
                 inMemory = spec
                 loadedThreads = threads
+                val isBack = voiceState.value != VoiceState.Installed
                 voiceState.value = VoiceState.Installed
                 assembledLoad.value = ++loads
+                if (isBack) voiceChanged.update { it + 1 }
                 Log.i(SCOPE, "engine loaded id=${status.engineId} threads=$threads ms=${(System.nanoTime() - started) / NANOS_PER_MS}")
                 status.engineId
             }
@@ -195,6 +212,7 @@ class EngineHost(
     suspend fun modelChanged() = mutex.withLock {
         loadedModelId = null
         voiceState.value = stateWithoutEngine()
+        voiceChanged.update { it + 1 }
     }
 
     override fun retry() {

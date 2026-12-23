@@ -41,6 +41,9 @@ import app.lectrice.core.model.VoiceSamplePlayer
 import app.lectrice.core.model.VoiceModelRepository
 import app.lectrice.core.work.AacEncoderSink
 import app.lectrice.core.work.AndroidVoiceModels
+import app.lectrice.core.work.Charger
+import app.lectrice.core.work.CorePrepareJobs
+import app.lectrice.core.work.PreferencesPrepareStore
 import app.lectrice.core.work.PrepareCenter
 import app.lectrice.core.work.WorkCenter
 import app.lectrice.core.link.ComputerHelperHub
@@ -87,11 +90,14 @@ class AppContainer(context: Context, debug: Boolean) {
     private val conditions = DeviceConditions(appContext)
     val installer = ModelInstaller(models, AndroidInstallerDevice(appContext), modelConnection(appContext))
     val exports = CoreExportRepository(appContext, core, core.dataDir, engine)
-    val prepare = PrepareCenter(appContext, core, scope)
+    val prepare = PrepareCenter(PreferencesPrepareStore(appContext), CorePrepareJobs(core), Charger(appContext)::isCharging, engine::canLoad, scope)
     val work = WorkCenter(appContext, installer, exports, prepare, engine, playback, settings, scope)
     val voiceModels: VoiceModelRepository = AndroidVoiceModels(appContext, models, installer, work, engine, settings, playback, { media3.modelChanged() }, scope)
     val imports = ImportQueue(library, scope)
-    val removal = RemovalController(library, playback, settings, scope) { documentId -> scope.launch { audiobooks.unlink(documentId) } }
+    val removal = RemovalController(library, playback, settings, scope) { documentId ->
+        prepare.cancel(documentId)
+        scope.launch { audiobooks.unlink(documentId) }
+    }
     val backup by lazy { BackupWork(AndroidBackupRepository(appContext, core, BuildConfig.VERSION_NAME), settings, library, playback, imports.results, scope) }
     val transfer = PhoneTransfer(AndroidTransferRepository(appContext, core, BuildConfig.VERSION_NAME), library, settings, playback.state.map { it.status }, scope)
     val computerHelper = ComputerHelperHub(appContext, core, engine, media3.state, { settings.settings.value.readAhead.minutes }, scope)
@@ -106,7 +112,7 @@ class AppContainer(context: Context, debug: Boolean) {
         // Prepare runs while charging (file 14): plugging in starts the work service if a book waits for it.
         val powerConnected = object : android.content.BroadcastReceiver() {
             override fun onReceive(context: Context, intent: android.content.Intent) {
-                if (prepare.hasWork()) work.startService()
+                work.goOnPreparing()
             }
         }
         val filter = android.content.IntentFilter(android.content.Intent.ACTION_POWER_CONNECTED)
@@ -131,7 +137,7 @@ class AppContainer(context: Context, debug: Boolean) {
         }
         scope.launch { prepare.states.map { prepare.runsOnHelper() }.distinctUntilChanged().collect { computerHelper.onKeepAliveChanged() } }
         // A Prepare range on the computer starts as soon as the computer is there (no charger needed).
-        scope.launch { computerHelper.state.map { it.link.makesAudio }.distinctUntilChanged().filter { it }.collect { if (prepare.hasWork()) work.startService() } }
+        scope.launch { computerHelper.state.map { it.link.makesAudio }.distinctUntilChanged().filter { it }.collect { work.goOnPreparing() } }
     }
 
     /** The app's page in Android's settings (permissions), e.g. after "Nearby devices" was denied. */

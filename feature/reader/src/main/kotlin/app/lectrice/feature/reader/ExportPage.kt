@@ -410,6 +410,7 @@ private fun ProgressBody(page: ExportPage.Progress, actions: ExportActions) {
         ProgressKind.PausedTimeLimit -> StateBanner(BannerKind.Warn, LectriceIcons.Warning, stringResource(R.string.export_paused_android))
         ProgressKind.PausedHeat -> StateBanner(BannerKind.Warn, LectriceIcons.Thermostat, stringResource(R.string.export_paused_heat))
         ProgressKind.PausedBattery -> StateBanner(BannerKind.Warn, LectriceIcons.BatterySaver, stringResource(R.string.export_paused_battery))
+        ProgressKind.PausedNoVoice -> StateBanner(BannerKind.Warn, LectriceIcons.Warning, stringResource(R.string.export_paused_no_voice))
         ProgressKind.OutOfSpaceParts -> StateBanner(BannerKind.Err, LectriceIcons.Error, stringResource(R.string.export_space_parts, export.partsDone, export.partsTotal))
         ProgressKind.OutOfSpaceAssemble -> StateBanner(BannerKind.Err, LectriceIcons.Error, stringResource(R.string.export_space_assemble, export.partsTotal, Sizes.format(((page.neededBytes ?: 0) - (page.freeBytes ?: 0)).coerceAtLeast(0))))
         ProgressKind.Failed -> StateBanner(BannerKind.Err, LectriceIcons.Error, stringResource(R.string.export_failed))
@@ -449,7 +450,7 @@ private fun ProgressBody(page: ExportPage.Progress, actions: ExportActions) {
                 LectriceTextButton(stringResource(R.string.export_battery), { runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } })
             }
         }
-        ProgressKind.PausedHeat, ProgressKind.PausedBattery -> PrimaryButton(stringResource(R.string.export_continue_now), actions::resume)
+        ProgressKind.PausedHeat, ProgressKind.PausedBattery, ProgressKind.PausedNoVoice -> PrimaryButton(stringResource(R.string.export_continue_now), actions::resume)
         ProgressKind.OutOfSpaceParts, ProgressKind.OutOfSpaceAssemble -> {
             val fits = (page.neededBytes ?: 0) <= (page.freeBytes ?: 0)
             PrimaryButton(stringResource(R.string.export_continue), actions::resume, enabled = fits)

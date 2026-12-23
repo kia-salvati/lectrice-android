@@ -5,6 +5,7 @@ import app.lectrice.core.model.CopyNotSaved
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.ExportStatus
 import app.lectrice.core.model.PauseReason
+import app.lectrice.core.model.SystemPauseCause
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackState
 import kotlinx.coroutines.Dispatchers
@@ -221,6 +222,15 @@ class ExportViewModelTest {
 
         assertEquals(listOf("e1"), exports.resumed)
         assertEquals(1, platform.workStarts)
+    }
+
+    @Test
+    fun `an export whose voice can't be loaded says so`() = runTest(dispatcher) {
+        val exports = FakeExports()
+        exports.list.value = listOf(export(document.id, ExportStatus.Paused, done = 30).copy(pausedBy = PauseReason.System))
+        exports.systemPauseCause.value = mapOf("e1" to SystemPauseCause.NoVoice)
+
+        assertEquals(ProgressKind.PausedNoVoice, (viewModel(exports).uiState.value.page as ExportPage.Progress).kind)
     }
 }
 

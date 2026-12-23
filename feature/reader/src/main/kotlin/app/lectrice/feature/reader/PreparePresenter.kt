@@ -32,6 +32,8 @@ class PreparePresenter(
         val summary = when (prepared) {
             null -> PrepareSummary.Off
             PrepareState.WaitingForCharger -> PrepareSummary.WaitsForCharger
+            PrepareState.WaitingForVoice -> PrepareSummary.WaitsForVoice
+            PrepareState.Stopped -> PrepareSummary.Stopped
             is PrepareState.Running -> PrepareSummary.Preparing(prepared.percent, computer?.takeIf { prepared.onComputer })
             is PrepareState.Ready -> PrepareSummary.Ready(prepared.upToLabel)
         }

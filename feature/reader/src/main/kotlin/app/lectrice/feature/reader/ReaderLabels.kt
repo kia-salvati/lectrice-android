@@ -14,6 +14,8 @@ import app.lectrice.core.model.ReadAloud
 internal fun PrepareSummary.text(): String = when (this) {
     PrepareSummary.Off -> stringResource(R.string.prepare_off)
     PrepareSummary.WaitsForCharger -> stringResource(R.string.prepare_waits_for_charger)
+    PrepareSummary.WaitsForVoice -> stringResource(R.string.prepare_waits_for_voice)
+    PrepareSummary.Stopped -> stringResource(R.string.prepare_stopped)
     is PrepareSummary.Preparing -> computer?.let { stringResource(R.string.prepare_running_on, it, percent) } ?: stringResource(R.string.prepare_running, percent)
     is PrepareSummary.Ready -> stringResource(R.string.prepare_ready_up_to, upTo)
 }

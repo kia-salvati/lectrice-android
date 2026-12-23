@@ -281,6 +281,12 @@ sealed interface PrepareSummary {
     /** "Waits for the charger" */
     data object WaitsForCharger : PrepareSummary
 
+    /** "Waits for the voice" */
+    data object WaitsForVoice : PrepareSummary
+
+    /** "Stopped. Lectrice tries again later." */
+    data object Stopped : PrepareSummary
+
     /** "Preparing · 40 %", or "Preparing on {computer} · 40 %" while the computer makes it. */
     data class Preparing(val percent: Int, val computer: String?) : PrepareSummary
 

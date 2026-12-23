@@ -94,7 +94,7 @@ sealed interface ExportPage {
     data class Done(val export: AudioExport, val made: String, val summary: String, val saved: Boolean, /** Deleted or moved by another app. */ val isFileGone: Boolean = false) : ExportPage
 }
 
-enum class ProgressKind { Running, WaitingOtherExport, WaitingEngine, PausedByUser, PausedTimeLimit, PausedHeat, PausedBattery, OutOfSpaceParts, OutOfSpaceAssemble, Failed }
+enum class ProgressKind { Running, WaitingOtherExport, WaitingEngine, PausedByUser, PausedTimeLimit, PausedHeat, PausedBattery, PausedNoVoice, OutOfSpaceParts, OutOfSpaceAssemble, Failed }
 
 data class ExportUiState(
     val page: ExportPage = ExportPage.Loading,
@@ -280,6 +280,7 @@ class ExportViewModel(
         export.status == ExportStatus.Paused && export.pausedBy == PauseReason.StorageFull -> if (export.assembling) ProgressKind.OutOfSpaceAssemble else ProgressKind.OutOfSpaceParts
         export.status == ExportStatus.Paused && cause == SystemPauseCause.Heat -> ProgressKind.PausedHeat
         export.status == ExportStatus.Paused && cause == SystemPauseCause.Battery -> ProgressKind.PausedBattery
+        export.status == ExportStatus.Paused && cause == SystemPauseCause.NoVoice -> ProgressKind.PausedNoVoice
         export.status == ExportStatus.Paused -> ProgressKind.PausedTimeLimit
         else -> ProgressKind.Running
     }

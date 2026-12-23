@@ -7,7 +7,7 @@ enum class ExportStatus { Queued, Running, Paused, Done, Failed, Cancelled }
 enum class PauseReason { User, System, StorageFull, EngineSwitch }
 
 /** Why the work service paused an export for the system (file 10 §3.7), so E3 can say it. */
-enum class SystemPauseCause { TimeLimit, Heat, Battery }
+enum class SystemPauseCause { TimeLimit, Heat, Battery, NoVoice }
 
 data class AudioExport(
     val id: String,

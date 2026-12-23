@@ -14,11 +14,13 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** What the library banner is told about a model download. */
+/** What the app is told about a voice that isn't there yet. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class EngineHostDownloadTest {
     @get:Rule val folder = TemporaryFolder()
@@ -93,6 +95,27 @@ class EngineHostDownloadTest {
         val host = host()
         report(38)
         assertEquals(VoiceState.Installed, host.state.value)
+    }
+
+    /** What keeps the work service from asking for a voice that isn't there every second. */
+    @Test
+    fun `no voice can be loaded until one is installed, and that is told`() = runTest {
+        models.dir(spec).mkdirs()
+        models.markInstalled(spec)
+        val host = host()
+        assertTrue(host.canLoad())
+
+        models.delete(spec)
+        assertEquals(null, host.ensureLoadedForExport())
+        assertFalse(host.canLoad())
+        assertEquals(VoiceState.NotInstalled, host.state.value)
+
+        val before = host.voiceChanges.value
+        models.dir(spec).mkdirs()
+        models.markInstalled(spec)
+        host.modelChanged()
+        assertTrue(host.canLoad())
+        assertEquals(before + 1, host.voiceChanges.value)
     }
 
     private object NoSettings : SettingsStore {

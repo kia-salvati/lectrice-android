@@ -144,6 +144,16 @@ class ReaderViewModelTest {
     }
 
     @Test
+    fun `a chapter that waits for the voice, or was stopped, says so`() = runTest(dispatcher) {
+        val model = viewModel()
+        for ((state, summary) in listOf(PrepareState.WaitingForVoice to PrepareSummary.WaitsForVoice, PrepareState.Stopped to PrepareSummary.Stopped)) {
+            prepares.states.value = mapOf(document.id to state)
+            advanceUntilIdle()
+            assertEquals(summary, model.uiState.value.prepare?.summary)
+        }
+    }
+
+    @Test
     fun `listening from a file that isn't linked sentence by sentence is refused with a message`() = runTest(dispatcher) {
         val model = viewModel()
 

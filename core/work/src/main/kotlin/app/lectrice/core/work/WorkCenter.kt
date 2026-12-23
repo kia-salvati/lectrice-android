@@ -16,6 +16,8 @@ import app.lectrice.core.model.ModelInstallState
 import app.lectrice.core.model.PauseReason
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.SettingsStore
+import app.lectrice.core.model.SystemPauseCause
+import app.lectrice.core.model.VoiceState
 import app.lectrice.core.model.suspendRunCatching
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +25,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
@@ -48,6 +51,8 @@ class WorkCenter(
             if (runnable) startService()
         }
         scope.launch { engine.followDownload(installer.progress) }
+        scope.launch { engine.state.collect { prepare.showWhatIsMissing() } }
+        scope.launch { engine.voiceChanges.drop(1).collect { goOnWithVoice() } }
     }
     private val downloadError = MutableStateFlow<ErrorName?>(null)
     val lastDownloadError: StateFlow<ErrorName?> = downloadError.asStateFlow()
@@ -116,9 +121,24 @@ class WorkCenter(
         scope.launch {
             suspendRunCatching { exports.refresh() }
             if (exports.exports.value.any { it.status == ExportStatus.Paused && it.pausedBy == PauseReason.System }) exports.resumeSystemPaused()
-            // Prepare also starts here: the charger may have been plugged in while the app was closed.
-            if (hasRunnableExport() || prepare.hasWork()) startService()
+            if (hasRunnableExport()) startService()
+            // The charger may have been plugged in while the app was closed.
+            goOnPreparing()
         }
+    }
+
+    /** The app came to the front, or the charger or the computer is there: what waited is tried again, also a voice that failed. */
+    fun goOnPreparing() {
+        prepare.tryAgain()
+        if (prepare.needsVoice() && engine.state.value is VoiceState.Failed) engine.retry()
+        if (prepare.hasWork()) startService()
+    }
+
+    /** A voice may load that couldn't before. */
+    private suspend fun goOnWithVoice() {
+        prepare.tryAgain()
+        if (SystemPauseCause.NoVoice in exports.systemPauseCause.value.values) exports.resumeSystemPaused()
+        if (hasRunnableExport() || prepare.hasWork()) startService()
     }
 
     /** Listening is active: playing, or paused for less than a minute (file 10 §3.6). */

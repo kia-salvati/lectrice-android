@@ -171,6 +171,7 @@
     <string name="export_battery">Samsung phones may stop it sooner: allow unrestricted battery</string>
     <string name="export_paused_heat">Paused while the phone is hot. It continues when it cools down.</string>
     <string name="export_paused_battery">Paused to save battery. It continues while charging.</string>
+    <string name="export_paused_no_voice">Paused: the voice for this export can’t be loaded. Look in Settings if its voice model is still installed, or close other apps. It continues when the voice is there.</string>
     <string name="export_space_parts">The export stopped: the phone ran out of space. %1$d of %2$d parts are kept, so nothing is lost. Free up space and continue.</string>
     <string name="export_space_assemble">All %1$d parts are made, but there isn’t room to put them together. Free up about %2$s and continue.</string>
     <string name="export_space_line">Needs about %1$s free · %2$s free now</string>
@@ -267,6 +268,8 @@
     <string name="sheet_prepare_on">Prepare on %1$s</string>
     <string name="prepare_off">Off</string>
     <string name="prepare_waits_for_charger">Waits for the charger</string>
+    <string name="prepare_waits_for_voice">Waits for the voice</string>
+    <string name="prepare_stopped">Stopped. Lectrice tries again later.</string>
     <string name="prepare_running">Preparing · %1$d %%</string>
     <string name="prepare_running_on">Preparing on %1$s · %2$d %%</string>
     <string name="prepare_ready_up_to">Ready up to %1$s</string>

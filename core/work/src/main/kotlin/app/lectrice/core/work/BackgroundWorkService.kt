@@ -52,6 +52,7 @@ class BackgroundWorkService : Service() {
     private var loop: Job? = null
     private var holdingEngine = false
     private var lastListeningMs = 0L
+    private var loadTries = Tries()
     /** What this run worked on: only those are announced when it ends (an export finished yesterday is not news). */
     private val exportsThisRun = mutableSetOf<String>()
     private var downloadedThisRun = false
@@ -103,7 +104,7 @@ class BackgroundWorkService : Service() {
                     Log.i(SCOPE, "exports paused for the system ($cause)")
                     center.exports.pauseAllForSystem(cause)
                 }
-                pickEngine(running.first())
+                pickEngine(running)
             } else if (!center.prepare.hasWork()) {
                 releaseEngine()
             }
@@ -128,13 +129,21 @@ class BackgroundWorkService : Service() {
 
     /**
      * File 10 §3.6: an export made with another model runs only while nobody listens. While nobody listens the engine
-     * also runs on the export's thread count (a no-op when it already does).
+     * also runs on the export's thread count (a no-op when it already does). A model that is gone or doesn't load pauses
+     * the exports after some [Tries]; they would wait for it forever.
      */
-    private suspend fun pickEngine(export: AudioExport) {
+    private suspend fun pickEngine(exports: List<AudioExport>) {
         if (!listenerGone()) return
-        val spec = ModelSpec.entries.firstOrNull { it.info.engineId == export.engineId } ?: return
-        if (host.engineHost.loadedModel() != spec) Log.i(SCOPE, "loading the export's model id=${spec.info.id}")
-        host.engineHost.ensureLoadedForExport(spec)
+        val spec = ModelSpec.entries.firstOrNull { it.info.engineId == exports.first().engineId }
+        if (spec != null && host.engineHost.loadedModel() != spec) Log.i(SCOPE, "loading the export's model id=${spec.info.id}")
+        val isLoaded = spec != null && host.engineHost.ensureLoadedForExport(spec) != null
+        if (isLoaded || exports.any { it.status == ExportStatus.Running }) {
+            loadTries = Tries()
+        } else if (loadTries.isOver()) {
+            loadTries = Tries()
+            Log.w(SCOPE, "exports paused, their model can't be loaded")
+            host.workCenter.exports.pauseAllForSystem(SystemPauseCause.NoVoice)
+        }
     }
 
     /**
