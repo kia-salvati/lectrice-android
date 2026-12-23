@@ -123,11 +123,67 @@ within 0.3 s. Finding a word in a book of 2,302 sentences: 20 ms the first time,
 **Not checked:** a real computer helper (none was paired; the step is decided before anybody makes the sound), a real phone call, the lock screen itself (the
 phone must not be locked; the media keys take the same way), TalkBack by ear, how it sounds (the volume was 0).
 
-## For A4, A5 and A6
-- **A4:** `ToolRow` in the sheet's place group takes Find and Bookmark. `BackRow` stays above the list of the Chapters sheet. `BookSearch.search` belongs in a
-  `collectLatest` or `mapLatest`: a new word then ends the old search. Results and bookmarks move with `actions.jumpToSentence`, which makes them a jump. The
-  Listen view's top bar has room at the right for the bookmark.
-- **A5:** one `PageLoader(container.pages, documentId, viewModelScope)`; `show`, `sharpen`, `close`. "See page" joins the `ToolRow`. Add the viewer to `backHeld` in
-  `ReaderScreen`, as the picture viewer is. Decode the picture off the main thread.
-- **A6:** `LibraryRepository.rename`, `container.backups`. Say when a backup left books out. The open player keeps its old title until it is told (spec §15, `retitle`, not built). After a
-  restore: `settings.update { report.settings?.applyTo(it) ?: it }`, then load the library again; pass the open book's id to `restore`.
+## The core after its round-12 fixes (worker protocol 3)
+
+- **Shared build folder.** `target` is a link into `lectrice-android-images`. The gitignored `.cargo/config.toml` gives the six Lectrice crates codegen units of
+  their own (release 5, dev and test 23), so their files have other names there. Without that, cargo can take the other worktree's core for this one's. Checked with
+  `-v`, and in the APK: `strings liblectrice_ffi.so | grep -o 'lectrice-core[a-z-]*' | sort -u` names one core.
+- **Room for cleaning.** `PdfWorkerHost.room_for_cleaning`: the core asks after the worker has answered. `CleaningMemory` takes Android's own numbers: free memory less the
+  low-memory threshold, under which Android begins to end apps, and one in the background first. It waits until the worker's process is gone, because its memory
+  still counts as taken. At least 64 MB always count as there (Android gets that much by closing one app), so no short PDF is refused. No answer counts as enough, as before.
+- A refusal ends in "There isn’t enough free memory to open “…” now. Close other apps and try again." It said "Something went wrong" until now. A book that is only *updated* opens as it
+  was (the core's rule).
+- Opening a book that was removed meanwhile leads back to the library, which says "That book isn’t in the library any more." (was so already).
+
+## A4: find, bookmarks, holding a sentence
+
+- **Chapters sheet:** `ChaptersSheet` = `PlacesList` (bookmarks, chapters) or, from two letters on, `FoundList`. `BookFinder` and `BookmarkKeeper` hold the rules and follow the page's hooks
+  (`useBookSearch.ts`, `useBookmarks.ts`). `Folding` is the page's `fold.ts`, with the same cases in its test.
+- The words stay in the field when the sheet closes, and are underlined in the text until the field is cleared. Another page of results comes by itself near the end of the list.
+- **Bookmarks:** changes show at once, go to the core one after the other, and are taken back if it refuses. A deleted one keeps its line, with "Undo", for 8 seconds; marking the same sentence
+  again in that time brings its name back.
+- **The sign** stands in the margin, level with the line the sentence starts on, so the text doesn't move when one is set. Code and tables have it beside the box.
+- **Holding a sentence** opens `LectriceMenu` where the finger is, and the sentence gets a light background. The tap, scroll and hold are one detector (`detectTapGestures`), so a scroll never opens it. "Play from
+  here" jumps and plays.
+- **TalkBack:** a paragraph is one stop there. Its actions name each sentence by its first words: "Play from “…”", "Bookmark “…”". Android allows 32 actions, so this covers the first 15 sentences of a paragraph; the
+  current sentence can always be marked in the player sheet and the Listen view. "Play from here" now plays; before, it only jumped.
+- **A place that isn't read aloud** (a caption, a line of code): `ReaderUiState.lookAt` brings the match itself into view, the reading goes to the next sentence that is read, and the view doesn't follow it.
+- Messages now also show over an open sheet and the Listen view. They were drawn under them, so "This book has 500 bookmarks" would have been missed.
+
+**Not as in the picture:** each bookmark's line has "⋮" (the spec asks for a menu, the picture has none). When the sheet opens at a chapter far down, "↑ Bookmarks · 12" floats at the bottom, because the
+bookmarks are far above then.
+
+## A5: the page as the PDF shows it
+
+- `PageViewer`, with one `PageLoader` in the ViewModel. `ZoomablePicture` is the picture viewer's part, now shared; a page can also be turned by a swipe while it isn't enlarged.
+- Opened by the page number in the text (its box and 8 dp around it), "See page" in the sheet (the current sentence's page), the note of a missing picture, and a TalkBack action of the paragraph. Closing leads back to
+  the text or the Listen view.
+- The page before stays, dimmed, until the next is there. After 3 s: "Lectrice is busy reading a PDF. This page comes right after it." A problem has its reason and "Try again".
+- Decoded off the main thread. The picture goes when the viewer closes and when the app leaves the screen, and is drawn again when it comes back; that also ends a worker that is drawing. One that is being
+  looked at stays when memory is short, like the pictures in the text.
+
+## A6: a book's name, and backup
+
+- **Rename:** hold a book → "Rename…", or its TalkBack action. `BookNames` has the page's rules (the PDF's name typed out counts as the PDF's own). `PlaybackController.retitle` tells the player, which puts the new name on the
+  lock screen and the notification without a break in the sound. The reader reads the name when it opens. Exports that aren't finished take it in the core.
+- **Backup:** `BackupViewModel` and `BackupSection` in Settings. The work runs in the app's scope, so a restore that has begun also puts its settings to use when the person leaves the page. The open book's id
+  goes along, so its place stays; its name and what is read aloud follow at once.
+- What was left out has its own line each: books that can't be read or found no room, waiting books, bookmarks ("there is no room for more", which isn't always the limit of 500).
+- Files go through the system's dialogs only. No new permission.
+
+**The app stood still for 6 s after a rename while playing** (found on the phone; the core needs 35 ms). `refreshMetadata` replaced the player's 200 items one by one, and each is a change of the whole
+playlist. The switch "Sentence on the lock screen" uses the same function, follows the same rule and had the same freeze. All items are replaced in one step now: about 0.6 s in the debug build.
+
+## Checked for A4 to A6
+- JVM tests of all modules, `lectrice-ffi` tests (also those that need PDFium), clippy, fmt, lint (0 errors, no new warnings).
+- On the Galaxy S10+, debug build, an invented book of 31 pages with chapters, code, tables and drawings; light and dark, 411 dp, and 360 dp with 200 % font.
+- **A4:** marking by holding a sentence and a code box, in the sheet and in the Listen view; the sign; name, delete, undo; 8 bookmarks folded and shown; a jump from a result and a bookmark, with "Back to p. …"; a match in
+  code; the words underlined; a tap still jumps without playing, "Play from here" plays, scrolling opens nothing. 161 matches are there within the wait of 2 s.
+- **A5:** 1.2 to 2.0 s from the request to the page (also when the voice model is loaded); zoom with a sharper picture, a swipe, two quick presses on "next" (the page between is given up), just beside the page number, Home and back, a damaged PDF
+  and "Try again", a missing picture, a page during the import of a 184 MB file. No worker process is left after closing.
+- **A6:** a new name while playing: list, notification, sound; the PDF's name again. A backup saved to a folder; a file that is no backup; one "from a computer" with a missing book, a damaged entry and settings; the missing book's
+  PDF added later opened at its place with its name; the open book kept its place, and the report says so.
+- 3.2 GB were free for cleaning on the S10+, so nothing was refused; the refusal is checked in the `lectrice-ffi` tests.
+
+**Not checked:** TalkBack by ear (the labels were read from the accessibility tree, which doesn't list the actions of a paragraph), pinching with two fingers (double tap was), the lock screen itself, a new export with
+a renamed book, a file from the real desktop app, cloud folders in the system's dialogs.
