@@ -324,7 +324,7 @@ private fun ExportRoute(documentId: String, navigator: Navigator, container: App
     }
     LaunchedEffect(viewModel) { container.work.onExportsChanged() }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    LaunchedEffect(state.close) { if (state.close) onBack() }
+    LaunchedEffect(viewModel) { viewModel.closeRequests.collect { onBack() } }
     val saveAs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(EXPORT_MIME)) { uri -> uri?.let { viewModel.saveAs(it.toString()) } }
     ExportPage(state, viewModel, onBack = onBack, onSaveAs = { saveAs.launch("${opened.title}.m4b") })
 }

@@ -34,8 +34,11 @@ import app.lectrice.core.model.Voices
 import app.lectrice.core.model.suspendRunCatching
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
@@ -109,8 +112,6 @@ data class ExportUiState(
     val confirmCancel: Boolean = false,
     val message: ExportMessage? = null,
     val voiceSample: VoiceSampleState = VoiceSampleState(),
-    /** File 23 S1: "Listen from this file" worked; the page closes back to the reader. */
-    val close: Boolean = false,
 )
 
 /** The export page's snackbar. */
@@ -182,6 +183,14 @@ class ExportViewModel(
 ) : ViewModel(), ExportActions {
     private val state = MutableStateFlow(ExportUiState())
     val uiState: StateFlow<ExportUiState> = state.asStateFlow()
+
+    private val closings = MutableSharedFlow<Unit>()
+
+    /**
+     * File 23 S1: "Listen from this file" worked, so the page closes back to the reader. An event and no state: this view model lives
+     * as long as the book is open, and the page that is opened next must stay.
+     */
+    val closeRequests: SharedFlow<Unit> = closings.asSharedFlow()
 
     private var estimate: ExportEstimate? = null
     private var estimateJob: Job? = null
@@ -517,7 +526,7 @@ class ExportViewModel(
                     return@launch
                 }
                 playback.setAudioSource(AudioSource.Audiobook)
-                state.update { it.copy(close = true) }
+                closings.emit(Unit)
             } catch (error: LectriceError) {
                 state.update { it.copy(message = ExportMessage.Failed(error.name)) }
             }

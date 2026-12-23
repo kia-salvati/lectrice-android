@@ -7,6 +7,7 @@ import app.lectrice.core.model.AudiobookFileInfo
 import app.lectrice.core.model.AudiobookImport
 import app.lectrice.core.model.AudiobookKind
 import app.lectrice.core.model.AudiobookLink
+import app.lectrice.core.model.AudiobookMode
 import app.lectrice.core.model.AudiobookRepository
 import app.lectrice.core.model.AudiobookTimeline
 import app.lectrice.core.model.Block
@@ -147,7 +148,8 @@ internal class FakeExportPlatform : ExportPlatform {
 internal class FakeAudiobooks : AudiobookRepository {
     override val links = MutableStateFlow<Map<String, AudiobookLink>>(emptyMap())
     override suspend fun inspect(uri: String) = AudiobookFileInfo(null, 0, 0, null, null)
-    override suspend fun link(documentId: String, uri: String, kind: AudiobookKind): AudiobookLink = error("not used")
+    override suspend fun link(documentId: String, uri: String, kind: AudiobookKind) =
+        AudiobookLink(documentId, uri, kind, AudiobookMode.Sentences, remapped = false, matchedPercent = 100, fileSpeedPercent = 100, durationMs = 1, voiceId = null, displayName = "e1.m4b", sizeBytes = 1, lastModified = 0, linkedAt = 0)
     override suspend fun import(uri: String, fromAnotherApp: Boolean): AudiobookImport = AudiobookImport.Foreign
     override suspend fun unlink(documentId: String) = Unit
     override suspend fun timeline(documentId: String): AudiobookTimeline? = null

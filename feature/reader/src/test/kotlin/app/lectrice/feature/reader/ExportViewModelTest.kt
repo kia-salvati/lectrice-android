@@ -7,6 +7,7 @@ import app.lectrice.core.model.PauseReason
 import app.lectrice.core.model.PlaybackSpeed
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -133,6 +134,26 @@ class ExportViewModelTest {
 
         assertTrue(exports.started.isEmpty())
         assertEquals(0, platform.workStarts)
+    }
+
+    @Test
+    fun `listening from the file closes the open page once, not the one opened next`() = runTest(dispatcher) {
+        val exports = FakeExports()
+        exports.list.value = listOf(export(document.id, ExportStatus.Done, done = 100))
+        val model = viewModel(exports)
+        var closed = 0
+        val page = launch { model.closeRequests.collect { closed++ } }
+        advanceUntilIdle()
+
+        model.listenFromFile()
+        advanceUntilIdle()
+        assertEquals(1, closed)
+        page.cancel()
+
+        val nextPage = launch { model.closeRequests.collect { closed++ } }
+        advanceUntilIdle()
+        assertEquals("the page opened next stays", 1, closed)
+        nextPage.cancel()
     }
 
     @Test
