@@ -51,6 +51,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -109,6 +110,7 @@ import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.PrepareScope
 import app.lectrice.core.model.SleepTimer
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -247,13 +249,20 @@ fun ReaderScreen(
 
     // Follow-scroll (file 04 §3.4).
     var initialDone by remember { mutableStateOf(false) }
-    LaunchedEffect(state.currentSentenceId, state.currentBlockIndex, state.followRequest, ui.follow, state.textSize, ready != null) {
+    val letterSize = rememberUpdatedState(density to state.textSize)
+    LaunchedEffect(state.currentSentenceId, state.currentBlockIndex, state.followRequest, ui.follow, ready != null) {
         val blockIndex = state.currentBlockIndex ?: return@LaunchedEffect
         val sentenceId = state.currentSentenceId ?: return@LaunchedEffect
         if (ready == null || !ui.follow) return@LaunchedEffect
-        val force = !initialDone
-        scrollToSentence(listState, layouts, blockIndex, sentenceId, band, animate = initialDone && !reduced, force = force)
-        initialDone = true
+        // As soon as the text is laid out, and again whenever the window or the letters get another size: then the text moves without a scroll.
+        var isResized = false
+        snapshotFlow { listState.layoutInfo.viewportSize to letterSize.value }.filter { (viewport, _) -> viewport.height > 0 }.collect {
+            // Larger letters are laid out by the next frame.
+            if (isResized) withFrameNanos { }
+            scrollToSentence(listState, layouts, blockIndex, sentenceId, band, animate = initialDone && !reduced && !isResized, force = !initialDone)
+            initialDone = true
+            isResized = true
+        }
     }
     LaunchedEffect(state.followRequest) { if (state.followRequest > 0) ui.follow = true }
     // A place that isn't read aloud: it is shown, and the view stays there.
