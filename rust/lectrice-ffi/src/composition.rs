@@ -20,9 +20,10 @@ use tracing::{info, warn};
 
 use crate::errors::CoreErrorInfo;
 
-/// What a phone keeps in memory while it cleans grows with the characters read. A dense 1 000-page book has about
-/// 3 million; a file built to hold the desktop's 20 million in short lines would need more memory than a phone has.
-const PHONE_PDF_LIMITS: PdfLimits = PdfLimits { max_chars: 6_000_000, ..PdfLimits::DEFAULT };
+/// What a phone keeps in memory while it cleans grows with the characters read, and with the texts they come in: up to 2 kB for each.
+/// A dense 1 000-page book has about 3 million characters in 49 000 texts; a file built to hold the desktop's 20 million in a million
+/// texts would need more memory than a phone has.
+const PHONE_PDF_LIMITS: PdfLimits = PdfLimits { max_chars: 6_000_000, max_texts: 200_000, ..PdfLimits::DEFAULT };
 use crate::exporter_slot::ExporterSlot;
 use crate::pdf_worker::{PdfWorkerHost, ServiceWorkerLauncher};
 use crate::records::{CoreConfig, EngineConfig, EngineStatus};
