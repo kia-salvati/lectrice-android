@@ -32,6 +32,7 @@ import app.lectrice.core.model.VoiceAvailability
 import app.lectrice.core.model.VoiceSamplePlayer
 import app.lectrice.core.model.VoiceSampleState
 import app.lectrice.core.model.VoiceState
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -49,6 +50,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import kotlin.coroutines.CoroutineContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReaderViewModelTest {
@@ -66,7 +68,7 @@ class ReaderViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun TestScope.viewModel(library: LibraryRepository = FakeLibrary(document), slowPhone: Boolean = true, helper: FakeHelper = FakeHelper(), bookmarks: FakeBookmarks = FakeBookmarks(), search: FakeSearch = FakeSearch(), pages: FakePages = FakePages()): ReaderViewModel {
+    private fun TestScope.viewModel(library: LibraryRepository = FakeLibrary(document), slowPhone: Boolean = true, helper: FakeHelper = FakeHelper(), bookmarks: FakeBookmarks = FakeBookmarks(), search: FakeSearch = FakeSearch(), pages: FakePages = FakePages(), computation: CoroutineDispatcher = dispatcher): ReaderViewModel {
         val model = ReaderViewModel(
             document.id, false, library, playback, FakeSettings(), FakeVoices(), NoSamples, ReadyVoice, FakeModels(slowPhone), navigation,
             PreparePresenter(document.id, prepares, FakeModels(slowPhone), helper) { 0L },
@@ -76,7 +78,7 @@ class ReaderViewModelTest {
             search,
             pages,
             clockMs = { 0L },
-            computation = dispatcher,
+            computation = computation,
         )
         advanceUntilIdle()
         return model
@@ -193,6 +195,26 @@ class ReaderViewModelTest {
         assertEquals(listOf("Second"), find.chapters.map { it.matched })
         assertEquals(2 to 2, find.total to find.places.size)
         assertEquals("second", find.foldedQuery)
+    }
+
+    @Test
+    fun `chapter titles are searched off the main thread, once for each query`() = runTest(dispatcher) {
+        var searches = 0
+        val elsewhere = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                searches++
+                dispatcher.dispatch(context, block)
+            }
+        }
+        val model = viewModel(search = FakeSearch(total = 2), computation = elsewhere)
+        val before = searches
+        model.find("second")
+        advanceUntilIdle()
+        assertEquals(1, searches - before)
+        assertEquals(1 to 2, model.uiState.value.find.chapters.size to model.uiState.value.find.total)
+        model.find("")
+        advanceUntilIdle()
+        assertEquals(FindUi(), model.uiState.value.find)
     }
 
     @Test

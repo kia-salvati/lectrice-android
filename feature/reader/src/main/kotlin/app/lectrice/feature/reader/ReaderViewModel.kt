@@ -39,6 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -131,7 +132,7 @@ class ReaderViewModel(
             loadVoices()
             observePlayback()
             viewModelScope.launch { bookmarks.kept.collect(::publishBookmarks) }
-            viewModelScope.launch { finder.found.collect(::publishFound) }
+            viewModelScope.launch { finder.found.collectLatest(::publishFound) }
             viewModelScope.launch { pages.view.collect { page -> state.update { it.copy(page = page) } } }
             publishPrepare()
         } catch (error: LectriceError) {
@@ -245,12 +246,19 @@ class ReaderViewModel(
         state.update { it.copy(bookmarks = ReaderModel.bookmarks(opened, currentOrder, pageLabels, kept), marks = ReaderModel.marks(currentOrder, kept.items)) }
     }
 
-    private fun publishFound(found: BookFinder.Found) {
+    /** The chapters the words in the field are in, with those words. */
+    private var foundChapters: Pair<String, List<FoundRow>> = "" to emptyList()
+
+    /** A book can have tens of thousands of titles, so they are looked through off the main thread, and once for each query. */
+    private suspend fun publishFound(found: BookFinder.Found) {
         val opened = document ?: return
+        if (foundChapters.first != found.foldedQuery) {
+            foundChapters = found.foldedQuery to withContext(computation) { ReaderModel.chapters(opened, pageLabels, found.foldedQuery) }
+        }
         val find = FindUi(
             query = found.query,
             foldedQuery = found.foldedQuery,
-            chapters = ReaderModel.chapters(opened, pageLabels, found.foldedQuery),
+            chapters = foundChapters.second,
             places = found.page?.items.orEmpty().map { ReaderModel.place(it, pageLabels) },
             total = found.page?.total,
             isCountCut = found.page?.isCountCut == true,
