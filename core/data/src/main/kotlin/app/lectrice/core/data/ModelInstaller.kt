@@ -81,7 +81,8 @@ class ModelInstaller(
     },
     private val checksum: (File) -> String = ::sha256,
 ) {
-    private val progressState = MutableStateFlow<DownloadProgress?>(null)
+    /** What an earlier run of the app left is there from the start, paused. */
+    private val progressState = MutableStateFlow(leftByEarlierRun())
     val progress: StateFlow<DownloadProgress?> = progressState.asStateFlow()
 
     /** A paused download can hang in a read for some seconds more; a resumed one must not write the part file meanwhile. */
@@ -103,6 +104,22 @@ class ModelInstaller(
 
     private fun hasNetwork(wifiOnly: Boolean): Boolean = device.hasNetwork(wifiOnly)
 
+    private fun leftByEarlierRun(): DownloadProgress? {
+        val spec = ModelSpec.entries.filter { downloadedBytes(it) > 0 && !models.isInstalled(it) }.maxByOrNull { partFile(it).lastModified() } ?: return null
+        val done = downloadedBytes(spec)
+        val paused = ModelInstallState.Downloading(done, spec.info.downloadBytes, paused = true, waitingForNetwork = false, waitingForWifi = false)
+        return DownloadProgress(spec, done, spec.info.downloadBytes, bytesPerSecond = null, paused, isWifiOnly(spec))
+    }
+
+    /** "Wait for Wi-Fi" stands beside the part file, so it holds after a restart, too. */
+    private fun wifiOnlyMark(spec: ModelSpec): File = File(partsDir, "${spec.info.id}.wifi-only")
+
+    fun isWifiOnly(spec: ModelSpec): Boolean = wifiOnlyMark(spec).exists()
+
+    private fun keepWifiOnly(spec: ModelSpec, wifiOnly: Boolean) {
+        if (wifiOnly) wifiOnlyMark(spec).createNewFile() else wifiOnlyMark(spec).delete()
+    }
+
     fun publish(progress: DownloadProgress?) {
         progressState.value = progress
     }
@@ -117,6 +134,7 @@ class ModelInstaller(
 
     private suspend fun installLocked(spec: ModelSpec, wifiOnly: Boolean) {
         partsDir.mkdirs()
+        storageErrors(spec) { keepWifiOnly(spec, wifiOnly) }
         var mismatches = 0
         var failedTries = 0
         var backoff = FIRST_BACKOFF_MS
@@ -174,7 +192,7 @@ class ModelInstaller(
             }
             Log.i(SCOPE, "archive checked id=${spec.info.id} bytes=${spec.info.downloadBytes}")
             storageErrors(spec) { installArchive(spec, partFile(spec)) }
-            partFile(spec).delete()
+            discard(spec)
             return
         }
     }
@@ -240,6 +258,7 @@ class ModelInstaller(
 
     fun discard(spec: ModelSpec) {
         partFile(spec).delete()
+        wifiOnlyMark(spec).delete()
     }
 
     private suspend fun download(spec: ModelSpec, wifiOnly: Boolean) {

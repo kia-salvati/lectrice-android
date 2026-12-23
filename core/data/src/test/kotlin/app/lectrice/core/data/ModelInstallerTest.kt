@@ -84,6 +84,34 @@ class ModelInstallerTest {
     }
 
     @Test
+    fun `a download that an earlier run of the app left is there, paused, with its wish for Wi-Fi`() = runTest {
+        val interrupted = installer(Server(listOf(HttpURLConnection.HTTP_FORBIDDEN to ByteArray(0))))
+        assertNull(interrupted.progress.value)
+        interrupted.partFile(ModelSpec.Small).apply { parentFile.mkdirs() }.writeBytes(ByteArray(5))
+        failure { interrupted.install(ModelSpec.Small, wifiOnly = true) }
+
+        val restarted = installer(Server(emptyList()))
+        val left = restarted.progress.value!!
+        assertEquals(Triple(ModelSpec.Small, 5L, true), Triple(left.spec, left.doneBytes, left.wifiOnly))
+        assertTrue((left.state as ModelInstallState.Downloading).paused)
+
+        restarted.discard(ModelSpec.Small)
+        val again = installer(Server(emptyList()))
+        assertEquals(null to false, again.progress.value to again.isWifiOnly(ModelSpec.Small))
+    }
+
+    @Test
+    fun `a part file of a model that is installed by now is no download`() {
+        val store = ModelStore(folder.root)
+        store.dir(spec).mkdirs()
+        store.markInstalled(spec)
+        val first = installer(Server(emptyList()))
+        first.partFile(spec).apply { parentFile.mkdirs() }.writeBytes(ByteArray(5))
+
+        assertNull(installer(Server(emptyList())).progress.value)
+    }
+
+    @Test
     fun `a server whose file ends before the part file is asked from the start again`() = runTest {
         val server = Server(listOf(416 to ByteArray(0), HttpURLConnection.HTTP_OK to ByteArray(20)))
         val installer = installer(server)

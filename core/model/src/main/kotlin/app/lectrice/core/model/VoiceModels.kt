@@ -57,7 +57,6 @@ data class DownloadInfo(
     val totalBytes: Long,
     val bytesPerSecond: Long?,
     val state: ModelInstallState,
-    val wifiOnly: Boolean,
 )
 
 /** The voice models: what's installed and in use, downloads, switching and deleting (files 01, 11 §3.2). */
@@ -67,11 +66,16 @@ interface VoiceModelRepository {
 
     fun refresh()
 
+    /** One download at a time: another one that runs is paused. */
     fun startDownload(modelId: String, wifiOnly: Boolean)
+
+    /** Goes on with what is there of the model, also after a restart of the app, and still waits for Wi-Fi if that was chosen. */
+    fun resumeDownload(modelId: String)
 
     fun pauseDownload()
 
-    fun cancelDownload()
+    /** Nothing of the model's download stays. */
+    fun cancelDownload(modelId: String)
 
     /**
      * "Import from a file…": the model the file is. One already installed is left as it is (it may be in use).

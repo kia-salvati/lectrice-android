@@ -90,7 +90,8 @@ internal class FakeModels(private val slowPhone: Boolean = false) : VoiceModelRe
     override fun refresh() = Unit
     override fun startDownload(modelId: String, wifiOnly: Boolean) = Unit
     override fun pauseDownload() = Unit
-    override fun cancelDownload() = Unit
+    override fun resumeDownload(modelId: String) = Unit
+    override fun cancelDownload(modelId: String) = Unit
     override suspend fun importArchive(uri: String, onRecognized: (VoiceModelInfo) -> Unit) = ModelImport(model, alreadyInstalled = false)
     override fun use(modelId: String) = Unit
     override suspend fun delete(modelId: String) = Unit

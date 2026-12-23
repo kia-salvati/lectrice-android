@@ -54,9 +54,14 @@ class WorkCenter(
 
     val download: StateFlow<DownloadProgress?> get() = installer.progress
 
-    /** Starts or resumes a model download (file 01 §3.4). [wifiOnly]: "Wait for Wi-Fi". */
+    /**
+     * Starts or resumes a model download (file 01 §3.4); another model's is paused for it, unless that is being installed already.
+     * [wifiOnly]: "Wait for Wi-Fi".
+     */
     fun startDownload(spec: ModelSpec, wifiOnly: Boolean) {
-        if (downloadJob?.isActive == true) return
+        val running = installer.progress.value?.takeIf { isDownloading }
+        if (running != null && (running.spec == spec || running.state == ModelInstallState.Installing)) return
+        downloadJob?.cancel()
         downloadError.value = null
         installer.publish(DownloadProgress(spec, installer.downloadedBytes(spec), spec.info.downloadBytes, null, ModelInstallState.Downloading(installer.downloadedBytes(spec), spec.info.downloadBytes, false, false, false), wifiOnly))
         downloadJob = scope.launch {
@@ -82,7 +87,7 @@ class WorkCenter(
     fun pauseDownload() {
         downloadJob?.cancel()
         val current = installer.progress.value ?: return
-        installer.publish(current.copy(state = ModelInstallState.Downloading(current.doneBytes, current.totalBytes, paused = true, waitingForNetwork = false, waitingForWifi = false)))
+        installer.publish(current.copy(bytesPerSecond = null, state = ModelInstallState.Downloading(current.doneBytes, current.totalBytes, paused = true, waitingForNetwork = false, waitingForWifi = false)))
     }
 
     fun cancelDownload() {

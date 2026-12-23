@@ -304,11 +304,11 @@ private fun DownloadingView(download: DownloadUi?, actions: ModelSetupActions, o
             LectriceTextButton(stringResource(R.string.download_meanwhile), onOpenPdf, Modifier.align(Alignment.CenterHorizontally))
             Row(horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.s), verticalAlignment = Alignment.CenterVertically) {
                 when {
-                    download?.error != null -> PrimaryButton(stringResource(R.string.common_try_again), actions::retry, Modifier.weight(1f))
-                    download?.paused == true -> PrimaryButton(stringResource(R.string.download_resume), actions::resume, Modifier.weight(1f))
+                    download?.error != null -> PrimaryButton(stringResource(R.string.common_try_again), { actions.resume(download.modelId) }, Modifier.weight(1f))
+                    download?.paused == true -> PrimaryButton(stringResource(R.string.download_resume), { actions.resume(download.modelId) }, Modifier.weight(1f))
                     else -> SecondaryButton(stringResource(R.string.download_pause), actions::pause, Modifier.weight(1f), enabled = download != null && !download.installing)
                 }
-                LectriceTextButton(stringResource(R.string.download_cancel), actions::cancel)
+                LectriceTextButton(stringResource(R.string.download_cancel), { download?.let { actions.cancel(it.modelId) } })
             }
         }
     }
@@ -402,8 +402,8 @@ private fun ColumnScope.ModelCardState(card: ModelCard, download: DownloadUi?, a
             if (line != null) Text(line, Modifier.padding(top = LectriceTheme.space.xs), style = LectriceTheme.type.bodyS, color = c.fg2)
             if (download != null) DownloadBanner(download, Modifier.padding(top = LectriceTheme.space.s))
             Row(Modifier.padding(top = LectriceTheme.space.xs), horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.xs)) {
-                if (install.paused) LectriceTextButton(stringResource(R.string.download_resume), actions::resume) else LectriceTextButton(stringResource(R.string.download_pause), actions::pause)
-                LectriceTextButton(stringResource(R.string.download_cancel), actions::cancel)
+                if (install.paused) LectriceTextButton(stringResource(R.string.download_resume), { actions.resume(card.id) }) else LectriceTextButton(stringResource(R.string.download_pause), actions::pause)
+                LectriceTextButton(stringResource(R.string.download_cancel), { actions.cancel(card.id) })
             }
         }
         ModelInstallState.Installing -> {
@@ -413,7 +413,7 @@ private fun ColumnScope.ModelCardState(card: ModelCard, download: DownloadUi?, a
         is ModelInstallState.Failed -> {
             val text = if (install.name == ErrorName.StorageFull) spaceShortText(download?.neededBytes) else stringResource(install.name.downloadFailedMessage())
             Banner(BannerKind.Err, LectriceIcons.Error, text, Modifier.padding(top = LectriceTheme.space.m)) {
-                BannerAction(stringResource(R.string.common_try_again), BannerKind.Err, actions::retry)
+                BannerAction(stringResource(R.string.common_try_again), BannerKind.Err) { actions.resume(card.id) }
             }
         }
     }

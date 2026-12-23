@@ -136,6 +136,20 @@ class ModelImportTest {
         assertEquals(emptyList<String>(), navigation.calls)
     }
 
+    /** A restart of the app leaves a card of its own for each model with a part file, whatever the one shown download is. */
+    @Test
+    fun `resume and cancel mean the model of their card`() = runTest(dispatcher) {
+        val model = viewModel()
+        for (shown in listOf(null, download(ModelInstallState.Downloading(1, 10, paused = false, waitingForNetwork = false, waitingForWifi = false)))) {
+            models.download.value = shown
+            advanceUntilIdle()
+            models.asked.clear()
+            model.resume("small")
+            model.cancel("small")
+            assertEquals(listOf("resume small", "cancel small"), models.asked)
+        }
+    }
+
     @Test
     fun `importing waits only for a download that is running`() = runTest(dispatcher) {
         val model = viewModel()
@@ -155,7 +169,7 @@ class ModelImportTest {
 
 private val MODEL = VoiceModelInfo("fast", "engine", "Fast", "Test Model v1", "our build", "Invented model", 10, 20)
 
-private fun download(state: ModelInstallState) = DownloadInfo(MODEL.id, 1, 10, null, state, wifiOnly = false)
+private fun download(state: ModelInstallState) = DownloadInfo(MODEL.id, 1, 10, null, state)
 
 /** Every call fails: the fakes override only what the tests use. */
 private inline fun <reified T : Any> unused(): T =
@@ -165,7 +179,14 @@ private class FakeModels : VoiceModelRepository by unused() {
     val answer = CompletableDeferred<ModelImport>()
     override val statuses = MutableStateFlow(listOf(ModelStatus(MODEL, ModelInstallState.NotInstalled, inUse = false)))
     override val download = MutableStateFlow<DownloadInfo?>(null)
+    val asked = mutableListOf<String>()
     override fun startDownload(modelId: String, wifiOnly: Boolean) = Unit
+    override fun resumeDownload(modelId: String) {
+        asked += "resume $modelId"
+    }
+    override fun cancelDownload(modelId: String) {
+        asked += "cancel $modelId"
+    }
     var cancelled = false
     val recognized = CompletableDeferred<VoiceModelInfo>()
     override suspend fun importArchive(uri: String, onRecognized: (VoiceModelInfo) -> Unit): ModelImport = try {

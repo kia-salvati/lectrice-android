@@ -44,6 +44,7 @@ import app.lectrice.core.model.Document
 import app.lectrice.core.model.IncomingKind
 import app.lectrice.core.model.IncomingRules
 import app.lectrice.core.model.LibraryNotice
+import app.lectrice.core.model.ModelInstallState
 import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.suspendRunCatching
 import app.lectrice.feature.library.LibraryNavigation
@@ -122,7 +123,8 @@ class MainActivity : ComponentActivity() {
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
         lifecycleScope.launch {
             val playing = container.playback.state.filter { it.status == PlaybackStatus.Preparing || it.status == PlaybackStatus.Playing }
-            val downloading = container.work.download.filterNotNull()
+            // One that an earlier run left is there from the start, paused.
+            val downloading = container.work.download.filterNotNull().filter { (it.state as? ModelInstallState.Downloading)?.paused == false }
             merge(playing, downloading).first()
             if (!container.settings.settings.value.notificationAsked) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -389,9 +391,10 @@ private fun ModelRoute(screen: Screen, navigator: Navigator, container: AppConta
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { viewModel.importPicked(it.toString()) } }
     val importFile = { importer.launch(arrayOf(ANY_MIME)) }
-    // A cancelled download leaves nothing to show on S3: back to the choice.
+    // A cancelled download leaves nothing to show on S3: back to the choice, or to the voices that are here.
     if (screen == Screen.Download && state.download == null && !state.ready && !state.importing) {
-        LaunchedEffect(Unit) { navigator.replaceTop(Screen.ChooseModel) }
+        val hasVoice = state.cards.any { it.state == ModelInstallState.Installed }
+        LaunchedEffect(Unit) { navigator.replaceTop(if (hasVoice) Screen.ModelPage else Screen.ChooseModel) }
     }
     when (screen) {
         Screen.ChooseModel -> ChooseModelScreen(state, viewModel, onImportFile = importFile, onBack = { navigator.pop() })

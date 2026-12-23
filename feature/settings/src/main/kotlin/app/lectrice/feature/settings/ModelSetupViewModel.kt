@@ -111,9 +111,9 @@ interface ModelSetupActions {
     fun download(modelId: String)
     fun confirmMobileData(waitForWifi: Boolean)
     fun pause()
-    fun resume()
-    fun cancel()
-    fun retry()
+    /** Also after a failed download, and after a restart of the app. */
+    fun resume(modelId: String)
+    fun cancel(modelId: String)
     fun importPicked(uri: String)
 
     /** Stops the import; nothing of it stays on the phone. */
@@ -252,15 +252,12 @@ class ModelSetupViewModel(
 
     override fun pause() = models.pauseDownload()
 
-    override fun resume() {
-        val download = models.download.value ?: return
+    override fun resume(modelId: String) {
         imported = null
-        models.startDownload(download.modelId, download.wifiOnly)
+        models.resumeDownload(modelId)
     }
 
-    override fun cancel() = models.cancelDownload()
-
-    override fun retry() = resume()
+    override fun cancel(modelId: String) = models.cancelDownload(modelId)
 
     override fun importPicked(uri: String) {
         if (!state.value.canImport) return

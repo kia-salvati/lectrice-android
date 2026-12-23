@@ -3,6 +3,7 @@ package app.lectrice.core.work
 import android.content.Context
 import android.net.Uri
 import app.lectrice.core.data.DeviceProfile
+import app.lectrice.core.data.DownloadProgress
 import app.lectrice.core.data.EngineHost
 import app.lectrice.core.data.ForeignInput
 import app.lectrice.core.data.ForeignLimits
@@ -54,8 +55,9 @@ class AndroidVoiceModels(
     override val statuses: StateFlow<List<ModelStatus>> = mutableStatuses.asStateFlow()
 
     override val download: StateFlow<DownloadInfo?> = installer.progress
-        .map { progress -> progress?.let { DownloadInfo(it.spec.info.id, it.doneBytes, it.totalBytes, it.bytesPerSecond, it.state, it.wifiOnly) } }
-        .stateIn(scope, SharingStarted.Eagerly, null)
+        .map(::info)
+        // Not null at first: the download page takes that for a cancelled download.
+        .stateIn(scope, SharingStarted.Eagerly, info(installer.progress.value))
 
     init {
         scope.launch {
@@ -68,6 +70,9 @@ class AndroidVoiceModels(
             }
         }
     }
+
+    private fun info(progress: DownloadProgress?): DownloadInfo? =
+        progress?.let { DownloadInfo(it.spec.info.id, it.doneBytes, it.totalBytes, it.bytesPerSecond, it.state) }
 
     override fun refresh() {
         mutableStatuses.value = compute()
@@ -97,9 +102,16 @@ class AndroidVoiceModels(
         refresh()
     }
 
-    override fun cancelDownload() {
-        work.cancelDownload()
+    override fun resumeDownload(modelId: String) = startDownload(modelId, installer.isWifiOnly(spec(modelId)))
+
+    override fun cancelDownload(modelId: String) {
+        cancelDownload(spec(modelId))
         refresh()
+    }
+
+    /** What the screens show is one download; another model can have a part file of its own. */
+    private fun cancelDownload(spec: ModelSpec) {
+        if (installer.progress.value?.spec == spec) work.cancelDownload() else installer.discard(spec)
     }
 
     override suspend fun importArchive(uri: String, onRecognized: (VoiceModelInfo) -> Unit): ModelImport = withContext(Dispatchers.IO) {
@@ -109,7 +121,7 @@ class AndroidVoiceModels(
             val spec = imported.spec
             if (imported.alreadyInstalled) return@withContext ModelImport(spec.info, alreadyInstalled = true)
             // A paused or failed download of the same model has nothing left to do.
-            if (installer.progress.value?.spec == spec) work.cancelDownload() else installer.discard(spec)
+            cancelDownload(spec)
             if (settings.settings.value.activeModelId == null || engine.activeModel() == null) settings.update { it.copy(activeModelId = spec.info.id) }
             engine.modelChanged()
             ModelImport(spec.info, alreadyInstalled = false)
