@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.AudiobookImport
 import app.lectrice.core.model.AudiobookRepository
+import app.lectrice.core.model.BookNames
 import app.lectrice.core.model.Covers
 import app.lectrice.core.model.DocumentSummary
 import app.lectrice.core.model.ExportRepository
@@ -17,6 +18,7 @@ import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.LibraryNotice
 import app.lectrice.core.model.LibraryNotices
 import app.lectrice.core.model.LibraryRepository
+import app.lectrice.core.model.NameChange
 import app.lectrice.core.model.Pages
 import app.lectrice.core.model.PdfSource
 import app.lectrice.core.model.PlaceLabels
@@ -298,6 +300,44 @@ class LibraryViewModel(
                 state.update { current -> current.copy(bookSheet = current.bookSheet?.copy(audioBytes = 0)) }
             } catch (error: LectriceError) {
                 state.update { it.copy(snackbar = LibrarySnackbar.Error(error.name)) }
+            }
+        }
+    }
+
+    override fun askRename(documentId: String) {
+        val summary = summaries.firstOrNull { it.id == documentId } ?: return
+        val rename = RenameBook(documentId, summary.title.ifEmpty { BookNames.pdfOwn(summary) }, BookNames.pdfOwn(summary).takeIf { BookNames.hasOwn(summary) })
+        state.update { it.copy(bookSheet = null, rename = rename) }
+    }
+
+    override fun cancelRename() = state.update { it.copy(rename = null) }
+
+    override fun rename(typed: String) {
+        val summary = summaries.firstOrNull { it.id == state.value.rename?.documentId } ?: return cancelRename()
+        when (val change = BookNames.change(summary, typed)) {
+            NameChange.None -> cancelRename()
+            is NameChange.To -> saveName(summary.id, change.name)
+        }
+    }
+
+    override fun usePdfName() {
+        state.value.rename?.let { saveName(it.documentId, null) }
+    }
+
+    private fun saveName(documentId: String, name: String?) {
+        if (state.value.rename?.isSaving == true) return
+        state.update { it.copy(rename = it.rename?.copy(isSaving = true, problem = null)) }
+        viewModelScope.launch {
+            try {
+                val renamed = library.rename(documentId, name)
+                playback.retitle(documentId, renamed.title)
+                summaries.replaceAll { if (it.id == documentId) renamed else it }
+                publishList()
+                state.update { it.copy(rename = null, snackbar = LibrarySnackbar.Renamed(renamed.title)) }
+                // An export that isn't finished takes the new name.
+                suspendRunCatching { exports.refresh() }
+            } catch (error: LectriceError) {
+                state.update { it.copy(rename = it.rename?.copy(isSaving = false, problem = error.name)) }
             }
         }
     }

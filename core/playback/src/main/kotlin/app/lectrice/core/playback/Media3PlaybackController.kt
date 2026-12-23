@@ -413,6 +413,12 @@ class Media3PlaybackController(
 
     override fun setSleepTimer(timer: SleepTimer) = onMain { setSleep(timer) }
 
+    override fun retitle(documentId: String, title: String) = onMain {
+        val opened = document?.takeIf { it.id == documentId } ?: return@onMain
+        document = opened.copy(title = title)
+        refreshMetadata()
+    }
+
     override fun stop() = onMain {
         saveNow()
         player.stop()

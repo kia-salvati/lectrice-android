@@ -60,6 +60,7 @@ class LibraryViewModelTest {
     private val settings = FakeSettings()
     private val incoming = IncomingFiles()
     private val navigation = FakeNavigation()
+    private val retitled = mutableListOf<Pair<String, String>>()
 
     @Before
     fun setUp() = Dispatchers.setMain(dispatcher)
@@ -70,6 +71,9 @@ class LibraryViewModelTest {
     private fun TestScope.viewModel(): LibraryViewModel {
         val playback = object : PlaybackController by unused() {
             override val state = MutableStateFlow(PlaybackState())
+            override fun retitle(documentId: String, title: String) {
+                retitled += documentId to title
+            }
         }
         val voice = object : VoiceAvailability {
             override val state = MutableStateFlow<VoiceState>(VoiceState.Installed)
@@ -100,6 +104,45 @@ class LibraryViewModelTest {
         assertEquals(1 to EXPORT_BYTES, confirm.exportCount to confirm.exportBytes)
         assertTrue(confirm.hasRunningExport)
         assertEquals(30L, confirm.freesBytes)
+    }
+
+    @Test
+    fun `a new name reaches the list, the player and the exports`() = runTest(dispatcher) {
+        val model = viewModel()
+        model.openBookSheet(BOOK)
+        model.askRename(BOOK)
+        assertEquals(null to RenameBook(BOOK, "Copper Lamps", pdfName = null), model.uiState.value.bookSheet to model.uiState.value.rename)
+
+        val refreshed = exports.refreshed
+        model.rename("  Lamps of   Copper ")
+        advanceUntilIdle()
+        assertNull(model.uiState.value.rename)
+        assertEquals("Lamps of Copper", model.uiState.value.recent.single().title)
+        assertEquals("LO", model.uiState.value.recent.single().initials)
+        assertEquals(listOf(BOOK to "Lamps of Copper"), retitled)
+        assertEquals(refreshed + 1, exports.refreshed)
+
+        model.askRename(BOOK)
+        assertEquals("the PDF's name is offered now", "Copper Lamps", model.uiState.value.rename?.pdfName)
+        model.usePdfName()
+        advanceUntilIdle()
+        assertEquals("Copper Lamps", model.uiState.value.recent.single().title)
+        assertEquals(listOf("Lamps of Copper", null), library.names)
+    }
+
+    @Test
+    fun `the same name asks for nothing, and a refused one keeps the question open`() = runTest(dispatcher) {
+        val model = viewModel()
+        model.askRename(BOOK)
+        model.rename("Copper Lamps")
+        assertNull(model.uiState.value.rename)
+
+        library.renameFails = ErrorName.RequestInvalid
+        model.askRename(BOOK)
+        model.rename("\u200B")
+        advanceUntilIdle()
+        assertEquals(ErrorName.RequestInvalid to false, model.uiState.value.rename?.let { it.problem to it.isSaving })
+        assertEquals(emptyList<Any>(), retitled)
     }
 
     @Test
@@ -286,6 +329,15 @@ private class FakeLibrary : LibraryRepository by unused() {
     /** Without it, no book can be opened. */
     var document: Document? = null
     var listed = 0
+    val names = mutableListOf<String?>()
+    var renameFails: ErrorName? = null
+
+    private fun book(title: String = "Copper Lamps") = DocumentSummary(BOOK, title, "lamps.pdf", 1, 100, 1, 0, 0, lastSentenceId, pdfTitle = "Copper Lamps")
+    override suspend fun rename(documentId: String, title: String?): DocumentSummary {
+        renameFails?.let { throw LectriceError(it) }
+        names += title
+        return book(title ?: "Copper Lamps")
+    }
     /** An import runs until it completes; without it, no picked file can be read. */
     var importEnds: CompletableDeferred<ImportResult>? = null
     val described = mutableListOf<PdfSource>()
@@ -293,7 +345,7 @@ private class FakeLibrary : LibraryRepository by unused() {
     override suspend fun importPdf(source: PdfSource, info: PdfInfo): ImportResult = importEnds!!.await()
     override suspend fun listRecent(limit: Int, offset: Int): SummaryPage {
         listed++
-        return SummaryPage(listOf(DocumentSummary(BOOK, "Copper Lamps", "lamps.pdf", 1, 100, 1, 0, 0, lastSentenceId)), 1, limit, offset)
+        return SummaryPage(listOf(book()), 1, limit, offset)
     }
     override suspend fun currentCleanerVersion() = currentVersion
     override suspend fun getDocument(documentId: String, markOpened: Boolean): Document {
@@ -338,7 +390,10 @@ private fun longDocument(): Document {
 
 private class FakeExports : ExportRepository by unused() {
     override val exports = MutableStateFlow<List<AudioExport>>(emptyList())
-    override suspend fun refresh() = Unit
+    var refreshed = 0
+    override suspend fun refresh() {
+        refreshed++
+    }
 }
 
 private fun export(id: String, documentId: String, status: ExportStatus, sharedUri: String? = null) = AudioExport(

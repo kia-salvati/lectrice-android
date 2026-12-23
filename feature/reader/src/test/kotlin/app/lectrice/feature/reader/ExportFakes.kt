@@ -114,6 +114,7 @@ internal class FakePlayback : PlaybackController {
     override fun setReadAloud(readAloud: ReadAloud) = Unit
     override fun setSleepTimer(timer: SleepTimer) = Unit
     override fun setAudioSource(source: AudioSource) = Unit
+    override fun retitle(documentId: String, title: String) = Unit
     override fun stop() = Unit
 }
 

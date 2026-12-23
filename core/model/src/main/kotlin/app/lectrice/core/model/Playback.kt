@@ -125,6 +125,9 @@ interface PlaybackController {
     /** File 23: the current book plays from its audiobook file or from speech made on the phone. */
     fun setAudioSource(source: AudioSource)
 
+    /** The book has another name now: the lock screen and the notification show it at once. Nothing for a book that isn't open. */
+    fun retitle(documentId: String, title: String)
+
     /** Stops and forgets the current book (remove from library). */
     fun stop()
 }

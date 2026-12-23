@@ -72,6 +72,17 @@ data class BookSheet(
     val audioBytes: Long?,
 )
 
+/** "F15 A": the question for a book's new name. */
+data class RenameBook(
+    val documentId: String,
+    val title: String,
+    /** Offered while the book has a name of its own; null when it already has its PDF's. */
+    val pdfName: String?,
+    val isSaving: Boolean = false,
+    /** Why the last try didn't work; the question stays open. */
+    val problem: ErrorName? = null,
+)
+
 /** L7c: the remove confirmation. */
 data class RemoveConfirm(
     val documentId: String,
@@ -90,6 +101,8 @@ sealed interface LibrarySnackbar {
 
     /** L7u, with Undo. */
     data class Removed(val title: String) : LibrarySnackbar
+
+    data class Renamed(val title: String) : LibrarySnackbar
 
     data class Error(val name: ErrorName) : LibrarySnackbar
 
@@ -126,6 +139,7 @@ data class LibraryUiState(
     val listFailed: Boolean = false,
     val importError: ImportError? = null,
     val bookSheet: BookSheet? = null,
+    val rename: RenameBook? = null,
     val removeConfirm: RemoveConfirm? = null,
     val snackbar: LibrarySnackbar? = null,
     /** File 23 S4 sheet; non-null while shown. */
@@ -160,6 +174,11 @@ interface LibraryActions {
     fun openBookSheet(documentId: String)
     fun closeBookSheet()
     fun clearBookAudio(documentId: String)
+    fun askRename(documentId: String)
+    fun cancelRename()
+    fun rename(typed: String)
+    /** Back to the PDF's own name. */
+    fun usePdfName()
     fun askRemove(documentId: String)
     fun cancelRemove()
     fun confirmRemove(deleteExports: Boolean)
