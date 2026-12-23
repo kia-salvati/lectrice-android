@@ -2,6 +2,7 @@ package app.lectrice.core.model
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** A removed book still inside its undo window (file 21 §3.2). */
 data class PendingRemoval(val documentId: String, val title: String, val deleteExports: Boolean)
@@ -36,7 +38,7 @@ class RemovalController(
     val pending: StateFlow<List<PendingRemoval>> = pendingState.asStateFlow()
 
     /** Throws [LectriceError] if the soft remove fails (the row stays). */
-    suspend fun remove(documentId: String, title: String, deleteExports: Boolean) = lane.withLock {
+    suspend fun remove(documentId: String, title: String, deleteExports: Boolean) = once {
         timer?.cancel()
         try {
             if (playback.state.value.documentId == documentId) playback.stop()
@@ -48,7 +50,7 @@ class RemovalController(
     }
 
     /** Brings all of them back. Throws the first [LectriceError]; the others are back all the same. */
-    suspend fun undo() = lane.withLock {
+    suspend fun undo() = once {
         val failures = takePending().mapNotNull { removal -> suspendRunCatching { library.restoreDocument(removal.documentId) }.exceptionOrNull() }
         failures.firstOrNull()?.let { throw it }
     }
@@ -60,15 +62,18 @@ class RemovalController(
         scope.launch { purgeNow() }
     }
 
-    suspend fun purgeNow() = lane.withLock {
+    suspend fun purgeNow() = once {
         val removals = takePending()
-        if (removals.isEmpty()) return@withLock
+        if (removals.isEmpty()) return@once
         suspendRunCatching { library.purgeRemoved(removals.filter { it.deleteExports }.map { it.documentId }) }
         removals.forEach { removal ->
             settings.forgetBook(removal.documentId)
             onPurged(removal.documentId)
         }
     }
+
+    /** What was begun is finished, also when the screen that asked is left: a book half on its way is known to nobody. */
+    private suspend fun once(block: suspend () -> Unit) = lane.withLock { withContext(NonCancellable) { block() } }
 
     private fun startTimer() {
         timer = scope.launch {

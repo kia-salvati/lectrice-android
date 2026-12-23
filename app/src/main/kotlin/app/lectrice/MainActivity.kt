@@ -198,7 +198,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         container.positions.flush()
-        lifecycleScope.launch { container.removal.purgeNow() }
+        container.removal.purgeSoon()
         container.transfer.onBackground()
     }
 

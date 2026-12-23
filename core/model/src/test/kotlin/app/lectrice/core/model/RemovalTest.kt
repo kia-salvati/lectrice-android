@@ -1,8 +1,10 @@
 package app.lectrice.core.model
 
 import java.lang.reflect.Proxy
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -17,14 +19,23 @@ class RemovalTest {
     private val calls = mutableListOf<String>()
     private val purged = mutableListOf<String>()
     private var failing: String? = null
+    /** While it isn't completed the library works on. */
+    private var slow: CompletableDeferred<Unit>? = null
 
     private val library = object : LibraryRepository by unused() {
-        override suspend fun removeDocument(documentId: String) = call("remove", documentId)
+        override suspend fun removeDocument(documentId: String) {
+            slow?.await()
+            call("remove", documentId)
+        }
         override suspend fun restoreDocument(documentId: String): DocumentSummary {
+            slow?.await()
             call("restore", documentId)
             return DocumentSummary(documentId, documentId, "$documentId.pdf", 1, 1, 0, 0, null, documentId)
         }
-        override suspend fun purgeRemoved(deleteExportsFor: List<String>) = call("purge, exports of", deleteExportsFor.joinToString())
+        override suspend fun purgeRemoved(deleteExportsFor: List<String>) {
+            slow?.await()
+            call("purge, exports of", deleteExportsFor.joinToString())
+        }
     }
 
     private fun call(what: String, documentId: String) {
@@ -80,6 +91,36 @@ class RemovalTest {
         removal.purgeNow()
         assertEquals("purge, exports of ", calls.last())
         assertEquals(listOf("lamp"), purged)
+    }
+
+    @Test
+    fun `leaving the screen right after a removal or its undo ends neither`() = runTest {
+        val removal = controller()
+        slow = CompletableDeferred()
+        val remove = launch { removal.remove("kite", "The Kite", deleteExports = true) }
+        runCurrent()
+        remove.cancel()
+        slow?.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("kite"), removal.ids())
+
+        slow = CompletableDeferred()
+        val purge = launch { removal.purgeNow() }
+        runCurrent()
+        purge.cancel()
+        slow?.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("kite"), purged)
+
+        removal.remove("lamp", "The Lamp", deleteExports = false)
+        removal.remove("moth", "The Moth", deleteExports = false)
+        slow = CompletableDeferred()
+        val undo = launch { removal.undo() }
+        runCurrent()
+        undo.cancel()
+        slow?.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("restore lamp", "restore moth"), calls.takeLast(2))
     }
 
     @Test
