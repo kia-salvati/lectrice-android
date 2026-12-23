@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.lectrice.core.designsystem.BesideOrStacked
 import app.lectrice.core.designsystem.Banner
 import app.lectrice.core.designsystem.BannerAction
 import app.lectrice.core.designsystem.BannerKind
@@ -195,9 +197,17 @@ private fun ModelCardView(card: ModelCard, selected: Boolean? = null, onSelect: 
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.m), verticalAlignment = Alignment.CenterVertically) {
             if (selected != null) RadioMark(on, selectedColor = if (on) c.onAccentContainer else c.accent)
-            Text(card.name, Modifier.weight(1f), style = LectriceTheme.type.titleM, color = fg)
-            if (card.recommended) Text(stringResource(R.string.choose_recommended), style = LectriceTheme.type.label, color = if (on) c.onAccentContainer else c.accent)
-            Text(Sizes.format(card.downloadBytes), style = LectriceTheme.type.labelL.copy(fontWeight = FontWeight.SemiBold), color = fg)
+            BesideOrStacked(
+                start = { Text(card.name, style = LectriceTheme.type.titleM, color = fg) },
+                end = {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.m, Alignment.End), itemVerticalAlignment = Alignment.CenterVertically) {
+                        if (card.recommended) Text(stringResource(R.string.choose_recommended), style = LectriceTheme.type.label, color = if (on) c.onAccentContainer else c.accent)
+                        Text(Sizes.format(card.downloadBytes), style = LectriceTheme.type.labelL.copy(fontWeight = FontWeight.SemiBold), color = fg)
+                    }
+                },
+                modifier = Modifier.weight(1f),
+                gap = LectriceTheme.space.m,
+            )
         }
         val indent = if (selected != null) CARD_INDENT else 0.dp
         Text(card.buildLine, Modifier.padding(start = indent), style = LectriceTheme.type.bodyS, color = fg2)
