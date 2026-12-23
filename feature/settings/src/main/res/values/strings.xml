@@ -234,7 +234,7 @@
     <string name="storage_book_clear">Clear this book’s audio · %1$s</string>
     <string name="storage_book_remove">Remove from library</string>
     <string name="storage_remove_title">Remove “%1$s”?</string>
-    <string name="storage_remove_body">This removes the book, its reading place and its audio from this phone, and frees about %1$s. You can open the PDF again later.</string>
+    <string name="storage_remove_body">This removes the book with its reading place, its bookmarks, any name you gave it and its audio from this phone, and frees about %1$s. You can open the PDF again later.</string>
     <string name="storage_remove_exports_stay_one">Its exported audiobook stays. You can delete it below, under Exported audiobooks.</string>
     <string name="storage_remove_exports_stay_many">Its exported audiobooks stay. You can delete them below, under Exported audiobooks.</string>
     <string name="storage_remove_confirm">Remove</string>
