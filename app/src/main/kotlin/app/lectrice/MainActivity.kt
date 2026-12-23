@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.lectrice.core.data.ForeignCalls
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.model.Document
 import app.lectrice.core.model.IncomingKind
@@ -73,8 +74,6 @@ import app.lectrice.feature.settings.StorageNavigation
 import app.lectrice.feature.settings.StorageScreen
 import app.lectrice.feature.settings.StorageViewModel
 import app.lectrice.feature.settings.WelcomeScreen
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -158,11 +157,9 @@ class MainActivity : ComponentActivity() {
         val declaredType = intent?.type
         val senderName = suspendRunCatching { intent?.getStringExtra(Intent.EXTRA_TITLE) }.getOrNull()
         lifecycleScope.launch {
-            // Asking the sender's provider for the type and the name can block or throw: off the main thread, and guarded.
-            val (type, name) = withContext(Dispatchers.IO) {
-                val type = declaredType ?: suspendRunCatching { contentResolver.getType(uri) }.getOrNull()
-                type to suspendRunCatching { displayName(uri) }.getOrNull()
-            }
+            // The sender's provider can throw or never answer.
+            val type = declaredType ?: suspendRunCatching { ForeignCalls.ask(ForeignCalls.QUESTION_MS) { contentResolver.getType(uri) } }.getOrNull()
+            val name = suspendRunCatching { ForeignCalls.ask(ForeignCalls.QUESTION_MS) { displayName(uri) } }.getOrNull()
             val kind = IncomingRules.kind(action, uri.scheme, uri.authority, type, packageName)
             if (kind == null) {
                 app.lectrice.core.data.Log.w(SCOPE, "incoming file dropped action=$action scheme=${uri.scheme} type=$type")

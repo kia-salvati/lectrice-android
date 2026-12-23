@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import app.lectrice.core.data.DeviceProfile
 import app.lectrice.core.data.EngineHost
+import app.lectrice.core.data.ForeignInput
+import app.lectrice.core.data.ForeignLimits
 import app.lectrice.core.data.ModelInstaller
 import app.lectrice.core.data.ModelSpec
 import app.lectrice.core.data.ModelStore
@@ -29,6 +31,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.InputStream
+import java.util.concurrent.CancellationException
 
 /**
  * The three voice models on this phone (files 01, 11 §3.2). Measured real-time factors are remembered per model;
@@ -102,7 +105,7 @@ class AndroidVoiceModels(
     override suspend fun importArchive(uri: String, onRecognized: (VoiceModelInfo) -> Unit): ModelImport = withContext(Dispatchers.IO) {
         val job = coroutineContext.job
         try {
-            val imported = installer.importArchive({ open(Uri.parse(uri)) }, { spec -> onRecognized(spec.info) }, cancelled = { !job.isActive })
+            val imported = installer.importArchive({ open(Uri.parse(uri), stopped = { !job.isActive }) }, { spec -> onRecognized(spec.info) }, cancelled = { !job.isActive })
             val spec = imported.spec
             if (imported.alreadyInstalled) return@withContext ModelImport(spec.info, alreadyInstalled = true)
             // A paused or failed download of the same model has nothing left to do.
@@ -117,9 +120,11 @@ class AndroidVoiceModels(
         }
     }
 
-    /** Another app's provider can refuse with any exception, not only an [java.io.IOException]. */
-    private fun open(uri: Uri): InputStream = try {
-        context.contentResolver.openInputStream(uri)
+    /** Another app's provider can refuse with any exception, not only an [java.io.IOException], or never answer. */
+    private fun open(uri: Uri, stopped: () -> Boolean): InputStream = try {
+        ForeignInput.open(ForeignLimits.LARGE_FILE, stopped) { context.contentResolver.openInputStream(uri) }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (error: RuntimeException) {
         throw LectriceError(ErrorName.FileUnreadable, error)
     } ?: throw LectriceError(ErrorName.FileUnreadable)

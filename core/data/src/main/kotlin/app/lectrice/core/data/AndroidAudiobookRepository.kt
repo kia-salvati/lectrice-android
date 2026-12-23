@@ -20,9 +20,11 @@ import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.TimedSentence
 import app.lectrice.core.model.suspendRunCatching
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -32,8 +34,8 @@ import uniffi.lectrice_ffi.AudiobookModeRecord
 import uniffi.lectrice_ffi.AudiobookTimelineRecord
 import uniffi.lectrice_ffi.DocumentSummaryRecord
 import java.io.File
-import java.io.FileNotFoundException
 import java.io.IOException
+import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -76,7 +78,7 @@ class AndroidAudiobookRepository(private val context: Context, private val core:
     ): AudiobookLink = mutex.withLock {
         val (rawName, _, _) = withContext(Dispatchers.IO) { describe(uri) }
         val name = IncomingRules.displayName(rawName, DEFAULT_NAME)
-        val staged = if (kind == AudiobookKind.Imported && (ownCopy || !keepPermission(uri))) withContext(Dispatchers.IO) { copyIn(documentId, uri) } else null
+        val staged = if (kind == AudiobookKind.Imported && (ownCopy || !keepPermission(uri))) copyIn(documentId, uri) else null
         val record = try {
             withFile(staged?.path ?: uri) { path -> core.blocking("match_audiobook") { it.matchAudiobook(path, documentId) } }
                 .also { if (mustFollow && it.mode != AudiobookModeRecord.SENTENCES) throw LectriceError(ErrorName.AudiobookOtherBook) }
@@ -151,7 +153,7 @@ class AndroidAudiobookRepository(private val context: Context, private val core:
 
     override suspend fun timeline(documentId: String): AudiobookTimeline? {
         val link = state.value[documentId] ?: return null
-        val described = withContext(Dispatchers.IO) { suspendRunCatching { describe(link.uri) }.getOrNull() }
+        val described = withContext(Dispatchers.IO) { suspendRunCatching { describe(link.uri, ForeignLimits.SMALL_FILE.openMs) }.getOrNull() }
         if (described == null) {
             missing += documentId
             Log.i(SCOPE, "audiobook file missing doc=$documentId")
@@ -179,28 +181,31 @@ class AndroidAudiobookRepository(private val context: Context, private val core:
             if (!File(path).isFile) throw LectriceError(ErrorName.FileUnreadable)
             return@withContext block(path)
         }
-        val descriptor = try {
-            context.contentResolver.openFileDescriptor(parsed, "r")
-        } catch (error: FileNotFoundException) {
-            throw LectriceError(ErrorName.FileUnreadable, error)
-        } catch (error: RuntimeException) {
-            // Another app's provider can answer with any exception, not only SecurityException.
-            throw LectriceError(ErrorName.FileUnreadable, error)
-        } ?: throw LectriceError(ErrorName.FileUnreadable)
+        val descriptor = askForFile(ForeignLimits.LARGE_FILE.openMs, whenLate = { it?.close() }) { context.contentResolver.openFileDescriptor(parsed, "r") }
+            ?: throw LectriceError(ErrorName.FileUnreadable)
         descriptor.use { pfd: ParcelFileDescriptor -> block("/proc/self/fd/${pfd.fd}") }
     }
 
+    /** Another app's provider can answer with any exception or a cursor of another shape, or not at all. */
+    private suspend fun <T> askForFile(limitMs: Long, whenLate: (T) -> Unit = {}, call: () -> T): T = try {
+        ForeignCalls.ask(limitMs, whenLate, call)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        throw error as? LectriceError ?: LectriceError(ErrorName.FileUnreadable, error)
+    }
+
     /** (display name, size, last modified) of a content URI or a path; throws when it's gone. */
-    private fun describe(uri: String): Triple<String, Long, Long> {
+    private suspend fun describe(uri: String, limitMs: Long = ForeignLimits.LARGE_FILE.openMs): Triple<String, Long, Long> {
         val parsed = Uri.parse(uri)
         if (parsed.scheme == null || parsed.scheme == ContentResolver.SCHEME_FILE) {
             val file = File(parsed.path ?: uri)
             if (!file.isFile) throw LectriceError(ErrorName.FileUnreadable)
             return Triple(file.name, file.length(), file.lastModified())
         }
-        var name = parsed.lastPathSegment.orEmpty()
-        var size = -1L
-        try {
+        return askForFile(limitMs) {
+            var name = parsed.lastPathSegment.orEmpty()
+            var size = -1L
             context.contentResolver.query(parsed, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) {
                     cursor.getString(0)?.let { name = it }
@@ -209,13 +214,8 @@ class AndroidAudiobookRepository(private val context: Context, private val core:
             } ?: throw LectriceError(ErrorName.FileUnreadable)
             // Proves the file is still readable (a revoked permission or a deleted file throws here).
             context.contentResolver.openFileDescriptor(parsed, "r")?.use { pfd -> if (size < 0) size = pfd.statSize } ?: throw LectriceError(ErrorName.FileUnreadable)
-        } catch (error: FileNotFoundException) {
-            throw LectriceError(ErrorName.FileUnreadable, error)
-        } catch (error: RuntimeException) {
-            // Another app's provider can answer with any exception or a cursor of another shape.
-            throw LectriceError(ErrorName.FileUnreadable, error)
+            Triple(name, size, 0L)
         }
-        return Triple(name, size, 0L)
     }
 
     /** True when [uri] stays readable after a restart: a path, or a content URI whose read permission could be kept. */
@@ -227,24 +227,29 @@ class AndroidAudiobookRepository(private val context: Context, private val core:
             .isSuccess
     }
 
+    private suspend fun copyIn(documentId: String, uri: String): File = withContext(Dispatchers.IO) {
+        val job = currentCoroutineContext().job
+        copyIn(documentId, uri, stopped = { !job.isActive })
+    }
+
     /**
      * Copies the file to `filesDir/lectrice/audiobooks/<doc>.m4b.partial`. The sender's size is not trusted: the copy
      * stops at [MAX_COPY_BYTES] and leaves [SPACE_MARGIN_BYTES] free.
      */
-    private fun copyIn(documentId: String, uri: String): File {
+    private fun copyIn(documentId: String, uri: String, stopped: () -> Boolean): File {
         val partial = File(copiesDir, "$documentId.m4b.partial")
         copiesDir.mkdirs()
         val storage = context.getSystemService(StorageManager::class.java)
         val room = storage.getAllocatableBytes(storage.getUuidForPath(context.filesDir)) - SPACE_MARGIN_BYTES
         try {
-            val input = context.contentResolver.openInputStream(Uri.parse(uri)) ?: throw LectriceError(ErrorName.FileUnreadable)
+            val input = ForeignInput.open(ForeignLimits.LARGE_FILE, stopped) { context.contentResolver.openInputStream(Uri.parse(uri)) } ?: throw LectriceError(ErrorName.FileUnreadable)
             val bytes = input.use { source -> partial.outputStream().use { CappedCopy.copy(source, it, minOf(MAX_COPY_BYTES, room)) } }
             Log.i(SCOPE, "copied doc=$documentId bytes=$bytes")
             return partial
         } catch (error: Exception) {
             partial.delete()
             throw when (error) {
-                is LectriceError -> error
+                is LectriceError, is CancellationException -> error
                 is TooLargeException -> LectriceError(if (error.maxBytes < MAX_COPY_BYTES) ErrorName.StorageFull else ErrorName.UploadTooLarge, error)
                 is IOException -> LectriceError(if (CoreLibraryRepository.isOutOfSpace(error)) ErrorName.StorageFull else ErrorName.FileUnreadable, error)
                 // A provider can throw anything (SecurityException, IllegalStateException…).

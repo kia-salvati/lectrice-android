@@ -22,10 +22,12 @@ import app.lectrice.core.model.SummaryPage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.CancellationException
 
 /** The library through the core, plus the SAF copy of a picked file (file 03 §3.1). */
 class CoreLibraryRepository(private val context: Context, private val core: RustCore) : LibraryRepository {
@@ -35,21 +37,23 @@ class CoreLibraryRepository(private val context: Context, private val core: Rust
     override suspend fun listRecent(limit: Int, offset: Int): SummaryPage =
         core.call("list_recent") { Mappers.page(it.listRecent(limit.toUInt(), offset.toUInt())) }
 
-    override suspend fun describe(source: PdfSource): PdfInfo = withContext(Dispatchers.IO) {
+    override suspend fun describe(source: PdfSource): PdfInfo {
         val uri = Uri.parse(source.uri)
-        try {
-            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val name = IncomingRules.bestName(cursor.string(OpenableColumns.DISPLAY_NAME), source.displayName, uri.lastPathSegment, DEFAULT_NAME)
-                    return@withContext PdfInfo(name, cursor.long(OpenableColumns.SIZE))
-                }
-            }
-        } catch (error: RuntimeException) {
-            // Another app's provider can answer with any exception or a cursor of another shape, not only SecurityException.
+        val (name, size) = try {
+            ForeignCalls.ask(ForeignCalls.QUESTION_MS) { nameAndSize(uri) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            // Another app's provider can answer with any exception or a cursor of another shape, or not at all.
             throw LectriceError(ErrorName.FileUnreadable, error)
         }
-        PdfInfo(IncomingRules.bestName(null, source.displayName, uri.lastPathSegment, DEFAULT_NAME), null)
+        return PdfInfo(IncomingRules.bestName(name, source.displayName, uri.lastPathSegment, DEFAULT_NAME), size)
     }
+
+    private fun nameAndSize(uri: Uri): Pair<String?, Long?> =
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.string(OpenableColumns.DISPLAY_NAME) to cursor.long(OpenableColumns.SIZE) else null
+        } ?: (null to null)
 
     override suspend fun importPdf(source: PdfSource, info: PdfInfo): ImportResult = withContext(Dispatchers.IO) {
         val size = info.sizeBytes
@@ -59,9 +63,10 @@ class CoreLibraryRepository(private val context: Context, private val core: Rust
             if (allocatableBytes() < needed) throw LectriceError(ErrorName.StorageFull, bytes = needed)
         }
         val temp = File(importDir, "${UUID.randomUUID()}.pdf")
-        val job = currentCoroutineContext()
+        val job = currentCoroutineContext().job
         try {
-            copy(Uri.parse(source.uri), temp) { job.ensureActive() }
+            PdfCopy.copy(temp, MAX_BYTES, stopped = { !job.isActive }) { context.contentResolver.openInputStream(Uri.parse(source.uri)) }
+            job.ensureActive()
             val started = System.nanoTime()
             val result = core.cancellableCall("import_pdf") { core, cancel -> core.importPdf(temp.path, info.displayName, cancel) }
             Log.i(SCOPE, "imported doc=${result.summary.id.take(ID_LOG_CHARS)} pages=${result.summary.pageCount} sentences=${result.summary.sentenceCount} existing=${result.alreadyInLibrary} ms=${(System.nanoTime() - started) / NANOS_PER_MS}")
@@ -74,37 +79,6 @@ class CoreLibraryRepository(private val context: Context, private val core: Rust
     /** The copies of imports that ended with the app. A newer one belongs to an import that runs. */
     suspend fun removeLeftovers() = withContext(Dispatchers.IO) {
         importDir.listFiles().orEmpty().filter { it.lastModified() < createdAtMs }.forEach { it.delete() }
-    }
-
-    private fun copy(uri: Uri, target: File, checkActive: () -> Unit) {
-        target.parentFile?.mkdirs()
-        val input = try {
-            context.contentResolver.openInputStream(uri)
-        } catch (error: Exception) {
-            throw LectriceError(ErrorName.FileUnreadable, error)
-        } ?: throw LectriceError(ErrorName.FileUnreadable)
-        input.use { stream ->
-            try {
-                target.outputStream().use { output ->
-                    val buffer = ByteArray(COPY_BUFFER_BYTES)
-                    var total = 0L
-                    while (true) {
-                        val read = try {
-                            stream.read(buffer)
-                        } catch (error: IOException) {
-                            throw LectriceError(ErrorName.FileUnreadable, error)
-                        }
-                        checkActive()
-                        if (read < 0) break
-                        total += read
-                        if (total > MAX_BYTES) throw LectriceError(ErrorName.UploadTooLarge)
-                        output.write(buffer, 0, read)
-                    }
-                }
-            } catch (error: IOException) {
-                throw LectriceError(if (isOutOfSpace(error)) ErrorName.StorageFull else ErrorName.StorageFailed, error)
-            }
-        }
     }
 
     override suspend fun getDocument(documentId: String, markOpened: Boolean): Document =
@@ -157,7 +131,6 @@ class CoreLibraryRepository(private val context: Context, private val core: Rust
         private val MAX_BYTES = RustCore.IMPORT_MAX_MB.toLong() * 1024 * 1024
         /** The temp copy + the library's copy + its JSON (file 03 §3.1). */
         private const val SPACE_MARGIN_BYTES = 50L * 1_000_000
-        private const val COPY_BUFFER_BYTES = 1 shl 16
         private const val ID_LOG_CHARS = 12
         private const val NANOS_PER_MS = 1_000_000
 
