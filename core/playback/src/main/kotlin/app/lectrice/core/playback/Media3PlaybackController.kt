@@ -501,14 +501,16 @@ class Media3PlaybackController(
         return MediaItem.Builder().setMediaId("${opened.id}:$sentenceId").setUri(SentenceUri.of(opened.id, sentenceId)).setMediaMetadata(metadata).build()
     }
 
+    /** Every item in one change: 200 of them one by one keep the main thread busy for seconds. The sound goes on. */
     private fun refreshMetadata() {
         val built = order ?: return
         val opened = document ?: return
         if (player.mediaItemCount == 0) return
-        for (index in 0 until player.mediaItemCount) {
-            val id = sentenceIdOf(player.getMediaItemAt(index)) ?: continue
-            player.replaceMediaItem(index, item(opened, built, id))
+        val renewed = (0 until player.mediaItemCount).map { index ->
+            val kept = player.getMediaItemAt(index)
+            sentenceIdOf(kept)?.let { item(opened, built, it) } ?: kept
         }
+        player.replaceMediaItems(0, player.mediaItemCount, renewed)
     }
 
     private fun sentenceIdOf(item: MediaItem?): Int? = item?.mediaId?.substringAfterLast(':')?.toIntOrNull()
