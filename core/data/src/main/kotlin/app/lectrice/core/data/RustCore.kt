@@ -10,6 +10,10 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.lectrice_ffi.CancelSignal
@@ -31,8 +35,22 @@ class RustCore(private val context: Context, private val debug: Boolean) {
 
     val dataDir: File get() = File(context.filesDir, DATA_DIR)
 
+    private val changesMade = MutableStateFlow(0L)
+
+    /** Goes up whenever what a backup holds can have changed: places, bookmarks, names, and which books there are. */
+    val changes: StateFlow<Long> = changesMade.asStateFlow()
+
     /** Runs [block] on IO with the core; errors become [LectriceError]. */
     suspend fun <T> call(name: String, block: (LectriceCore) -> T): T = withContext(Dispatchers.IO) { blocking(name, block) }
+
+    /** [call] for what [changes] counts. One that failed can have done a part of it. */
+    suspend fun <T> change(name: String, block: (LectriceCore) -> T): T = try {
+        call(name, block)
+    } finally {
+        changed()
+    }
+
+    fun changed() = changesMade.update { it + 1 }
 
     /**
      * [call] for work the core can stop: cancelling the coroutine stops it there, too. Returns only once the core has

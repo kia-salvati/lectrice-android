@@ -74,6 +74,7 @@ class CoreLibraryRepository(private val context: Context, private val core: Rust
             Log.i(SCOPE, "imported doc=${result.summary.id.take(ID_LOG_CHARS)} pages=${result.summary.pageCount} sentences=${result.summary.sentenceCount} existing=${result.alreadyInLibrary} ms=${(System.nanoTime() - started) / NANOS_PER_MS}")
             ImportResult(Mappers.summary(result.summary), result.alreadyInLibrary)
         } finally {
+            core.changed()
             temp.delete()
         }
     }
@@ -84,7 +85,7 @@ class CoreLibraryRepository(private val context: Context, private val core: Rust
     }
 
     override suspend fun getDocument(documentId: String, markOpened: Boolean): Document =
-        core.cancellableCall("get_document") { core, cancel -> Mappers.document(core.getDocument(documentId, markOpened, cancel)) }
+        core.cancellableCall("get_document") { core, cancel -> Mappers.document(core.getDocument(documentId, markOpened, cancel)) }.also { if (markOpened) core.changed() }
 
     override suspend fun figureImage(documentId: String, imageId: String): ByteArray = core.call("figure_image") { it.figureImage(documentId, imageId) }
 
@@ -95,23 +96,23 @@ class CoreLibraryRepository(private val context: Context, private val core: Rust
     override suspend fun countWaiting(): Int = core.call("count_waiting") { it.countWaiting().toInt() }
 
     override suspend fun forgetWaiting() {
-        core.call("forget_waiting") { it.forgetWaiting() }
+        core.change("forget_waiting") { it.forgetWaiting() }
     }
 
     override suspend fun playbackOrder(documentId: String, readAloud: ReadAloud): List<Int> =
         core.call("playback_order") { core -> core.playbackOrder(documentId, readAloud.toRecord()).map { it.toInt() } }
 
     override suspend fun savePosition(documentId: String, sentenceId: Int, listened: Boolean) {
-        core.call("save_position") { it.savePosition(documentId, sentenceId.toUInt(), listened) }
+        core.change("save_position") { it.savePosition(documentId, sentenceId.toUInt(), listened) }
         Log.d(SCOPE, "position saved doc=${documentId.take(ID_LOG_CHARS)} sentence=$sentenceId listened=$listened")
     }
 
     override suspend fun rename(documentId: String, title: String?): DocumentSummary =
-        core.call("rename_document") { Mappers.summary(it.renameDocument(documentId, title)) }
+        core.change("rename_document") { Mappers.summary(it.renameDocument(documentId, title)) }
 
-    override suspend fun removeDocument(documentId: String) = core.call("remove_document") { it.removeDocument(documentId) }
+    override suspend fun removeDocument(documentId: String) = core.change("remove_document") { it.removeDocument(documentId) }
 
-    override suspend fun restoreDocument(documentId: String): DocumentSummary = core.call("restore_document") { Mappers.summary(it.restoreDocument(documentId)) }
+    override suspend fun restoreDocument(documentId: String): DocumentSummary = core.change("restore_document") { Mappers.summary(it.restoreDocument(documentId)) }
 
     override suspend fun purgeRemoved(deleteExportsFor: List<String>) {
         val report = core.call("purge_removed") { it.purgeRemoved(deleteExportsFor) }

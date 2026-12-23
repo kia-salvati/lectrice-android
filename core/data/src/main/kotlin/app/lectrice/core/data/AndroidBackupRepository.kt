@@ -51,7 +51,7 @@ class AndroidBackupRepository(context: Context, private val core: RustCore, priv
     }
 
     override suspend fun restore(backup: OpenedBackup, withSettings: Boolean, openBookId: String?): RestoreReport =
-        core.call("restore_backup") { Mappers.restoreReport(it.restoreBackup(backup.bytes, withSettings, openBookId)) }
+        core.change("restore_backup") { Mappers.restoreReport(it.restoreBackup(backup.bytes, withSettings, openBookId)) }
 
     private fun file(uri: String) = ResolverFile(resolver, Uri.parse(uri))
 

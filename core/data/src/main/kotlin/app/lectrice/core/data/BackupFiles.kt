@@ -6,7 +6,6 @@ import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.UnsavedFile
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 import java.util.concurrent.CancellationException
 
@@ -91,18 +90,8 @@ internal class BackupFiles(
 
     private fun keep(older: ByteArray): File {
         keptDir.mkdirs()
-        val partial = File(keptDir, PARTIAL_NAME)
         val copy = File(keptDir, "${nowMs()}$KEPT_SUFFIX")
-        try {
-            FileOutputStream(partial).use {
-                it.write(older)
-                it.fd.sync()
-            }
-            if (!partial.renameTo(copy)) throw IOException("the copy got no name")
-        } catch (error: IOException) {
-            partial.delete()
-            throw error
-        }
+        writeWhole(File(keptDir, PARTIAL_NAME), copy, older)
         return copy
     }
 
@@ -143,9 +132,6 @@ internal class BackupFiles(
 
     private fun write(file: PickedFile, bytes: ByteArray, limits: ForeignLimits, stopped: () -> Boolean) =
         ForeignOutput.open(limits, stopped, file::output).use { it.write(bytes) }
-
-    private fun storageError(error: Exception): ErrorName =
-        if (error is IOException && CoreLibraryRepository.isOutOfSpace(error)) ErrorName.StorageFull else ErrorName.StorageFailed
 
     private companion object {
         const val KEPT_SUFFIX = ".json"

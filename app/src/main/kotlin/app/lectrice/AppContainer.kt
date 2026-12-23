@@ -7,6 +7,7 @@ import androidx.media3.common.util.UnstableApi
 import app.lectrice.core.data.AndroidAudiobookRepository
 import app.lectrice.core.data.AndroidBackupRepository
 import app.lectrice.core.data.AndroidInstallerDevice
+import app.lectrice.core.data.AndroidTransferRepository
 import app.lectrice.core.data.CoreBookRepository
 import app.lectrice.core.data.CoreExportRepository
 import app.lectrice.core.data.CoreLibraryRepository
@@ -29,6 +30,7 @@ import app.lectrice.core.playback.Media3PlaybackController
 import app.lectrice.core.playback.PlaybackService
 import app.lectrice.core.model.LibraryRepository
 import app.lectrice.core.model.PageRepository
+import app.lectrice.core.model.PhoneTransfer
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.PositionSaver
 import app.lectrice.core.model.RemovalController
@@ -91,10 +93,12 @@ class AppContainer(context: Context, debug: Boolean) {
     val imports = ImportQueue(library, scope)
     val removal = RemovalController(library, playback, settings, scope) { documentId -> scope.launch { audiobooks.unlink(documentId) } }
     val backup by lazy { BackupWork(AndroidBackupRepository(appContext, core, BuildConfig.VERSION_NAME), settings, library, playback, imports.results, scope) }
+    val transfer = PhoneTransfer(AndroidTransferRepository(appContext, core, BuildConfig.VERSION_NAME), library, settings, playback.state.map { it.status }, scope)
     val computerHelper = ComputerHelperHub(appContext, core, engine, media3.state, { settings.settings.value.readAhead.minutes }, scope)
 
     /** Battery and heat feed the read-ahead governor (file 08 §3.3). Main thread. */
     fun start() {
+        transfer.start()
         scope.launch(Dispatchers.IO) { installer.removeLeftovers() }
         scope.launch { coreLibrary.removeLeftovers() }
         conditions.start()

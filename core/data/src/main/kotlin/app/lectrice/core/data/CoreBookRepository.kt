@@ -14,9 +14,9 @@ class CoreBookRepository(private val core: RustCore) : BookmarkRepository, BookS
     override suspend fun bookmarks(documentId: String): List<Bookmark> = core.call("list_bookmarks") { it.listBookmarks(documentId).map(Mappers::bookmark) }
 
     override suspend fun setBookmark(documentId: String, sentenceId: Int, name: String?): Bookmark =
-        core.call("set_bookmark") { Mappers.bookmark(it.setBookmark(documentId, sentenceId.toUInt(), name)) }
+        core.change("set_bookmark") { Mappers.bookmark(it.setBookmark(documentId, sentenceId.toUInt(), name)) }
 
-    override suspend fun deleteBookmark(documentId: String, sentenceId: Int) = core.call("delete_bookmark") { it.deleteBookmark(documentId, sentenceId.toUInt()) }
+    override suspend fun deleteBookmark(documentId: String, sentenceId: Int) = core.change("delete_bookmark") { it.deleteBookmark(documentId, sentenceId.toUInt()) }
 
     override suspend fun search(documentId: String, query: String, offset: Int): SearchPage =
         core.cancellableCall("search_document") { core, cancel -> Mappers.searchPage(core.searchDocument(documentId, query, offset.toUInt(), cancel)) }

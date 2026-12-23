@@ -102,8 +102,9 @@ class MainActivity : ComponentActivity() {
         askNotificationsBeforeFirstWork()
         setContent {
             val settings by container.settings.settings.collectAsStateWithLifecycle()
+            val isReady by container.transfer.isReady.collectAsStateWithLifecycle()
             LectriceTheme(settings.theme) {
-                AppScreens(navigator, container)
+                if (isReady) AppScreens(navigator, container)
             }
         }
     }
@@ -190,6 +191,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        container.transfer.onForeground()
         container.work.onAppForeground()
     }
 
@@ -197,6 +199,7 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         container.positions.flush()
         lifecycleScope.launch { container.removal.purgeNow() }
+        container.transfer.onBackground()
     }
 
     private companion object {
