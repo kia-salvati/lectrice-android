@@ -2,11 +2,14 @@ package app.lectrice.feature.reader
 
 import app.lectrice.core.model.Block
 import app.lectrice.core.model.BlockKind
+import app.lectrice.core.model.Bookmark
 import app.lectrice.core.model.Document
 import app.lectrice.core.model.Pages
+import app.lectrice.core.model.PlaybackOrder
+import app.lectrice.core.model.SearchMatch
 import app.lectrice.core.model.Toc
 
-/** Document → what the reader draws (file 04 §3.2–3.3). Pure; runs once per open, off the main thread. */
+/** Document → what the reader draws (file 04 §3.2–3.3). Pure; [blocks] runs once per open, off the main thread. */
 internal object ReaderModel {
     private const val MAX_HEADING_LEVEL = 3
 
@@ -40,4 +43,54 @@ internal object ReaderModel {
             OutlineRow(index, entry.title, entry.level, Pages.printedLabel(pageLabels, entry.pageIndex), entry.sentenceId, index in path)
         }
     }
+
+    /** The Chapters sheet's bookmark lines; the one deleted last keeps its place while it can be brought back. */
+    fun bookmarks(document: Document, order: PlaybackOrder, pageLabels: Map<Int, String>, kept: BookmarkKeeper.Kept): List<BookmarkRow> =
+        (kept.items + listOfNotNull(kept.deleted)).sortedBy { it.sentenceId }.map { bookmark ->
+            val sentence = order.sentence(bookmark.sentenceId)
+            BookmarkRow(
+                sentenceId = bookmark.sentenceId,
+                name = bookmark.name,
+                firstWords = firstWords(wordsAt(document, order, bookmark.sentenceId), BOOKMARK_WORDS_CHARS),
+                pageLabel = sentence?.let { Pages.printedLabel(pageLabels, it.pageIndex) },
+                isDeleted = bookmark === kept.deleted,
+            )
+        }
+
+    /** Block index → its bookmarked sentences. */
+    fun marks(order: PlaybackOrder, bookmarks: List<Bookmark>): Map<Int, Set<Int>> =
+        bookmarks.mapNotNull { bookmark -> order.blockIndexOf(bookmark.sentenceId)?.let { it to bookmark.sentenceId } }.groupBy({ it.first }, { it.second }).mapValues { it.value.toSet() }
+
+    /** A cue ("Code example.") says nothing, so its block's own words stand for it. */
+    private fun wordsAt(document: Document, order: PlaybackOrder, sentenceId: Int): String {
+        val block = order.blockIndexOf(sentenceId)?.let(document.blocks::get)
+        return if (block?.cue?.id == sentenceId) block.text.orEmpty() else order.sentence(sentenceId)?.text.orEmpty()
+    }
+
+    /** At most [maxChars] characters on one line, cut between two words. */
+    fun firstWords(text: String, maxChars: Int): String {
+        val line = text.trim().replace(WHITESPACE, " ")
+        if (line.length <= maxChars) return line
+        val cut = line.take(maxChars + 1)
+        return cut.take(maxOf(cut.lastIndexOf(' '), maxChars / 2)).trimEnd() + "…"
+    }
+
+    fun chapters(document: Document, pageLabels: Map<Int, String>, foldedQuery: String): List<FoundRow> = Toc.search(document.toc, foldedQuery).map { (index, span) ->
+        val entry = document.toc[index]
+        FoundRow(entry.sentenceId, entry.title.take(span.start), entry.title.substring(span.start, span.end), entry.title.drop(span.end), Pages.printedLabel(pageLabels, entry.pageIndex))
+    }
+
+    fun place(match: SearchMatch, pageLabels: Map<Int, String>) =
+        FoundRow(match.sentenceId, lastWords(match.before), match.matched, match.after, Pages.printedLabel(pageLabels, match.pageIndex))
+
+    /** So few that the found words are still on the line of a narrow phone. */
+    private fun lastWords(before: String): String {
+        if (before.length <= WORDS_BEFORE_CHARS) return before
+        val tail = before.takeLast(WORDS_BEFORE_CHARS)
+        return "…" + tail.substring(tail.indexOf(' ').coerceAtLeast(0)).trimStart()
+    }
+
+    private const val BOOKMARK_WORDS_CHARS = 90
+    private const val WORDS_BEFORE_CHARS = 20
+    private val WHITESPACE = Regex("\\s+")
 }

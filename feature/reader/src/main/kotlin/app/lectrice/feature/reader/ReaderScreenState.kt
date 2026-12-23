@@ -23,7 +23,11 @@ import app.lectrice.core.designsystem.motionSpring
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-internal enum class ReaderSheet { None, Player, Chapters, Speed, Sleep, AudioSource }
+/** [Find] is the Chapters sheet, opened in its field. */
+internal enum class ReaderSheet { None, Player, Chapters, Find, Speed, Sleep, AudioSource }
+
+/** The menu of a held sentence, at a place in the window. */
+internal class HeldSentence(val sentenceId: Int, val at: Offset)
 
 /**
  * The reader's screen state: which sheet or figure is open, follow-scroll, the collapsed pill and the Listen view. The values
@@ -65,6 +69,7 @@ internal class ReaderScreenState(
     var lastTouchMs by mutableLongStateOf(System.currentTimeMillis())
     var locked by mutableStateOf(false)
     var backFocused by mutableStateOf(false)
+    var held by mutableStateOf<HeldSentence?>(null)
 
     /** The slow-phone tip's measured height: the text list gets that much extra bottom padding so the tip never covers it. */
     var tipHeight: Dp by mutableStateOf(0.dp)

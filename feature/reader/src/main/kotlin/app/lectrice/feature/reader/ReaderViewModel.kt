@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.BlockKind
+import app.lectrice.core.model.BookSearch
+import app.lectrice.core.model.BookmarkRepository
 import app.lectrice.core.model.Document
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
@@ -67,6 +69,8 @@ class ReaderViewModel(
     private val preparing: PreparePresenter,
     private val audiobook: AudiobookSourcePresenter,
     private val helper: ComputerHelperRepository,
+    bookmarkRepository: BookmarkRepository,
+    bookSearch: BookSearch,
     private val clockMs: () -> Long = System::currentTimeMillis,
     /** Where the book's lookups are built (off the main thread). */
     private val computation: CoroutineDispatcher = Dispatchers.Default,
@@ -79,6 +83,14 @@ class ReaderViewModel(
     private var pageLabels: Map<Int, String> = emptyMap()
     private var chapterStarts: List<Int> = emptyList()
     private val backOffer = BackOffer(playback.state.value.jumps, viewModelScope, onChange = ::publishBack)
+    private val bookmarks = BookmarkKeeper(
+        documentId,
+        bookmarkRepository,
+        viewModelScope,
+        onNotice = { notice -> state.update { it.copy(notice = notice) } },
+        onProblem = { problem -> state.update { it.copy(message = problem) } },
+    )
+    private val finder = BookFinder(documentId, bookSearch, viewModelScope)
 
     init {
         viewModelScope.launch { open() }
@@ -114,6 +126,8 @@ class ReaderViewModel(
             if (playback.state.value.documentId != documentId) playback.open(opened, start, playOnOpen) else if (playOnOpen) playback.play()
             loadVoices()
             observePlayback()
+            viewModelScope.launch { bookmarks.kept.collect(::publishBookmarks) }
+            viewModelScope.launch { finder.found.collect(::publishFound) }
             publishPrepare()
         } catch (error: LectriceError) {
             if (error.name == ErrorName.DocumentNotFound) navigation.backToLibrary(ReaderMessage.BookGone)
@@ -217,6 +231,27 @@ class ReaderViewModel(
         val target = playback.state.value.jumps.backTo?.let { order?.resolvePlayable(it) }
         val page = target?.let { order?.sentence(it)?.pageIndex }
         state.update { it.copy(back = page?.let { index -> BackUi(Pages.printedLabel(pageLabels, index), backOffer.isOpen) }) }
+    }
+
+    private fun publishBookmarks(kept: BookmarkKeeper.Kept) {
+        val opened = document ?: return
+        val currentOrder = order ?: return
+        state.update { it.copy(bookmarks = ReaderModel.bookmarks(opened, currentOrder, pageLabels, kept), marks = ReaderModel.marks(currentOrder, kept.items)) }
+    }
+
+    private fun publishFound(found: BookFinder.Found) {
+        val opened = document ?: return
+        val find = FindUi(
+            query = found.query,
+            foldedQuery = found.foldedQuery,
+            chapters = ReaderModel.chapters(opened, pageLabels, found.foldedQuery),
+            places = found.page?.items.orEmpty().map { ReaderModel.place(it, pageLabels) },
+            total = found.page?.total,
+            isCountCut = found.page?.isCountCut == true,
+            isSearching = found.isSearching,
+            isFailed = found.isFailed,
+        )
+        state.update { it.copy(find = find) }
     }
 
     private var lastSkipped = 0
@@ -344,6 +379,39 @@ class ReaderViewModel(
 
     override fun jumpToSentence(sentenceId: Int) = jump(order?.resolvePlayable(sentenceId) ?: sentenceId)
 
+    override fun playFrom(sentenceId: Int) {
+        jumpToSentence(sentenceId)
+        playback.play()
+    }
+
+    override fun toggleBookmark(sentenceId: Int?) {
+        (sentenceId ?: state.value.currentSentenceId)?.let(bookmarks::toggle)
+    }
+
+    override fun nameBookmark(sentenceId: Int, name: String) = bookmarks.name(sentenceId, name)
+
+    override fun deleteBookmark(sentenceId: Int) = bookmarks.delete(sentenceId)
+
+    override fun undoDeleteBookmark() = bookmarks.undoDelete()
+
+    override fun noticeSpoken() = state.update { it.copy(notice = null) }
+
+    override fun find(query: String) = finder.find(query)
+
+    override fun retryFind() = finder.retry()
+
+    override fun loadMoreFound() = finder.loadMore()
+
+    override fun goToPlace(sentenceId: Int) {
+        val currentOrder = order ?: return
+        val blockIndex = currentOrder.blockIndexOf(sentenceId)
+        if (currentOrder.contains(sentenceId) || blockIndex == null) return jumpToSentence(sentenceId)
+        currentOrder.resolvePlayable(sentenceId)?.let(playback::jumpTo)
+        state.update { it.copy(lookAt = LookAt(blockIndex, sentenceId)) }
+    }
+
+    override fun looked() = state.update { it.copy(lookAt = null) }
+
     override fun goBack() {
         playback.goBack()
         follow()
@@ -401,12 +469,6 @@ class ReaderViewModel(
     }
 
     override fun setSleep(timer: SleepTimer) = playback.setSleepTimer(timer)
-
-    override fun searchOutline(query: String): List<OutlineRow> {
-        val opened = document ?: return emptyList()
-        val rows = ReaderModel.outline(opened, pageLabels, playback.state.value.currentSentenceId)
-        return Toc.searchOutline(opened.toc, query).map { match -> rows[match.index].copy(matchStart = match.matchStart, matchEnd = match.matchEnd) }
-    }
 
     override fun pillHintDone() = settings.update { it.copy(pillHintSeen = true) }
 

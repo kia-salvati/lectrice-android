@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -47,6 +48,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -77,6 +79,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.lectrice.core.designsystem.Banner
 import app.lectrice.core.designsystem.BannerAction
@@ -86,11 +89,14 @@ import app.lectrice.core.designsystem.HintTooltip
 import app.lectrice.core.designsystem.LectriceIcon
 import app.lectrice.core.designsystem.LectriceIconButton
 import app.lectrice.core.designsystem.LectriceIcons
+import app.lectrice.core.designsystem.LectriceMenu
 import app.lectrice.core.designsystem.LectriceSnackbar
 import app.lectrice.core.designsystem.LectriceTextButton
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.LinearProgress
 import app.lectrice.core.designsystem.LocalReducedMotion
+import app.lectrice.core.designsystem.MenuEntry
+import app.lectrice.core.designsystem.NameDialog
 import app.lectrice.core.designsystem.ProgressLine
 import app.lectrice.core.designsystem.Spinner
 import app.lectrice.core.designsystem.StatusBarScrim
@@ -159,6 +165,18 @@ fun ReaderScreen(
     val ready = content as? ReaderContent.Ready
     val currentSentence = rememberUpdatedState(state.currentSentenceId)
     val currentBlock = rememberUpdatedState(state.currentBlockIndex)
+    val marks = rememberUpdatedState(state.marks)
+    val heldSentence = remember { derivedStateOf { ui.held?.sentenceId } }
+    val textHandlers = remember(actions) {
+        ReaderTextHandlers(
+            onTapSentence = { ui.follow = true; actions.jumpToSentence(it) },
+            onTapBlock = { ui.follow = true; actions.tapBlock(it) },
+            onHoldSentence = { sentenceId, at -> ui.held = HeldSentence(sentenceId, at) },
+            onPlayFrom = { ui.follow = true; actions.playFrom(it) },
+            onToggleBookmark = { actions.toggleBookmark(it) },
+            onOpenFigure = { ui.openFigure = it },
+        )
+    }
     val tall = density.fontScale >= TALL_FONT_SCALE
     val band = if (tall) BAND_TALL else BAND
     val keyguard = remember(context) { context.getSystemService(KeyguardManager::class.java) }
@@ -225,6 +243,14 @@ fun ReaderScreen(
         initialDone = true
     }
     LaunchedEffect(state.followRequest) { if (state.followRequest > 0) ui.follow = true }
+    // A place that isn't read aloud: it is shown, and the view stays there.
+    LaunchedEffect(state.lookAt, ready != null) {
+        val place = state.lookAt ?: return@LaunchedEffect
+        if (ready == null) return@LaunchedEffect
+        ui.follow = false
+        scrollTo(listState, place.blockIndex, band, animate = !reduced, force = true) { layouts.placeTop(place.blockIndex, place.sentenceId) }
+        actions.looked()
+    }
     val chipDirection by remember {
         derivedStateOf { if (ui.follow) null else sentencePosition(listState, layouts, currentBlock.value, currentSentence.value, band) }
     }
@@ -309,10 +335,11 @@ fun ReaderScreen(
                         bottom = abovePill + 36.dp + ui.tipHeight,
                     ),
                     scrollConnection = scrollConnection,
-                    onTapSentence = { ui.follow = true; actions.jumpToSentence(it) },
-                    onTapBlock = { ui.follow = true; actions.tapBlock(it) },
+                    handlers = textHandlers,
+                    marks = marks,
+                    held = heldSentence,
+                    foldedQuery = state.find.foldedQuery,
                     pictures = pictures,
-                    onOpenFigure = { ui.openFigure = it },
                 )
             }
             // Opaque behind the status bar, then a short fade, so the text never meets the clock.
@@ -359,11 +386,17 @@ fun ReaderScreen(
 
         // Said once for each jump, whichever view shows the button. It is always there: only a change is spoken.
         val offer = back?.takeIf { it.isOffered }?.let { stringResource(R.string.reader_back_offer_a11y, it.pageLabel) }.orEmpty()
-        Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = offer })
+        Spoken(offer)
+        BookmarkSpoken(state.notice, actions::noticeSpoken)
 
         ListenLayer(state, actions, ui, scrubber, ::whenUnlocked)
         ReaderSheets(state, actions, ui, scrubber, onPickAudiobook, goBack, exportPage)
         FigureLayer(ready?.blocks, ui, pictures)
+        // Over whatever covers the text, else it stands above the pill with the other messages.
+        if (ui.sheet != ReaderSheet.None || ui.listenOpen) {
+            MessageSnackbar(state.message, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(LectriceTheme.space.l))
+        }
+        ui.held?.let { held -> SentenceMenu(held, state.marks, textHandlers) { ui.held = null } }
 
         if (scrubber.open) {
             BackHandler { scrubber.close() }
@@ -411,16 +444,7 @@ private fun BoxScope.ReaderBanners(state: ReaderUiState, actions: ReaderActions,
         gap = 8.dp,
     )
 
-    state.message?.let { message ->
-        val text = when (message) {
-            ReaderMessage.ComputerLost -> stringResource(R.string.reader_snack_computer_lost)
-            ReaderMessage.PrepareQueued -> stringResource(R.string.reader_snack_prepare_queued)
-            ReaderMessage.BookGone -> stringResource(R.string.reader_snack_book_gone)
-            is ReaderMessage.SentenceSkipped -> stringResource(R.string.reader_snack_skipped)
-            is ReaderMessage.AudiobookFailed -> stringResource(message.name.audiobookMessage())
-        }
-        LectriceSnackbar(text, Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = aboveTip + chipsHeight))
-    }
+    MessageSnackbar(state.message, Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = aboveTip + chipsHeight))
 
     LaunchedEffect(playing, ui.collapsed, state.pillHintSeen, ui.sheet, ui.listenOpen) {
         ui.hintShown = false
@@ -431,6 +455,50 @@ private fun BoxScope.ReaderBanners(state: ReaderUiState, actions: ReaderActions,
     if (ui.hintShown) {
         HintTooltip(stringResource(R.string.pill_hint), stringResource(R.string.hint_got_it), actions::pillHintDone, Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = abovePill))
     }
+}
+
+@Composable
+private fun MessageSnackbar(message: ReaderMessage?, modifier: Modifier) {
+    val text = when (message) {
+        null -> return
+        ReaderMessage.ComputerLost -> stringResource(R.string.reader_snack_computer_lost)
+        ReaderMessage.PrepareQueued -> stringResource(R.string.reader_snack_prepare_queued)
+        ReaderMessage.BookGone -> stringResource(R.string.reader_snack_book_gone)
+        is ReaderMessage.SentenceSkipped -> stringResource(R.string.reader_snack_skipped)
+        is ReaderMessage.AudiobookFailed -> stringResource(message.name.audiobookMessage())
+        is ReaderMessage.BookmarkFailed -> stringResource(message.name.bookmarkMessage())
+        ReaderMessage.BookmarksNotLoaded -> stringResource(R.string.bookmark_error_not_loaded)
+    }
+    LectriceSnackbar(text, modifier)
+}
+
+/** Always there and seen by nobody: only a change of [text] is spoken. */
+@Composable
+private fun Spoken(text: String) = Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = text })
+
+@Composable
+private fun BookmarkSpoken(notice: BookmarkNotice?, onSpoken: () -> Unit) {
+    Spoken(notice?.text().orEmpty())
+    // Empty again, so the same words are a change the next time.
+    LaunchedEffect(notice) {
+        if (notice == null) return@LaunchedEffect
+        delay(SPOKEN_MS)
+        onSpoken()
+    }
+}
+
+/** "F8 C": holding a sentence. */
+@Composable
+private fun SentenceMenu(held: HeldSentence, marks: Map<Int, Set<Int>>, handlers: ReaderTextHandlers, onDismiss: () -> Unit) {
+    val isMarked = marks.values.any { held.sentenceId in it }
+    LectriceMenu(
+        listOf(
+            MenuEntry(stringResource(if (isMarked) R.string.bookmark_remove else R.string.bookmark_add), bookmarkIcon(isMarked)) { handlers.onToggleBookmark(held.sentenceId) },
+            MenuEntry(stringResource(R.string.reader_play_from_here), LectriceIcons.PlayArrow) { handlers.onPlayFrom(held.sentenceId) },
+        ),
+        onDismiss,
+        at = held.at.round(),
+    )
 }
 
 @Composable
@@ -488,23 +556,41 @@ private fun ReaderSheets(state: ReaderUiState, actions: ReaderActions, ui: Reade
                 exportOpen = ui.exportOpen,
                 onOpenExport = { ui.exportOpen = true },
                 onCloseExport = { ui.exportOpen = false },
-                onChapters = { ui.sheet = ReaderSheet.Chapters },
+                places = PlaceHandlers(onChapters = { ui.sheet = ReaderSheet.Chapters }, onFind = { ui.sheet = ReaderSheet.Find }),
                 onAudioSource = { ui.exportOpen = false; ui.sheet = ReaderSheet.AudioSource },
                 onLibrary = { ui.closeSheet(); ui.dropListen(); actions.openLibrary() },
                 onDismiss = ui::closeSheet,
                 exportPage = exportPage,
             )
         }
-        ReaderSheet.Chapters -> {
+        ReaderSheet.Chapters, ReaderSheet.Find -> {
+            var naming by rememberSaveable { mutableStateOf<Int?>(null) }
             BackHandler { ui.sheet = ReaderSheet.None }
             ChaptersSheet(
-                outline = (state.content as? ReaderContent.Ready)?.outline.orEmpty(),
-                back = state.back,
-                search = actions::searchOutline,
-                onPick = { row -> ui.follow = true; actions.jumpToSentence(row.sentenceId); ui.sheet = ReaderSheet.None },
-                onBack = { onGoBack(); ui.sheet = ReaderSheet.None },
-                onDismiss = { ui.sheet = ReaderSheet.None },
+                state,
+                actions,
+                startsInField = ui.sheet == ReaderSheet.Find,
+                ChaptersHandlers(
+                    onPickChapter = { row -> ui.follow = true; actions.jumpToSentence(row.sentenceId); ui.sheet = ReaderSheet.None },
+                    onPickPlace = { sentenceId -> actions.goToPlace(sentenceId); ui.sheet = ReaderSheet.None },
+                    onNameBookmark = { naming = it.sentenceId },
+                    onBack = { onGoBack(); ui.sheet = ReaderSheet.None },
+                    onDismiss = { ui.sheet = ReaderSheet.None },
+                ),
             )
+            state.bookmarks.firstOrNull { it.sentenceId == naming && !it.isDeleted }?.let { row ->
+                BackHandler { naming = null }
+                NameDialog(
+                    title = stringResource(R.string.bookmark_name_title),
+                    action = stringResource(R.string.bookmark_name_save),
+                    initialName = row.name.orEmpty(),
+                    maxChars = BookmarkKeeper.MAX_NAME_CHARS,
+                    onSave = { actions.nameBookmark(row.sentenceId, it); naming = null },
+                    onDismiss = { naming = null },
+                    placeholder = row.firstWords,
+                    mayBeEmpty = true,
+                )
+            }
         }
         ReaderSheet.Speed -> {
             BackHandler { ui.sheet = ReaderSheet.None }
@@ -597,7 +683,7 @@ internal fun BackToPageChip(pageLabel: String, modifier: Modifier, onFocused: (B
 
 /** 40 dp visible in a 48 dp target. */
 @Composable
-private fun FloatingChip(icon: ImageVector, text: String, label: String, modifier: Modifier, tint: Color = LectriceTheme.colors.fg, onClick: () -> Unit) {
+internal fun FloatingChip(icon: ImageVector, text: String, label: String, modifier: Modifier, tint: Color = LectriceTheme.colors.fg, onClick: () -> Unit) {
     val c = LectriceTheme.colors
     Box(modifier.height(48.dp), contentAlignment = Alignment.Center) {
         Row(
@@ -638,7 +724,11 @@ private fun sentencePosition(listState: LazyListState, layouts: ReaderLayouts, b
 }
 
 /** Puts the sentence's first line at the band's target (35 %) when it is outside the band, or always when [force]. */
-private suspend fun scrollToSentence(listState: LazyListState, layouts: ReaderLayouts, blockIndex: Int, sentenceId: Int, band: Band, animate: Boolean, force: Boolean) {
+private suspend fun scrollToSentence(listState: LazyListState, layouts: ReaderLayouts, blockIndex: Int, sentenceId: Int, band: Band, animate: Boolean, force: Boolean) =
+    scrollTo(listState, blockIndex, band, animate, force) { layouts.sentenceTop(blockIndex, sentenceId) }
+
+/** The same for any place in a block; [topInBlock] is asked once the block is laid out. */
+private suspend fun scrollTo(listState: LazyListState, blockIndex: Int, band: Band, animate: Boolean, force: Boolean, topInBlock: () -> Int?) {
     val info = listState.layoutInfo
     val viewport = (info.viewportEndOffset - info.viewportStartOffset).toFloat()
     if (viewport <= 0f) return
@@ -648,7 +738,7 @@ private suspend fun scrollToSentence(listState: LazyListState, layouts: ReaderLa
         withTimeoutOrNull(LAYOUT_WAIT_MS) { snapshotFlow { listState.layoutInfo.visibleItemsInfo.any { it.index == blockIndex } }.first { it } }
         item = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == blockIndex } ?: return
     }
-    val top = item.offset + (layouts.sentenceTop(blockIndex, sentenceId) ?: 0)
+    val top = item.offset + (topInBlock() ?: 0)
     if (!force && top >= viewport * band.low && top <= viewport * band.high) return
     val delta = top - viewport * band.target
     if (animate) listState.animateScrollBy(delta, motionSpring(false)) else listState.scrollBy(delta)
@@ -661,6 +751,7 @@ private const val PERCENT = 100f
 private const val IDLE_COLLAPSE_MS = 4_000L
 private const val HINT_DELAY_MS = 3_000L
 private const val SNACK_MS = 4_000L
+private const val SPOKEN_MS = 2_000L
 private const val SPINNER_DELAY_MS = 150L
 private const val LAYOUT_WAIT_MS = 500L
 private val COLLAPSE_SCROLL = 24.dp

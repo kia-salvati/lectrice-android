@@ -10,6 +10,7 @@
     <string name="reader_page_a11y">Page %1$s</string>
     <string name="reader_page_pdf_a11y">Page %1$s, PDF page %2$d</string>
     <string name="reader_play_from_here">Play from here</string>
+    <string name="reader_play_from_a11y">Play from “%1$s”</string>
     <string name="reader_back_to_current">Back to current</string>
     <string name="reader_back_to_current_a11y">Back to current sentence</string>
     <string name="page_short">p. %1$s</string>
@@ -68,6 +69,8 @@
     <string name="sheet_next_section">Next section</string>
     <string name="sheet_slider_a11y">Book position</string>
     <string name="sheet_chapters">Chapters</string>
+    <string name="sheet_find">Find</string>
+    <string name="sheet_find_a11y">Find a word or a chapter</string>
     <string name="sheet_speed">Speed</string>
     <string name="sheet_speed_a11y">Speed, %1$s times</string>
     <string name="sheet_voice">Voice</string>
@@ -104,12 +107,19 @@
 
     <!-- chapters (file 07) -->
     <string name="chapters_title">Chapters</string>
-    <string name="chapters_search">Find a chapter or section</string>
-    <string name="chapters_search_a11y">Find a chapter or section, search</string>
+    <string name="chapters_find">Find a word or a chapter</string>
     <string name="chapters_clear">Clear search</string>
-    <string name="chapters_empty">This PDF has no chapters or headings, so there’s nothing to list. The page numbers in the text show where you are.</string>
+    <string name="chapters_empty">No chapters: this PDF has no table of contents or headings Lectrice could detect. The field above finds words in the text.</string>
     <string name="chapters_back">Back to where you were</string>
-    <string name="chapters_no_match">No chapter or section matches “%1$s”.</string>
+    <string name="find_chapters">Chapters · %1$,d</string>
+    <string name="find_text">In the text · %1$s</string>
+    <string name="find_count">%1$,d</string>
+    <string name="find_count_cut">9,999+</string>
+    <string name="find_searching">Searching…</string>
+    <string name="find_none">Nothing found for “%1$s”.</string>
+    <string name="find_none_a11y">Nothing found</string>
+    <string name="find_result_a11y">Chapters: %1$d. Places in the text: %2$s</string>
+    <string name="find_failed">The search didn’t work.</string>
     <string name="chapters_row_a11y">%1$s, page %2$s</string>
     <string name="chapters_row_current_a11y">%1$s, page %2$s, current</string>
 
@@ -206,6 +216,26 @@
     <string name="page_error_reader_missing">A part of Lectrice that reads PDFs is missing. Reinstall Lectrice and try again.</string>
     <string name="page_error_memory">There isn’t enough free memory to show this page. Close other apps and try again.</string>
     <string name="page_error_other">This page couldn’t be shown. Try again.</string>
+    <string name="bookmark">Bookmark</string>
+    <string name="bookmark_on">Bookmarked</string>
+    <string name="bookmark_off">Not bookmarked</string>
+    <string name="bookmark_add">Bookmark this sentence</string>
+    <string name="bookmark_remove">Remove bookmark</string>
+    <string name="bookmark_add_a11y">Bookmark “%1$s”</string>
+    <string name="bookmark_remove_a11y">Remove bookmark from “%1$s”</string>
+    <string name="bookmark_deleted">Bookmark deleted</string>
+    <string name="bookmark_restored">Bookmark is back</string>
+    <string name="bookmark_undo">Undo</string>
+    <string name="bookmark_name">Name…</string>
+    <string name="bookmark_delete">Delete</string>
+    <string name="bookmark_more_a11y">More for bookmark “%1$s”</string>
+    <string name="bookmark_name_title">Name this bookmark</string>
+    <string name="bookmark_name_save">Save</string>
+    <string name="bookmarks_title">Bookmarks · %1$d</string>
+    <string name="bookmarks_show_a11y">Show the bookmarks</string>
+    <string name="bookmarks_all">Show all %1$d</string>
+    <string name="bookmarks_fewer">Show fewer</string>
+    <string name="bookmark_error_not_loaded">Your bookmarks couldn’t be loaded. Try again.</string>
     <string name="bookmark_error_full">This book has 500 bookmarks, the most Lectrice keeps. Delete one to add another.</string>
     <string name="bookmark_error_other">The bookmark couldn’t be saved. Try again.</string>
 

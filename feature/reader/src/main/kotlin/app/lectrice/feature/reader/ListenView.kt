@@ -81,6 +81,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -201,7 +202,9 @@ internal fun ListenView(
                     ListenTopBar(
                         bookTitle = listen.bookTitle,
                         title = listen.title,
+                        isBookmarked = state.isBookmarked,
                         alpha = contentAlpha,
+                        onBookmark = { actions.toggleBookmark() },
                         onBack = { if (locked) handlers.whenUnlocked(handlers.onClose) else handlers.onClose() },
                         onDrag = { delta -> scope.launch { dragY.snapTo((dragY.value + delta).coerceAtLeast(0f)) } },
                         onRelease = { velocity ->
@@ -253,7 +256,7 @@ internal fun ListenView(
 }
 
 @Composable
-private fun ListenTopBar(bookTitle: String, title: String, alpha: Float, onBack: () -> Unit, onDrag: (Float) -> Unit, onRelease: (velocity: Float) -> Unit) {
+private fun ListenTopBar(bookTitle: String, title: String, isBookmarked: Boolean, alpha: Float, onBookmark: () -> Unit, onBack: () -> Unit, onDrag: (Float) -> Unit, onRelease: (velocity: Float) -> Unit) {
     val c = LectriceTheme.colors
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -263,7 +266,7 @@ private fun ListenTopBar(bookTitle: String, title: String, alpha: Float, onBack:
             .statusBarsPadding()
             .heightIn(min = TOP_BAR_HEIGHT)
             .alpha(alpha)
-            .padding(start = LectriceTheme.space.xs, end = LectriceTheme.space.l)
+            .padding(horizontal = LectriceTheme.space.xs)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -289,6 +292,8 @@ private fun ListenTopBar(bookTitle: String, title: String, alpha: Float, onBack:
             Text(bookTitle, style = LectriceTheme.type.bodyS, color = c.fg2, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(title, style = LectriceTheme.type.labelL.copy(lineHeight = 22.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        val bookmarkState = bookmarkState(isBookmarked)
+        LectriceIconButton(bookmarkIcon(isBookmarked), stringResource(R.string.bookmark_add), onBookmark, Modifier.semantics { stateDescription = bookmarkState }, tint = if (isBookmarked) c.accent else c.fg)
     }
 }
 

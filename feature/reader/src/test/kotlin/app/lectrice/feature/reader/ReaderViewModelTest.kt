@@ -65,12 +65,14 @@ class ReaderViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun TestScope.viewModel(library: LibraryRepository = FakeLibrary(document), slowPhone: Boolean = true, helper: FakeHelper = FakeHelper()): ReaderViewModel {
+    private fun TestScope.viewModel(library: LibraryRepository = FakeLibrary(document), slowPhone: Boolean = true, helper: FakeHelper = FakeHelper(), bookmarks: FakeBookmarks = FakeBookmarks(), search: FakeSearch = FakeSearch()): ReaderViewModel {
         val model = ReaderViewModel(
             document.id, false, library, playback, FakeSettings(), FakeVoices(), NoSamples, ReadyVoice, FakeModels(slowPhone), navigation,
             PreparePresenter(document.id, prepares, FakeModels(slowPhone), helper) { 0L },
             AudiobookSourcePresenter(document.id, FakeAudiobooks(), playback),
             helper,
+            bookmarks,
+            search,
             clockMs = { 0L },
             computation = dispatcher,
         )
@@ -167,6 +169,53 @@ class ReaderViewModelTest {
     }
 
     @Test
+    fun `the button marks the current sentence, and holding one marks that`() = runTest(dispatcher) {
+        val bookmarks = FakeBookmarks()
+        val model = viewModel(bookmarks = bookmarks)
+        assertEquals(false, model.uiState.value.isBookmarked)
+
+        model.toggleBookmark()
+        model.toggleBookmark(3)
+        advanceTimeBy(500)
+        assertEquals(setOf(0, 3), bookmarks.stored.keys)
+        assertEquals(true to mapOf(0 to setOf(0), 1 to setOf(3)), model.uiState.value.isBookmarked to model.uiState.value.marks)
+        assertEquals(listOf("1", "2"), model.uiState.value.bookmarks.map { it.pageLabel })
+    }
+
+    @Test
+    fun `words are found in chapters and text, and the search outlives the sheet`() = runTest(dispatcher) {
+        val model = viewModel(search = FakeSearch(total = 2))
+        model.find("second")
+        advanceUntilIdle()
+        val find = model.uiState.value.find
+        assertEquals(listOf("Second"), find.chapters.map { it.matched })
+        assertEquals(2 to 2, find.total to find.places.size)
+        assertEquals("second", find.foldedQuery)
+    }
+
+    @Test
+    fun `a place that isn't read aloud is shown itself, and the reading goes to the next that is`() = runTest(dispatcher) {
+        val model = viewModel(library = FakeLibrary(document, silent = setOf(2)))
+        val follows = model.uiState.value.followRequest
+
+        model.goToPlace(2)
+        assertEquals(3 to LookAt(1, 2), playback.jumpedTo to model.uiState.value.lookAt)
+        assertEquals("the view doesn't follow the reading place", follows, model.uiState.value.followRequest)
+
+        model.looked()
+        model.goToPlace(4)
+        assertEquals(4 to null, playback.jumpedTo to model.uiState.value.lookAt)
+        assertEquals(follows + 1, model.uiState.value.followRequest)
+    }
+
+    @Test
+    fun `play from here jumps and plays`() = runTest(dispatcher) {
+        val model = viewModel()
+        model.playFrom(5)
+        assertEquals(5 to 1, playback.jumpedTo to playback.plays)
+    }
+
+    @Test
     fun `the slow phone tip shows when the phone catches up, never while a computer makes the audio`() = runTest(dispatcher) {
         val slow = PlaybackState(documentId = document.id, currentSentenceId = 0, status = PlaybackStatus.CatchingUp, speed = PlaybackSpeed.fromPercent(150), rtf = SLOW_RTF)
         val helper = FakeHelper().apply { state.value = HelperState(enabled = true, link = HelperLink.Connected) }
@@ -199,6 +248,16 @@ private class OpeningPlayback : PlaybackControllerFake() {
     var opened: Pair<String, Int?>? = null
     var source: AudioSource? = null
     var backs = 0
+    var jumpedTo: Int? = null
+    var plays = 0
+
+    override fun jumpTo(sentenceId: Int) {
+        jumpedTo = sentenceId
+    }
+
+    override fun play() {
+        plays++
+    }
 
     override fun goBack() {
         backs++
@@ -227,7 +286,7 @@ private class RecordingNavigation : ReaderNavigation {
     override fun openComputerHelper() = Unit
 }
 
-private class FakeLibrary(private val document: Document, private val missing: Boolean = false) : LibraryRepository {
+private class FakeLibrary(private val document: Document, private val missing: Boolean = false, private val silent: Set<Int> = emptySet()) : LibraryRepository {
     private val summary = DocumentSummary(document.id, document.title, "invented.pdf", document.pageCount, 6, document.cleanerVersion, 0, 0, null)
     override suspend fun listRecent(limit: Int, offset: Int) = SummaryPage(listOf(summary), 1, limit, offset)
     override suspend fun describe(source: PdfSource) = PdfInfo("invented.pdf", null)
@@ -235,7 +294,7 @@ private class FakeLibrary(private val document: Document, private val missing: B
     override suspend fun figureImage(documentId: String, imageId: String): ByteArray = if (imageId == GONE_IMAGE) throw LectriceError(ErrorName.ImageNotFound) else byteArrayOf(7)
     override suspend fun getDocument(documentId: String, markOpened: Boolean): Document = if (missing) throw LectriceError(ErrorName.DocumentNotFound) else document
     override suspend fun summary(documentId: String) = if (missing) throw LectriceError(ErrorName.DocumentNotFound) else summary
-    override suspend fun playbackOrder(documentId: String, readAloud: ReadAloud) = (0 until 6).toList()
+    override suspend fun playbackOrder(documentId: String, readAloud: ReadAloud) = (0 until 6) - silent
     override suspend fun savePosition(documentId: String, sentenceId: Int, listened: Boolean) = Unit
     override suspend fun rename(documentId: String, title: String?) = summary
     override suspend fun currentCleanerVersion() = document.cleanerVersion

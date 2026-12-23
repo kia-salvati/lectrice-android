@@ -1,7 +1,9 @@
 package app.lectrice.feature.reader
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import app.lectrice.core.designsystem.LectriceIcons
 import app.lectrice.core.model.AudiobookKind
 import app.lectrice.core.model.AudiobookMode
 import app.lectrice.core.model.ReadAloud
@@ -44,6 +46,21 @@ internal fun ExportMessage.text(): String = stringResource(
 /** "Back to page 37", for TalkBack. */
 @Composable
 internal fun BackUi.spokenLabel(): String = stringResource(R.string.reader_back_to_page_a11y, pageLabel)
+
+internal fun bookmarkIcon(isBookmarked: Boolean): ImageVector = if (isBookmarked) LectriceIcons.Bookmark else LectriceIcons.BookmarkBorder
+
+/** For TalkBack, after "Bookmark this sentence". */
+@Composable
+internal fun bookmarkState(isBookmarked: Boolean): String = stringResource(if (isBookmarked) R.string.bookmark_on else R.string.bookmark_off)
+
+@Composable
+internal fun BookmarkNotice.text(): String = stringResource(
+    when (this) {
+        BookmarkNotice.Added -> R.string.bookmark_on
+        BookmarkNotice.Deleted -> R.string.bookmark_deleted
+        BookmarkNotice.Restored -> R.string.bookmark_restored
+    },
+)
 
 /** "Footnotes on · code and tables off" */
 @Composable

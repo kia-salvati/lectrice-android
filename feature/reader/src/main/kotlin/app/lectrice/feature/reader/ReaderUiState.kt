@@ -53,10 +53,42 @@ data class OutlineRow(
     val sentenceId: Int,
     /** On the current path: accent bar + weight 600. */
     val onPath: Boolean,
-    /** Search match range in [title] (bold), when searching. */
-    val matchStart: Int? = null,
-    val matchEnd: Int? = null,
 )
+
+/** One bookmark in the Chapters sheet. */
+data class BookmarkRow(
+    val sentenceId: Int,
+    /** Shown instead of [firstWords] when there is one. */
+    val name: String?,
+    /** Of the sentence, or of the code or table whose cue is marked. */
+    val firstWords: String,
+    val pageLabel: String?,
+    /** Deleted a moment ago: the line offers it back. */
+    val isDeleted: Boolean,
+)
+
+/** One place the search found: a chapter's title, or some words around the match. */
+data class FoundRow(val sentenceId: Int, val before: String, val matched: String, val after: String, val pageLabel: String)
+
+/** What the Chapters sheet's field finds. */
+data class FindUi(
+    val query: String = "",
+    /** As the text is compared with it, to mark the words on the page. Empty: nothing is looked for. */
+    val foldedQuery: String = "",
+    val chapters: List<FoundRow> = emptyList(),
+    val places: List<FoundRow> = emptyList(),
+    /** How many places there are in the text; null until the first answer. */
+    val total: Int? = null,
+    /** There are more than anyone counted. */
+    val isCountCut: Boolean = false,
+    val isSearching: Boolean = false,
+    val isFailed: Boolean = false,
+) {
+    val isEmpty: Boolean get() = total == 0 && chapters.isEmpty() && !isSearching
+}
+
+/** A sentence that isn't read aloud (a caption, a line of code) to bring into view; the reading place is elsewhere. */
+data class LookAt(val blockIndex: Int, val sentenceId: Int)
 
 /** What the pill and the player show about the current place. */
 data class PlayerInfo(
@@ -194,7 +226,19 @@ data class ReaderUiState(
     val voiceSample: VoiceSampleState = VoiceSampleState(),
     /** File 24 §11.2: the computer helper's line in the player sheet and the pill's mark; null when no computer helps. */
     val helper: HelperLineUi? = null,
-)
+    /** In the order of the book. */
+    val bookmarks: List<BookmarkRow> = emptyList(),
+    /** Block index → its bookmarked sentences. */
+    val marks: Map<Int, Set<Int>> = emptyMap(),
+    /** Said once by TalkBack. */
+    val notice: BookmarkNotice? = null,
+    val find: FindUi = FindUi(),
+    /** Once: brought into view instead of the current sentence. */
+    val lookAt: LookAt? = null,
+) {
+    /** The current sentence has a bookmark. */
+    val isBookmarked: Boolean get() = currentSentenceId in marks[currentBlockIndex].orEmpty()
+}
 
 /** The player sheet's computer-helper row and the pill's `computer` mark (file 24 §11.2, design option A). */
 data class HelperLineUi(
@@ -250,6 +294,31 @@ sealed interface ReaderMessage {
      * the text, so it can't be played here yet.", else "The audiobook couldn't be opened."
      */
     data class AudiobookFailed(val name: ErrorName) : ReaderMessage
+
+    /** The last change to a bookmark didn't work and was taken back. */
+    data class BookmarkFailed(val name: ErrorName) : ReaderMessage
+
+    data object BookmarksNotLoaded : ReaderMessage
+}
+
+interface BookmarkActions {
+    /** Marks the sentence, or takes its mark away; null: the current one. */
+    fun toggleBookmark(sentenceId: Int? = null)
+    /** Empty: the first words are shown again. */
+    fun nameBookmark(sentenceId: Int, name: String)
+    fun deleteBookmark(sentenceId: Int)
+    fun undoDeleteBookmark()
+    fun noticeSpoken()
+}
+
+interface FindActions {
+    fun find(query: String)
+    fun retryFind()
+    fun loadMoreFound()
+    /** A jump to any sentence of the shown text. One that isn't read aloud is shown itself; the reading place is the next that is. */
+    fun goToPlace(sentenceId: Int)
+    /** [ReaderUiState.lookAt] is in view. */
+    fun looked()
 }
 
 /** The Prepare row's choices. */
@@ -270,13 +339,15 @@ interface AudiobookSourceActions {
 }
 
 /** What the reader, its pill, sheets and the Listen view can ask for. */
-interface ReaderActions : PrepareActions, AudiobookSourceActions {
+interface ReaderActions : PrepareActions, AudiobookSourceActions, BookmarkActions, FindActions {
     fun playPause()
     fun next()
     fun previous()
     fun nextSection()
     fun previousSection()
     fun jumpToSentence(sentenceId: Int)
+    /** Jumps there and plays. */
+    fun playFrom(sentenceId: Int)
     /** To where the listening was before the last jumps; again: back to here. */
     fun goBack()
     /** The Back button is covered or has the focus: its time stands still meanwhile. */
@@ -293,7 +364,6 @@ interface ReaderActions : PrepareActions, AudiobookSourceActions {
     fun setReadSkipped(readSkipped: Boolean)
     fun setReadFootnotes(readFootnotes: Boolean)
     fun setSleep(timer: SleepTimer)
-    fun searchOutline(query: String): List<OutlineRow>
     fun pillHintDone()
     fun listenHintDone()
     fun bannerAction()

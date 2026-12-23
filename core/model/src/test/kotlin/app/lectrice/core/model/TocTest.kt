@@ -88,14 +88,11 @@ class TocTest {
     }
 
     @Test
-    fun outlineSearchKeepsAncestorsAndMarksMatches() {
-        val result = Toc.searchOutline(partsToc, "PROOF")
-        assertEquals(listOf(6, 7, 8), result.map { it.index })
-        assertEquals(Toc.OutlineMatch(8, 0, 5), result.last())
-        assertNull(result.first().matchStart)
-        assertEquals(partsToc.size, Toc.searchOutline(partsToc, "  ").size)
+    fun titleSearchFindsEveryEntryThatHoldsTheWords() {
+        assertEquals(listOf(Toc.TitleMatch(8, TextSpan(0, 5))), Toc.search(partsToc, Folding.query("PROOF")))
+        assertEquals(emptyList<Toc.TitleMatch>(), Toc.search(partsToc, Folding.query("  ")))
         val accents = listOf(entry(0, "Café Notes", 1, 0))
-        assertEquals(listOf(Toc.OutlineMatch(0, 0, 4)), Toc.searchOutline(accents, "cafe"))
+        assertEquals(listOf(Toc.TitleMatch(0, TextSpan(0, 4))), Toc.search(accents, Folding.query("cafe")))
     }
 
     @Test

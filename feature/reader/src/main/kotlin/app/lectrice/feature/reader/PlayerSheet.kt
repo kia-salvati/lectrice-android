@@ -69,6 +69,9 @@ import app.lectrice.core.model.SleepTimer
 import app.lectrice.core.model.Voice
 import app.lectrice.core.model.VoiceSampleState
 
+/** Where the row under the chapter line leads. */
+internal class PlaceHandlers(val onChapters: () -> Unit, val onFind: () -> Unit)
+
 /** R4 (file 05 §3.6). Opens at the half detent; the export page is pushed over it at the full detent. */
 @Composable
 internal fun PlayerSheet(
@@ -78,7 +81,7 @@ internal fun PlayerSheet(
     exportOpen: Boolean,
     onOpenExport: () -> Unit,
     onCloseExport: () -> Unit,
-    onChapters: () -> Unit,
+    places: PlaceHandlers,
     onAudioSource: () -> Unit,
     onLibrary: () -> Unit,
     onDismiss: () -> Unit,
@@ -104,7 +107,7 @@ internal fun PlayerSheet(
             // Fully covered by the export page: out of the accessibility tree until the page leaves.
             val covered = exportOpen && reveal == 0f
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).then(if (covered) Modifier.clearAndSetSemantics { } else Modifier)) {
-                PlayerContent(state, actions, scrubber, onOpenExport, onChapters, onAudioSource, onLibrary)
+                PlayerContent(state, actions, scrubber, onOpenExport, places, onAudioSource, onLibrary)
             }
             // Slides in from the right over the sheet, covering its handle too (the mockup's `.page`).
             if (exportOpen || reveal < 1f) {
@@ -125,15 +128,15 @@ internal fun PlayerSheet(
 
 /** Design "P A": where you are, then how it sounds, then the book. */
 @Composable
-private fun ColumnScope.PlayerContent(state: ReaderUiState, actions: ReaderActions, scrubber: ScrubberState, onOpenExport: () -> Unit, onChapters: () -> Unit, onAudioSource: () -> Unit, onLibrary: () -> Unit) {
-    PlaceGroup(state, actions, scrubber, onChapters)
+private fun ColumnScope.PlayerContent(state: ReaderUiState, actions: ReaderActions, scrubber: ScrubberState, onOpenExport: () -> Unit, places: PlaceHandlers, onAudioSource: () -> Unit, onLibrary: () -> Unit) {
+    PlaceGroup(state, actions, scrubber, places)
     SoundGroup(state, actions, onAudioSource)
     BookGroup(state, actions, onOpenExport, onLibrary)
     SheetBottomSpacer()
 }
 
 @Composable
-private fun PlaceGroup(state: ReaderUiState, actions: ReaderActions, scrubber: ScrubberState, onChapters: () -> Unit) {
+private fun PlaceGroup(state: ReaderUiState, actions: ReaderActions, scrubber: ScrubberState, places: PlaceHandlers) {
     val c = LectriceTheme.colors
     val player = state.player
     val enabled = player != null && player.status != PlaybackStatus.VoiceMissing && player.status != PlaybackStatus.VoiceFailed && !state.voiceMissing
@@ -174,8 +177,23 @@ private fun PlaceGroup(state: ReaderUiState, actions: ReaderActions, scrubber: S
         Text(player.chapterLineTitle, style = LectriceTheme.type.labelL, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(player.chapterLineDetail, style = LectriceTheme.type.bodyS, color = c.fg2, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
+    PlaceTools(state, actions, places)
+}
+
+@Composable
+private fun PlaceTools(state: ReaderUiState, actions: ReaderActions, places: PlaceHandlers) {
+    val c = LectriceTheme.colors
     val chapters = stringResource(R.string.sheet_chapters)
-    ToolRow(listOf(Tool(chapters, chapters, onChapters) { LectriceIcon(LectriceIcons.Toc, null) }), Modifier.padding(horizontal = 8.dp))
+    val find = stringResource(R.string.sheet_find)
+    val bookmark = stringResource(R.string.bookmark)
+    val tools = listOf(
+        Tool(chapters, chapters, places.onChapters) { LectriceIcon(LectriceIcons.Toc, null) },
+        Tool(find, stringResource(R.string.sheet_find_a11y), places.onFind) { LectriceIcon(LectriceIcons.Search, null) },
+        Tool(bookmark, stringResource(R.string.bookmark_add), { actions.toggleBookmark() }, state = bookmarkState(state.isBookmarked), isOn = state.isBookmarked) {
+            LectriceIcon(bookmarkIcon(state.isBookmarked), null, tint = if (state.isBookmarked) c.accent else c.fg)
+        },
+    )
+    ToolRow(tools, Modifier.padding(horizontal = 8.dp))
 }
 
 @Composable
