@@ -114,18 +114,14 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** What the Listen view asks of its host besides playback. */
+/** What the Listen view asks of its host besides playback. The host asks to unlock first where that is needed ([ListeningGuard]). */
 internal class ListenHandlers(
     val onClose: () -> Unit,
-    val onSpeed: () -> Unit,
-    val onSleep: () -> Unit,
-    val onChapters: () -> Unit,
-    val onMore: () -> Unit,
+    val onBookmark: (sentenceId: Int, isBookmarked: Boolean) -> Unit,
+    val onOpenSheet: (ReaderSheet) -> Unit,
     val onHintDone: () -> Unit,
     /** The Back button got the keyboard's focus, or lost it. */
     val onBackFocused: (Boolean) -> Unit,
-    /** Over the lock screen: runs [action] once the user unlocked (file 06 §3.6). */
-    val whenUnlocked: (action: () -> Unit) -> Unit,
 )
 
 /**
@@ -159,7 +155,7 @@ internal fun ListenView(
         try {
             progress.collect { backProgress = it.progress }
             backProgress = 0f
-            if (locked) handlers.whenUnlocked(handlers.onClose) else handlers.onClose()
+            handlers.onClose()
         } catch (cancelled: CancellationException) {
             backProgress = 0f
             throw cancelled
@@ -204,8 +200,8 @@ internal fun ListenView(
                         title = listen.title,
                         isBookmarked = state.isBookmarked,
                         alpha = contentAlpha,
-                        onBookmark = { actions.toggleBookmark() },
-                        onBack = { if (locked) handlers.whenUnlocked(handlers.onClose) else handlers.onClose() },
+                        onBookmark = { state.currentSentenceId?.let { handlers.onBookmark(it, state.isBookmarked) } },
+                        onBack = handlers.onClose,
                         onDrag = { delta -> scope.launch { dragY.snapTo((dragY.value + delta).coerceAtLeast(0f)) } },
                         onRelease = { velocity ->
                             val close = dragY.value > fullHeight * CLOSE_SHARE || velocity >= with(density) { FLING_VELOCITY.toPx() }
@@ -523,10 +519,10 @@ private fun ThumbZone(state: ReaderUiState, actions: ReaderActions, scrubber: Sc
         }
         val speedLabel = stringResource(R.string.sheet_speed_a11y, player.speed.number)
         val tools = listOf(
-            Tool(stringResource(R.string.listen_speed), speedLabel, handlers.onSpeed) { Text(player.speed.label, style = LectriceTheme.type.labelL) },
-            Tool(sleepCaption, stringResource(R.string.sheet_sleep), handlers.onSleep) { LectriceIcon(LectriceIcons.Bedtime, null, tint = if (sleepOn) c.accent else c.fg) },
-            Tool(stringResource(R.string.listen_chapters), stringResource(R.string.listen_chapters), handlers.onChapters) { LectriceIcon(LectriceIcons.Toc, null) },
-            Tool(stringResource(R.string.listen_more), stringResource(R.string.pill_more), { if (locked) handlers.whenUnlocked(handlers.onMore) else handlers.onMore() }) { LectriceIcon(LectriceIcons.MoreHoriz, null) },
+            Tool(stringResource(R.string.listen_speed), speedLabel, { handlers.onOpenSheet(ReaderSheet.Speed) }) { Text(player.speed.label, style = LectriceTheme.type.labelL) },
+            Tool(sleepCaption, stringResource(R.string.sheet_sleep), { handlers.onOpenSheet(ReaderSheet.Sleep) }) { LectriceIcon(LectriceIcons.Bedtime, null, tint = if (sleepOn) c.accent else c.fg) },
+            Tool(stringResource(R.string.listen_chapters), stringResource(R.string.listen_chapters), { handlers.onOpenSheet(ReaderSheet.Chapters) }) { LectriceIcon(LectriceIcons.Toc, null) },
+            Tool(stringResource(R.string.listen_more), stringResource(R.string.pill_more), { handlers.onOpenSheet(ReaderSheet.Player) }) { LectriceIcon(LectriceIcons.MoreHoriz, null) },
         )
         ToolRow(tools, Modifier.alpha(alpha))
     }

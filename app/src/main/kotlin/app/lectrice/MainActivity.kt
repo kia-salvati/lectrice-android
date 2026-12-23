@@ -291,10 +291,11 @@ private fun ReaderRoute(screen: Screen.Reader, navigator: Navigator, container: 
     val audiobookPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { viewModel.linkAudiobook(it.toString()) } }
     val activity = LocalActivity.current
     val settings by container.settings.settings.collectAsStateWithLifecycle()
-    var listenOpen by remember { mutableStateOf(false) }
+    var onlyListening by remember { mutableStateOf(false) }
     // File 06 §3.6: with the setting on, the Listen view stays above the lock screen if it was open when the screen went
-    // off. Derived from the current state, and cleared when the reader goes, so it can't be left on (B3).
-    val overLockScreen = listenOpen && settings.listenOverLockScreen
+    // off. With a sheet or a viewer open over it the phone locks as always, and they are still there once it is unlocked.
+    // Derived from the current state, and cleared when the reader goes, so it can't be left on (B3).
+    val overLockScreen = onlyListening && settings.listenOverLockScreen
     DisposableEffect(activity, overLockScreen) {
         activity?.setShowWhenLocked(overLockScreen)
         onDispose { activity?.setShowWhenLocked(false) }
@@ -304,7 +305,7 @@ private fun ReaderRoute(screen: Screen.Reader, navigator: Navigator, container: 
         viewModel,
         onBack = { navigator.pop() },
         listenOverLockScreen = settings.listenOverLockScreen,
-        onListenViewChanged = { open -> listenOpen = open },
+        onOnlyListening = { onlyListening = it },
         exportPage = { onBack -> ExportRoute(screen.documentId, navigator, container, onBack) },
         onPickAudiobook = { audiobookPicker.launch(arrayOf(AUDIO_MIME)) },
     )

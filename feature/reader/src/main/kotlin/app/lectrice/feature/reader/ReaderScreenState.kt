@@ -23,8 +23,8 @@ import app.lectrice.core.designsystem.motionSpring
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/** [Find] is the Chapters sheet, opened in its field. */
-internal enum class ReaderSheet { None, Player, Chapters, Find, Speed, Sleep, AudioSource }
+/** [Find] is the Chapters sheet, opened in its field. [isForListening]: also over the lock screen (file 06 §3.6). */
+internal enum class ReaderSheet(val isForListening: Boolean = false) { None(true), Player, Chapters, Find, Speed(true), Sleep(true), AudioSource }
 
 /** The menu of a held sentence, at a place in the window. */
 internal class HeldSentence(val sentenceId: Int, val at: Offset)
@@ -46,7 +46,6 @@ internal class ReaderScreenState(
     openPage: MutableState<Int?>,
     private val scope: CoroutineScope,
     private val reducedMotion: State<Boolean>,
-    private val onListenViewChanged: State<(Boolean) -> Unit>,
 ) {
     var sheet by sheet
     var exportOpen by exportOpen
@@ -71,6 +70,10 @@ internal class ReaderScreenState(
 
     /** The Listen view has finished opening and hides everything under it. */
     val listenFullyOpen by derivedStateOf { this.listenOpen && listenProgress.value >= 1f }
+
+    /** On the screen is only what a locked phone may offer. A sheet or a viewer left open is more than that. */
+    val showsOnlyListening: Boolean get() = listenFullyOpen && sheet.isForListening && !isViewerOpen && held == null
+
     var origin by mutableStateOf(Offset.Zero)
     var pillBounds by mutableStateOf<Rect?>(null)
     var lastTouchMs by mutableLongStateOf(System.currentTimeMillis())
@@ -84,7 +87,6 @@ internal class ReaderScreenState(
     fun openListen() {
         if (listenOpen) return
         listenOpen = true
-        onListenViewChanged.value(true)
         scope.launch {
             listenProgress.snapTo(0f)
             if (reducedMotion.value) listenProgress.snapTo(1f) else listenProgress.animateTo(1f, motionSpring(reducedMotion.value))
@@ -98,15 +100,12 @@ internal class ReaderScreenState(
             if (reducedMotion.value) listenProgress.snapTo(0f) else listenProgress.animateTo(0f, motionSpring(reducedMotion.value))
             listenOpen = false
             collapsed = false
-            onListenViewChanged.value(false)
         }
     }
 
     /** Leaves the Listen view at once, without its closing animation (the screen is going away). */
     fun dropListen() {
-        if (!listenOpen) return
         listenOpen = false
-        onListenViewChanged.value(false)
     }
 
     /** From the text, a sheet or the note of a missing picture. Closing it leads back to the text, or to the Listen view. */
@@ -123,7 +122,7 @@ internal class ReaderScreenState(
 }
 
 @Composable
-internal fun rememberReaderScreenState(onListenViewChanged: (Boolean) -> Unit): ReaderScreenState {
+internal fun rememberReaderScreenState(): ReaderScreenState {
     val sheet = rememberSaveable { mutableStateOf(ReaderSheet.None) }
     val exportOpen = rememberSaveable { mutableStateOf(false) }
     val listenOpen = rememberSaveable { mutableStateOf(false) }
@@ -135,6 +134,5 @@ internal fun rememberReaderScreenState(onListenViewChanged: (Boolean) -> Unit): 
     val openPage = rememberSaveable { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
     val reducedMotion = rememberUpdatedState(LocalReducedMotion.current)
-    val listenChanged = rememberUpdatedState(onListenViewChanged)
-    return remember { ReaderScreenState(sheet, exportOpen, listenOpen, collapsed, follow, voiceFailedHidden, hintShown, openFigure, openPage, scope, reducedMotion, listenChanged) }
+    return remember { ReaderScreenState(sheet, exportOpen, listenOpen, collapsed, follow, voiceFailedHidden, hintShown, openFigure, openPage, scope, reducedMotion) }
 }

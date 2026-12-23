@@ -127,7 +127,8 @@ fun ReaderScreen(
     onBack: () -> Unit,
     /** The setting: only then can the window show over the lock screen, so only then are the lock marks drawn. */
     listenOverLockScreen: Boolean,
-    onListenViewChanged: (Boolean) -> Unit,
+    /** Only what a locked phone may offer is on the screen, or no longer: the window may show over the lock screen only then. */
+    onOnlyListening: (Boolean) -> Unit,
     exportPage: @Composable (onBack: () -> Unit) -> Unit,
     /** File 23 B2/B4: "Use another file…" / "Find it again…"; the host opens the audio picker. */
     onPickAudiobook: () -> Unit = {},
@@ -139,7 +140,7 @@ fun ReaderScreen(
     val activity = LocalActivity.current
     val scope = rememberCoroutineScope()
 
-    val ui = rememberReaderScreenState(onListenViewChanged)
+    val ui = rememberReaderScreenState()
     val scrubber = remember(density) { ScrubberState(density) }
     val listState = rememberLazyListState()
     val layouts = remember { ReaderLayouts() }
@@ -184,8 +185,12 @@ fun ReaderScreen(
     val band = if (tall) BAND_TALL else BAND
     val keyguard = remember(context) { context.getSystemService(KeyguardManager::class.java) }
 
+    val overLockScreen = rememberUpdatedState(listenOverLockScreen)
+    fun keyguardUp() = overLockScreen.value && keyguard?.isKeyguardLocked == true
+
     fun whenUnlocked(action: () -> Unit) {
         val host = activity
+        ui.locked = keyguardUp()
         if (!ui.locked || host == null || keyguard == null) return action()
         keyguard.requestDismissKeyguard(host, object : KeyguardManager.KeyguardDismissCallback() {
             override fun onDismissSucceeded() {
@@ -212,8 +217,6 @@ fun ReaderScreen(
     }
 
     // Keyguard (file 06 §3.6): checked when the screen comes back and when the Listen view opens.
-    val overLockScreen = rememberUpdatedState(listenOverLockScreen)
-    fun keyguardUp() = overLockScreen.value && keyguard?.isKeyguardLocked == true
     LifecycleResumeEffect(keyguard) {
         ui.locked = keyguardUp()
         onPauseOrDispose { }
@@ -222,6 +225,13 @@ fun ReaderScreen(
     DisposableEffect(context, keyguard) {
         val stop = watchKeyguard(context) { unlocked -> ui.locked = !unlocked && keyguardUp() }
         onDispose { stop() }
+    }
+    // Without the book there is no Listen view over the text.
+    val onlyListening = state.listen != null && ui.showsOnlyListening
+    val onlyListeningChanged = rememberUpdatedState(onOnlyListening)
+    DisposableEffect(onlyListening) {
+        onlyListeningChanged.value(onlyListening)
+        onDispose { }
     }
 
     // Pill collapse: 4 s without touching while playing (file 05 §3.3); pausing always expands.
@@ -517,16 +527,14 @@ private fun ListenLayer(state: ReaderUiState, actions: ReaderActions, ui: Reader
         origin = ui.origin,
         locked = ui.locked,
         backEnabled = ui.sheet == ReaderSheet.None && !scrubber.open,
-        handlers = remember(ui.locked) {
+        handlers = remember(ui, actions) {
+            val guard = ListeningGuard(ui, whenUnlocked)
             ListenHandlers(
-                onClose = ui::closeListen,
-                onSpeed = { ui.sheet = ReaderSheet.Speed },
-                onSleep = { ui.sheet = ReaderSheet.Sleep },
-                onChapters = { ui.sheet = ReaderSheet.Chapters },
-                onMore = { ui.sheet = ReaderSheet.Player },
+                onClose = guard::close,
+                onBookmark = { sentenceId, isBookmarked -> guard.toggleBookmark(sentenceId, isBookmarked) { actions.toggleBookmark(it) } },
+                onOpenSheet = guard::open,
                 onHintDone = actions::listenHintDone,
                 onBackFocused = { ui.backFocused = it },
-                whenUnlocked = whenUnlocked,
             )
         },
     )
