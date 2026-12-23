@@ -67,6 +67,7 @@ import app.lectrice.feature.settings.ModelSetupNavigation
 import app.lectrice.feature.settings.ModelSetupViewModel
 import app.lectrice.feature.settings.SettingsNavigation
 import app.lectrice.feature.settings.SettingsScreen
+import app.lectrice.feature.settings.BackupViewModel
 import app.lectrice.feature.settings.SettingsViewModel
 import app.lectrice.feature.settings.StorageNavigation
 import app.lectrice.feature.settings.StorageScreen
@@ -79,6 +80,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 /** The one Activity (spec §4.5). Screens are composables on our own back stack. */
 class MainActivity : ComponentActivity() {
@@ -341,7 +343,19 @@ private fun SettingsRoute(navigator: Navigator, container: AppContainer) {
     }
     LaunchedEffect(viewModel) { viewModel.refresh() }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    SettingsScreen(state, viewModel, onBack = { navigator.pop() })
+    val backup: BackupViewModel = viewModel { BackupViewModel(container.backups, container.settings, container.library, container.playback, container.scope) }
+    val step by backup.step.collectAsStateWithLifecycle()
+    val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BACKUP_MIME)) { uri -> uri?.let { backup.save(it.toString()) } }
+    val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { backup.open(it.toString()) } }
+    SettingsScreen(
+        state,
+        viewModel,
+        onBack = { navigator.pop() },
+        backup = step,
+        backupActions = backup,
+        onSaveBackup = { saveBackup.launch("Lectrice backup ${LocalDate.now()}.json") },
+        onRestoreBackup = { openBackup.launch(arrayOf(ANY_MIME)) },
+    )
 }
 
 @Composable
@@ -397,7 +411,8 @@ fun StorageRoute(screen: Screen.Storage, navigator: Navigator?, container: AppCo
 private const val PDF_MIME = "application/pdf"
 private const val EXPORT_MIME = "audio/mp4"
 private const val AUDIO_MIME = "audio/*"
-/** File managers name a .tar.bz2 in many ways, and a wrong guess greys it out; the import checks the file itself. */
+private const val BACKUP_MIME = "application/json"
+/** File managers name a .tar.bz2 or a .json in many ways, and a wrong guess greys it out; the import checks the file itself. */
 private const val ANY_MIME = "*/*"
 private const val TRANSITION_MS = 220
 private const val SLIDE_DIVISOR = 6

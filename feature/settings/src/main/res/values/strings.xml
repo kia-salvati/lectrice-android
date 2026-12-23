@@ -15,6 +15,81 @@
     <string name="backup_error_storage_full">Your phone is out of space. Free up space and try again.</string>
     <string name="backup_error_storage">The backup couldn’t be written there. Try again, or save it in another folder.</string>
 
+    <string name="backup_error_open">The backup couldn’t be opened. Try again.</string>
+    <string name="backup_error_restore_full">Not everything could be restored: your phone is out of space. Free up space, then press Restore again.</string>
+    <string name="backup_error_restore">Not everything could be restored. Press Restore again. What came back already stays.</string>
+    <string name="backup_title">Backup</string>
+    <string name="backup_save">Save a backup…</string>
+    <string name="backup_save_sub">Places, bookmarks, names and settings. No PDFs.\nThe file shows which books you read.</string>
+    <string name="backup_restore">Restore…</string>
+    <string name="backup_restore_sub">From a file made by Lectrice on any device</string>
+    <string name="backup_saved_title">Backup saved</string>
+    <string name="backup_not_saved_title">The backup wasn’t saved</string>
+    <string name="backup_not_opened_title">The backup wasn’t opened</string>
+    <string name="backup_saved_empty">There are no books in it yet, only your settings.</string>
+    <plurals name="backup_saved_books">
+        <item quantity="one">%1$d book is in it.</item>
+        <item quantity="other">%1$d books are in it.</item>
+    </plurals>
+    <plurals name="backup_saved_books_left_out">
+        <item quantity="one">%1$d book is not in the file: it can’t be read, or there was no room for it.</item>
+        <item quantity="other">%1$d books are not in the file: they can’t be read, or there was no room for them.</item>
+    </plurals>
+    <plurals name="backup_saved_waiting_left_out">
+        <item quantity="one">For %1$d book without its PDF there was no room in the file.</item>
+        <item quantity="other">For %1$d books without their PDF there was no room in the file.</item>
+    </plurals>
+    <string name="backup_ask_title">Restore this backup?</string>
+    <string name="backup_ask_restore">Restore</string>
+    <string name="backup_restoring">Restoring…</string>
+    <string name="backup_ask_rules">When a book has a place here and in the backup, the newer one is kept. Nothing is deleted.</string>
+    <string name="backup_ask_settings">Use the settings from the backup too</string>
+    <string name="backup_made">Made on %1$s.</string>
+    <string name="backup_made_computer">Made on %1$s on a computer.</string>
+    <string name="backup_made_phone">Made on %1$s on a phone.</string>
+    <plurals name="backup_books_here">
+        <item quantity="one">%1$d book is here: place and bookmarks come back</item>
+        <item quantity="other">%1$d books are here: place and bookmarks come back</item>
+    </plurals>
+    <plurals name="backup_books_missing">
+        <item quantity="one">%1$d book is missing: open its PDF, and it continues at the old place</item>
+        <item quantity="other">%1$d books are missing: open their PDF, and they continue at the old place</item>
+    </plurals>
+    <string name="backup_books_none">There are no books in it</string>
+    <plurals name="backup_books_damaged">
+        <item quantity="one">%1$d book in the file can’t be read and is left out</item>
+        <item quantity="other">%1$d books in the file can’t be read and are left out</item>
+    </plurals>
+    <string name="backup_restored_title">Backup restored</string>
+    <string name="backup_restored_partly_title">Not everything was restored</string>
+    <string name="backup_restored_nothing">There was nothing new in it.</string>
+    <plurals name="backup_report_failed">
+        <item quantity="one">%1$d book could not be changed and is as before. Restore the backup again to try once more</item>
+        <item quantity="other">%1$d books could not be changed and are as before. Restore the backup again to try once more</item>
+    </plurals>
+    <plurals name="backup_report_updated">
+        <item quantity="one">%1$d book restored</item>
+        <item quantity="other">%1$d books restored</item>
+    </plurals>
+    <plurals name="backup_report_unchanged">
+        <item quantity="one">%1$d book had everything already</item>
+        <item quantity="other">%1$d books had everything already</item>
+    </plurals>
+    <plurals name="backup_report_waiting">
+        <item quantity="one">%1$d book waits for its PDF: open it, and it continues at the old place</item>
+        <item quantity="other">%1$d books wait for their PDF: open it, and they continue at the old place</item>
+    </plurals>
+    <string name="backup_report_open_book">The open book kept its place</string>
+    <string name="backup_report_settings">The settings from the backup are in use</string>
+    <plurals name="backup_report_bookmarks_left_out">
+        <item quantity="one">%1$d bookmark was left out: there is no room for more</item>
+        <item quantity="other">%1$d bookmarks were left out: there is no room for more</item>
+    </plurals>
+    <plurals name="backup_report_left_out">
+        <item quantity="one">%1$d book was left out: too many wait for their PDF already. Open some of those PDFs, then restore the backup again</item>
+        <item quantity="other">%1$d books were left out: too many wait for their PDF already. Open some of those PDFs, then restore the backup again</item>
+    </plurals>
+
     <!-- T1 -->
     <string name="settings_title">Settings</string>
     <string name="settings_listening">Listening</string>

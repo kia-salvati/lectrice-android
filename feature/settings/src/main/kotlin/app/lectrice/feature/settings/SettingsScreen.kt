@@ -68,7 +68,7 @@ private enum class SettingsSheet { None, Voice, Speed, ReadAhead }
 
 /** T1 (file 11 §3.1). Which sheet is open is screen state; every value comes from [state]. */
 @Composable
-fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, onBack: () -> Unit) {
+fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, onBack: () -> Unit, backup: BackupStep, backupActions: BackupActions, onSaveBackup: () -> Unit, onRestoreBackup: () -> Unit) {
     val c = LectriceTheme.colors
     var sheet by rememberSaveable { mutableStateOf(SettingsSheet.None) }
     BackHandler(enabled = sheet != SettingsSheet.None) { sheet = SettingsSheet.None }
@@ -114,6 +114,8 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, onBack: () 
             SectionHeader(stringResource(R.string.settings_storage))
             ListRow(stringResource(R.string.settings_storage), subtitle = state.storageSummary ?: stringResource(R.string.common_loading), onClick = actions::openStorage, trailing = { ChevronRight() })
 
+            BackupSection(backup, onSaveBackup, onRestoreBackup)
+
             SectionHeader(stringResource(R.string.helper_title))
             ListRow(stringResource(R.string.helper_title), subtitle = state.helperSummary, leadingIcon = LectriceIcons.Computer, onClick = actions::openComputerHelper, trailing = { ChevronRight() })
 
@@ -139,6 +141,7 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, onBack: () 
             SettingsSheet.Speed -> SpeedSheet(settings.speed, actions::setSpeed, onDismiss = { sheet = SettingsSheet.None })
             SettingsSheet.ReadAhead -> ReadAheadSheet(settings.readAhead, onPick = { actions.setReadAhead(it); sheet = SettingsSheet.None }, onDismiss = { sheet = SettingsSheet.None })
         }
+        BackupDialogs(backup, backupActions)
     }
 }
 
