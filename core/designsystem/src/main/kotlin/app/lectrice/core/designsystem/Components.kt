@@ -31,17 +31,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.progressSemantics
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -718,11 +721,14 @@ fun LectriceSnackbar(text: String, modifier: Modifier = Modifier, actionLabel: S
     }
 }
 
-/** A modal dialog over its own scrim: title, body in `fg`, optional extra content, right-aligned text buttons. */
+/**
+ * A modal dialog over its own scrim, above the keyboard: title, body in `fg`, optional extra content, right-aligned text buttons.
+ * What doesn't fit between title and buttons scrolls.
+ */
 @Composable
 fun LectriceDialog(
     title: String,
-    body: String,
+    body: String?,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     extra: (@Composable ColumnScope.() -> Unit)? = null,
@@ -734,12 +740,13 @@ fun LectriceDialog(
             .fillMaxWidth()
             .fillMaxHeight()
             .background(c.scrim)
-            .clickable(interactionSource = null, indication = null, onClick = onDismiss),
+            .clickable(interactionSource = null, indication = null, onClick = onDismiss)
+            .safeDrawingPadding(),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             Modifier
-                .padding(horizontal = 24.dp)
+                .padding(horizontal = 24.dp, vertical = 8.dp)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(28.dp))
                 .background(c.bg2)
@@ -749,8 +756,10 @@ fun LectriceDialog(
         ) {
             Text(title, style = LectriceTheme.type.titleM)
             Spacer(Modifier.height(16.dp))
-            Text(body, style = LectriceTheme.type.body)
-            extra?.invoke(this)
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                body?.let { Text(it, style = LectriceTheme.type.body) }
+                extra?.invoke(this)
+            }
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), content = actions)
         }

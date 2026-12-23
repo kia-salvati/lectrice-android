@@ -27,6 +27,10 @@ object LectriceIcons {
     val ArrowBack by lazy { icon("arrow_back", "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z") }
     val Close by lazy { icon("close", "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z") }
     val ChevronRight by lazy { icon("chevron_right", "M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z") }
+    val ChevronLeft by lazy { icon("chevron_left", "M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z") }
+    val Bookmark by lazy { icon("bookmark", "M17 3H7c-1.1 0-1.99.9-1.99 2L5 21l7-3 7 3V5c0-1.1-.9-2-2-2z") }
+    val BookmarkBorder by lazy { icon("bookmark_border", "M17 3H7c-1.1 0-1.99.9-1.99 2L5 21l7-3 7 3V5c0-1.1-.9-2-2-2zM17 18l-5-2.18L7 18V5h10v13z") }
+    val Edit by lazy { icon("edit", "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z") }
     val Minus by lazy { icon("remove", "M19 13H5v-2h14v2z") }
     val Plus by lazy { icon("add", "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z") }
     val Undo by lazy { icon("undo", "M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z") }
