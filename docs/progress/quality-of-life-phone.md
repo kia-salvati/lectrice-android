@@ -75,6 +75,7 @@ Looked at, not affected: the model cards, banners and storage lists (buttons on 
   worker gets `None` and answers `PdfReaderMissing`. App and worker are one library, so both speak protocol version 2.
 - `PageLoader` holds one picture and draws one page at a time: the next request starts when the one before has ended. Closing it, or the end of its
   scope, ends the worker. After 3 s it says that it takes long.
+- A backup says which books it left out (`SavedBackup`, `RestoreReport.booksLeftOut`). These fields need the core's "After the review" changes.
 - A backup file is read up to the core's limit and not further. A failed save deletes the file that the system's dialog had made.
 - **Error texts:** `ErrorName.pageMessage()` and `bookmarkMessage()` in the reader, `backupMessage()` in Settings. The words are the desktop's where it has them.
 - `delete_unfinished_at_start` was called already; it now also clears waiting places that were used.
@@ -128,5 +129,5 @@ phone must not be locked; the media keys take the same way), TalkBack by ear, ho
   Listen view's top bar has room at the right for the bookmark.
 - **A5:** one `PageLoader(container.pages, documentId, viewModelScope)`; `show`, `sharpen`, `close`. "See page" joins the `ToolRow`. Add the viewer to `backHeld` in
   `ReaderScreen`, as the picture viewer is. Decode the picture off the main thread.
-- **A6:** `LibraryRepository.rename`, `container.backups`. The open player keeps its old title until it is told (spec §15, `retitle`, not built). After a
+- **A6:** `LibraryRepository.rename`, `container.backups`. Say when a backup left books out. The open player keeps its old title until it is told (spec §15, `retitle`, not built). After a
   restore: `settings.update { report.settings?.applyTo(it) ?: it }`, then load the library again; pass the open book's id to `restore`.

@@ -38,6 +38,15 @@ data class BackupSettings(
     }
 }
 
+/** What a new backup holds. Left out are books that can't be read or for which the file had no room: tell the reader. */
+data class SavedBackup(
+    /** Books of this phone that are in it. */
+    val books: Int,
+    val booksLeftOut: Int,
+    /** The same for books that wait for their PDF. */
+    val waitingLeftOut: Int,
+)
+
 enum class BackupDevice { Computer, Phone, Other }
 
 /** What to show before anything is restored. */
@@ -59,6 +68,8 @@ data class RestoreReport(
     val booksUnchanged: Int,
     /** They get their place, bookmarks and name when their PDF is added. */
     val booksWaiting: Int,
+    /** There was no room for them to wait. */
+    val booksLeftOut: Int,
     val booksSkipped: Int,
     val booksFailed: Int,
     val bookmarksLeftOut: Int,
@@ -69,8 +80,8 @@ data class RestoreReport(
 
 /** Files are named by a content URI from the system's dialogs. Every call may throw [LectriceError]. */
 interface BackupRepository {
-    /** Writes the backup to [uri] and returns how many books of this phone are in it. A failure leaves no half file there. */
-    suspend fun save(uri: String, settings: BackupSettings): Int
+    /** Writes the backup to [uri]. A failure leaves no half file there. */
+    suspend fun save(uri: String, settings: BackupSettings): SavedBackup
 
     /** `BackupInvalid`, `BackupTooNew` or `FileUnreadable` when it can't be used. Changes nothing. */
     suspend fun open(uri: String): OpenedBackup

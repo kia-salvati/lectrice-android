@@ -168,7 +168,7 @@ fn a_backup_brings_place_name_bookmarks_and_settings_to_another_phone_once() {
     old.set_bookmark(book_id(), 1, Some("Roof".into())).unwrap();
     old.rename_document(book_id(), Some("Harbour notes".into())).unwrap();
     let made = old.make_backup(settings(), "0.2.0".into()).unwrap();
-    assert_eq!(made.books, 1);
+    assert_eq!((made.books, made.books_left_out, made.waiting_left_out), (1, 0, 0));
 
     let new = phone(true);
     let summary = new.inspect_backup(made.bytes.clone()).unwrap();

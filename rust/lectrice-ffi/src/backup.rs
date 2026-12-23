@@ -36,16 +36,19 @@ impl From<BackupSettings> for BackupSettingsRecord {
     }
 }
 
-/// The whole file, and how many of the books here are in it.
+/// The whole file, how many of the books here are in it, and how many had no room or couldn't be read: books that are here, and those that
+/// wait for their PDF.
 #[derive(Clone, uniffi::Record)]
 pub struct MadeBackupRecord {
     pub bytes: Vec<u8>,
     pub books: u32,
+    pub books_left_out: u32,
+    pub waiting_left_out: u32,
 }
 
 impl From<MadeBackup> for MadeBackupRecord {
     fn from(made: MadeBackup) -> Self {
-        Self { bytes: made.bytes, books: to_u32(made.books) }
+        Self { bytes: made.bytes, books: to_u32(made.books), books_left_out: to_u32(made.books_left_out), waiting_left_out: to_u32(made.waiting_left_out) }
     }
 }
 
@@ -95,6 +98,8 @@ pub struct RestoreReportRecord {
     pub books_unchanged: u32,
     /// They get their place, bookmarks and name when their PDF is added.
     pub books_waiting: u32,
+    /// There was no room for them to wait.
+    pub books_left_out: u32,
     pub books_skipped: u32,
     pub books_failed: u32,
     pub bookmarks_left_out: u32,
@@ -109,6 +114,7 @@ impl From<RestoreReport> for RestoreReportRecord {
             books_updated: to_u32(report.books_updated),
             books_unchanged: to_u32(report.books_unchanged),
             books_waiting: to_u32(report.books_waiting),
+            books_left_out: to_u32(report.books_left_out),
             books_skipped: to_u32(report.books_skipped),
             books_failed: to_u32(report.books_failed),
             bookmarks_left_out: to_u32(report.bookmarks_left_out),

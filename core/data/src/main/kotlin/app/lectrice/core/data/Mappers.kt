@@ -14,6 +14,7 @@ import app.lectrice.core.model.FigureImage
 import app.lectrice.core.model.PageImage
 import app.lectrice.core.model.PageLabel
 import app.lectrice.core.model.RestoreReport
+import app.lectrice.core.model.SavedBackup
 import app.lectrice.core.model.SearchMatch
 import app.lectrice.core.model.SearchPage
 import app.lectrice.core.model.Sentence
@@ -30,6 +31,7 @@ import uniffi.lectrice_ffi.BlockRecord
 import uniffi.lectrice_ffi.BookmarkRecord
 import uniffi.lectrice_ffi.DocumentRecord
 import uniffi.lectrice_ffi.DocumentSummaryRecord
+import uniffi.lectrice_ffi.MadeBackupRecord
 import uniffi.lectrice_ffi.PageImageRecord
 import uniffi.lectrice_ffi.RestoreReportRecord
 import uniffi.lectrice_ffi.SearchPageRecord
@@ -125,6 +127,8 @@ internal object Mappers {
 
     fun pageImage(record: PageImageRecord) = PageImage(record.width.toInt(), record.height.toInt(), record.bytes)
 
+    fun savedBackup(record: MadeBackupRecord) = SavedBackup(record.books.toInt(), record.booksLeftOut.toInt(), record.waitingLeftOut.toInt())
+
     fun backupSummary(record: BackupSummaryRecord) = BackupSummary(
         createdAtEpochS = record.createdAtEpochS,
         device = when (record.device) {
@@ -142,6 +146,7 @@ internal object Mappers {
         booksUpdated = record.booksUpdated.toInt(),
         booksUnchanged = record.booksUnchanged.toInt(),
         booksWaiting = record.booksWaiting.toInt(),
+        booksLeftOut = record.booksLeftOut.toInt(),
         booksSkipped = record.booksSkipped.toInt(),
         booksFailed = record.booksFailed.toInt(),
         bookmarksLeftOut = record.bookmarksLeftOut.toInt(),

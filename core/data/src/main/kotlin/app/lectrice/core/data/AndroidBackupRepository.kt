@@ -10,6 +10,7 @@ import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.OpenedBackup
 import app.lectrice.core.model.RestoreReport
+import app.lectrice.core.model.SavedBackup
 import app.lectrice.core.model.suspendRunCatching
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -24,12 +25,12 @@ import java.io.IOException
 class AndroidBackupRepository(context: Context, private val core: RustCore, private val appVersion: String) : BackupRepository {
     private val resolver: ContentResolver = context.applicationContext.contentResolver
 
-    override suspend fun save(uri: String, settings: BackupSettings): Int {
+    override suspend fun save(uri: String, settings: BackupSettings): SavedBackup {
         val target = Uri.parse(uri)
         try {
             val made = core.call("make_backup") { it.makeBackup(Mappers.record(settings), appVersion) }
             withContext(Dispatchers.IO) { write(target, made.bytes) }
-            return made.books.toInt()
+            return Mappers.savedBackup(made)
         } catch (error: LectriceError) {
             // The system's dialog has made the file already.
             withContext(Dispatchers.IO) { suspendRunCatching { DocumentsContract.deleteDocument(resolver, target) } }
