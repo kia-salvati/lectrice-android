@@ -68,6 +68,9 @@ data class ExportEstimate(
 
 data class PartOffset(val firstSentence: Int, val pageLabel: String, val audioMs1xBefore: Long)
 
+/** "Save as…" didn't work. [isFileDamaged]: the file had something in it before, which is lost or cut off now. */
+class CopyNotSaved(name: ErrorName, val isFileDamaged: Boolean, cause: Throwable? = null) : LectriceError(name, cause)
+
 interface ExportRepository {
     /** Every export of every book, newest first; refreshed by the work service while jobs run. */
     val exports: StateFlow<List<AudioExport>>

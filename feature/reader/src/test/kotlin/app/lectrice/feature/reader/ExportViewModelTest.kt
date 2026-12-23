@@ -1,5 +1,7 @@
 package app.lectrice.feature.reader
 
+import app.lectrice.core.model.CopyNotSaved
+import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.ExportStatus
 import app.lectrice.core.model.PauseReason
 import app.lectrice.core.model.PlaybackSpeed
@@ -57,6 +59,17 @@ class ExportViewModelTest {
         exports.list.value = listOf(export(document.id, ExportStatus.Done, done = 100))
         advanceUntilIdle()
         assertTrue(model.uiState.value.page is ExportPage.Done)
+    }
+
+    @Test
+    fun `a copy that failed says what became of the file`() = runTest(dispatcher) {
+        val exports = FakeExports()
+        exports.list.value = listOf(export(document.id, ExportStatus.Done, done = 100))
+        val model = viewModel(exports)
+        platform.copyFailure = CopyNotSaved(ErrorName.StorageFull, isFileDamaged = true)
+        model.saveAs("content://drive/1")
+        advanceUntilIdle()
+        assertEquals(ExportMessage.CopyNotSaved(ErrorName.StorageFull, isFileDamaged = true), model.uiState.value.message)
     }
 
     @Test

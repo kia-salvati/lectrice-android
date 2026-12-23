@@ -58,7 +58,7 @@ enum class ErrorName(val code: Int) {
 }
 
 /** The one error type the layers above `core:data` see. Never carries book text. */
-class LectriceError(
+open class LectriceError(
     val name: ErrorName,
     cause: Throwable? = null,
     /** A size the message needs: the file's size (`UploadTooLarge`) or the space to free (`StorageFull`). */

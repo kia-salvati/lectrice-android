@@ -7,6 +7,7 @@ import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.AudiobookKind
 import app.lectrice.core.model.AudiobookMode
 import app.lectrice.core.model.AudiobookRepository
+import app.lectrice.core.model.CopyNotSaved
 import app.lectrice.core.model.Document
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.ExportEstimate
@@ -122,6 +123,9 @@ sealed interface ExportMessage {
 
     /** `StorageFull` "Your phone is out of space.", `VoiceUnknown` "That voice isn't available.", else "Something went wrong." */
     data class Failed(val name: ErrorName) : ExportMessage
+
+    /** "Save as…": [isFileDamaged] is said, because the person chose to overwrite that file. */
+    data class CopyNotSaved(val name: ErrorName, val isFileDamaged: Boolean) : ExportMessage
 }
 
 interface ExportActions {
@@ -155,6 +159,7 @@ interface ExportActions {
 /** What the export page needs from the platform. */
 interface ExportPlatform {
     fun share(export: AudioExport)
+    /** Throws [CopyNotSaved]. */
     suspend fun copyTo(export: AudioExport, uri: String)
     fun openStorage(requestedBytes: Long?)
     fun playSample(voiceId: String)
@@ -481,7 +486,13 @@ class ExportViewModel(
 
     override fun saveAs(uri: String) {
         val done = state.value.page as? ExportPage.Done ?: return
-        viewModelScope.launch { suspendRunCatching { platform.copyTo(done.export, uri) }.onFailure { state.update { it.copy(message = ExportMessage.Failed(ErrorName.Internal)) } } }
+        viewModelScope.launch {
+            try {
+                platform.copyTo(done.export, uri)
+            } catch (error: CopyNotSaved) {
+                state.update { it.copy(message = ExportMessage.CopyNotSaved(error.name, error.isFileDamaged)) }
+            }
+        }
     }
 
     override fun makeAnother() = showChoose()

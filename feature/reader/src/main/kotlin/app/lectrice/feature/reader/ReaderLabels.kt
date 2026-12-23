@@ -6,6 +6,7 @@ import androidx.compose.ui.res.stringResource
 import app.lectrice.core.designsystem.LectriceIcons
 import app.lectrice.core.model.AudiobookKind
 import app.lectrice.core.model.AudiobookMode
+import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.ReadAloud
 
 /** Typed reader labels to the screen's words. */
@@ -40,6 +41,11 @@ internal fun ExportMessage.text(): String = stringResource(
         ExportMessage.SavedToAudiobooks -> R.string.export_snack_saved
         ExportMessage.CantFollowText -> R.string.export_snack_cant_follow
         is ExportMessage.Failed -> name.exportMessage()
+        is ExportMessage.CopyNotSaved -> when {
+            isFileDamaged -> R.string.export_snack_copy_damaged
+            name == ErrorName.StorageFull -> R.string.export_snack_storage_full
+            else -> R.string.export_snack_copy_failed
+        }
     },
 )
 

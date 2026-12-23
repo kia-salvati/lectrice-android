@@ -11,6 +11,7 @@ import app.lectrice.core.model.AudiobookRepository
 import app.lectrice.core.model.AudiobookTimeline
 import app.lectrice.core.model.Block
 import app.lectrice.core.model.BlockKind
+import app.lectrice.core.model.CopyNotSaved
 import app.lectrice.core.model.Document
 import app.lectrice.core.model.DownloadInfo
 import app.lectrice.core.model.ExportEstimate
@@ -132,8 +133,9 @@ internal class FakeSettings : SettingsStore {
 
 internal class FakeExportPlatform : ExportPlatform {
     var workStarts = 0
+    var copyFailure: CopyNotSaved? = null
     override fun share(export: AudioExport) = Unit
-    override suspend fun copyTo(export: AudioExport, uri: String) = Unit
+    override suspend fun copyTo(export: AudioExport, uri: String) = copyFailure?.let { throw it } ?: Unit
     override fun openStorage(requestedBytes: Long?) = Unit
     override fun playSample(voiceId: String) = Unit
     override val sampleState = MutableStateFlow(VoiceSampleState())

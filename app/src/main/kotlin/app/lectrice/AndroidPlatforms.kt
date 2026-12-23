@@ -8,6 +8,8 @@ import android.net.Uri
 import android.os.Process
 import android.os.storage.StorageManager
 import androidx.core.content.FileProvider
+import app.lectrice.core.data.ExportCopy
+import app.lectrice.core.data.ResolverFile
 import app.lectrice.core.model.AudioExport
 import app.lectrice.core.model.VoiceSamplePlayer
 import app.lectrice.feature.reader.ExportPlatform
@@ -35,10 +37,10 @@ class AndroidExportFiles(private val context: Context) {
         context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, MIME).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
+    /** Throws [app.lectrice.core.model.CopyNotSaved]. */
     suspend fun copyTo(export: AudioExport, target: String) = withContext(Dispatchers.IO) {
-        val source = uri(export) ?: return@withContext
         val resolver = context.contentResolver
-        resolver.openInputStream(source)?.use { input -> resolver.openOutputStream(Uri.parse(target))?.use { input.copyTo(it) } }
+        ExportCopy.copy({ uri(export)?.let(resolver::openInputStream) }, ResolverFile(resolver, Uri.parse(target)))
     }
 
     fun openPhoneStorage(requestedBytes: Long?) {
