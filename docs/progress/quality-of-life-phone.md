@@ -223,3 +223,51 @@ A sheet or a viewer that is open when the phone locks is behind the lock screen,
 - a made-up lock state: Chapters, More and a set bookmark ask to unlock, speed and sleep don't; `setShowWhenLocked` with each sheet and viewer open;
 - "Save as…" over a longer older file;
 - by the user, because an agent must not lock the phone: the real lock screen with the setting on, with nothing, Chapters, the player sheet and a page open.
+
+## Round 12 of the desktop, on the phone
+
+**"Back".** After "Back" the phone offered the place just left, and the next jump kept that as its target: `JumpHistory` had the page's old rule. Now "Back" leaves nothing to go back to. The corrected
+`shared-cases/jump-history.json` failed before.
+Depends on it: the button and its 10 seconds (`BackOffer`), the line in Chapters, the pill's TalkBack action. They only show what `JumpHistory` says, so they follow by themselves.
+
+**Sleep timer.** `SleepRules` (`core:model`) holds the rules, with `shared-cases/sleep-timer.json`, and `SleepWatch` (`core:playback`) the time, the last sentence and its fade.
+- The timer looked once a second whether the time *was* up. At a high speed with short sentences the sentence was over before that. Now a sentence in which the time will be up is known as the last one from its start.
+- The fade took the 3 seconds from the text's own length, so at 2× it was 1.5 s. It is 3 s for the ear at every speed.
+- Going on to another sentence during the fade left the volume down until its last 3 seconds. The volume comes back with every other sentence, a pause and another choice.
+- A pause no longer loses up to a second of the count, and listening to the same book from its audiobook file no longer turns the timer off without a word.
+- "End of chapter" goes through the same code. It asks again when the speed or what is read aloud changes.
+
+**The core's news**
+- `document_overview` says whether a book is outdated. The phone compared cleaner versions in three places: the reader, the card in the library, and `peek_document` in `lectrice-ffi`. A book whose update had failed counted as opened each time
+  the library looked at it, had no place on its card, and showed "Updating this book's text…". The versions are gone from the summary, so nothing here can compare them again.
+- `DocumentDamaged` (1106): the reader goes back to the library, which says "This book's saved data is damaged. Add its PDF again to repair it." The same words for a page, a bookmark, a new name and an export.
+- `list_damaged`: one quiet line under "Recent", or in the empty library: "“The Ferry” can't be read. Add “ferry.pdf” again to repair it." Several books share a line that names up to three files. It is asked each time the library is shown.
+- `stay_awake` and `letter_keys` in a backup are the computer's switches. The phone has no use for them and shows them nowhere. It keeps what a restored backup said (`AppSettings.ofComputer`, only when the settings were restored, too) and writes it into its own backups. A phone that was never
+  told leaves them out, and a computer then keeps its own.
+- `failed_update`, `WorkLimits`, `PlaceFinder::anchor` and `NewExport.text` stay inside the core; nothing here uses them.
+
+**Faults of the desktop, looked for here**
+
+| Report 12 | Here? | |
+|---|---|---|
+| D12-2 typing in the search is slow in a long book | no | on the S10+, debug build, nine letters in a book of 1,200 pages and 2,520 chapters: half of the frames within 24 ms, 9 of 10 within 53 ms; in one of 12 pages 30 and 81 ms |
+| D12-6 the sentence that is read is out of view | after a change of size, yes | the phone turned, a split screen or another display size moves the text without a scroll, and nothing looked again until the next sentence. The follow-scroll now runs for every new size of the text's window or its letters. It also ran once before the text had a size, and then took the first scroll for done. Opening a book was right each time it was tried |
+| D12-8 the question before a removal | yes, twice | the library and Settings → Storage name the bookmarks and the book's name |
+| D12-1 places on repeated words, D12-4 damaged data | in the core | fixed with it; the texts are above |
+| D12-9 switches missing in a backup | no | the phone's own settings are all in it |
+| D12-10 a damaged `meta.json` is missing without a word | yes | the line above |
+| D12-5 ways out below the edge, D12-7 the bookmark's sign one line too high | not tried | from the code: the player sheet is pulled up and scrolls; the sign stands at the line that the sentence itself starts on |
+
+**Checked.** JVM tests of all modules (303); with the old rule put back, the shared cases and the tests of `SleepWatch` fail. `lectrice-ffi` tests (17, and the 6 that need PDFium), clippy, fmt, lint (0 errors, no new warnings) in every module touched.
+The library in the APK names one core, `lectrice-core-features`.
+
+On the Galaxy S10+, debug build, invented books of 6, 12 and 1,200 pages:
+- typing in the search, as in the table; before the fix, the sentence out of view after turning the phone, and in view after it: turned, turned back, letters 14 % larger, opened again;
+- a backup saved over an older one with the system's own dialog, into a place made for this test whose files refuse the writing. Once: "The file you chose is as it was before", and it was. Always: the copy is kept, "Save the older backup…" stands in
+  Settings, also after a restart, puts the older file into another folder byte for byte, and is gone then;
+- Cancel while that place doesn't answer, at 360 dp with 200 % font: whole, readable, and it ends at once.
+
+**Not checked: the phone left the Wi-Fi in the middle and didn't come back within 50 minutes.**
+- a result of Backup after Settings was left; the made-up lock state (Chapters, More and a set bookmark ask to unlock; `setShowWhenLocked` with each sheet and viewer open); "Save as…" over a longer older file;
+- the new things on a screen: "Back", the sleep timer's end and fade (15 minutes and the chapter), the line and the message about damaged books and their repair, the question before a removal;
+- the real lock screen, by the user, as before.
