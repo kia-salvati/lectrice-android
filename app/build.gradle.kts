@@ -40,7 +40,7 @@ val checkReleaseSigning = tasks.register("checkReleaseSigning") {
 }
 tasks.configureEach { if (name == "preReleaseBuild") dependsOn(checkReleaseSigning) }
 
-/** A release APK with debug-only code in it (the download override for tests, the debug start options) fails the build. */
+/** A release APK with debug-only code in it (the download override for tests, the debug start options), or whose data Android may take along, fails the build. */
 androidComponents {
     onVariants(selector().withBuildType("release")) { variant ->
         val apkFolder = variant.artifacts.get(SingleArtifact.APK)
@@ -49,7 +49,13 @@ androidComponents {
             executable = rootProject.file("scripts/check-release-apk.sh").path
             argumentProviders.add(CommandLineArgumentProvider { apkFolder.get().asFileTree.matching { include("*.apk") }.map { it.path } })
         }
-        tasks.configureEach { if (name == "assembleRelease") dependsOn(checkReleaseApk) }
+        val checkTransferRules = tasks.register<Exec>("checkTransferRules") {
+            inputs.dir(apkFolder)
+            executable = rootProject.file("scripts/check-transfer-rules.sh").path
+            environment("ANDROID_HOME", sdkComponents.sdkDirectory.get().asFile.path)
+            argumentProviders.add(CommandLineArgumentProvider { apkFolder.get().asFileTree.matching { include("*.apk") }.map { it.path } })
+        }
+        tasks.configureEach { if (name == "assembleRelease") dependsOn(checkReleaseApk, checkTransferRules) }
     }
 }
 

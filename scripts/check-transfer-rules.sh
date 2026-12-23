@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shows what Android may take from an APK's app to another phone or a cloud, as the APK says it, and fails when that is
 # anything but the folder files/new-phone from phone to phone (app/src/main/res/xml/data_extraction_rules.xml).
-#   scripts/check-transfer-rules.sh <apk>
+# `assembleRelease` runs it on the release APK; by hand: scripts/check-transfer-rules.sh <apk>
 set -euo pipefail
 
 APK="$1"
