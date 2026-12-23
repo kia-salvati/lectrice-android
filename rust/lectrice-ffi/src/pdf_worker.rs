@@ -33,6 +33,8 @@ pub trait PdfWorkerHost: Send + Sync {
     fn start(&self) -> Option<PdfWorkerPipes>;
     /// Ends the worker process started last, at once. Called more than once per job and from two threads.
     fn stop(&self);
+    /// The bytes the app may still take now to clean the text a worker read; `None` when the phone can't tell.
+    fn room_for_cleaning(&self) -> Option<u64>;
 }
 
 /// The phone's [`WorkerLauncher`]: a worker process per job, through Kotlin.
@@ -55,6 +57,10 @@ impl WorkerLauncher for ServiceWorkerLauncher {
             // The phone's system makes room by ending other apps, so every worker gets its whole budget.
             is_short_of_memory: false,
         })
+    }
+
+    fn room_for_cleaning(&self) -> Option<u64> {
+        self.0.room_for_cleaning()
     }
 }
 
@@ -174,6 +180,10 @@ mod tests {
         }
 
         fn stop(&self) {}
+
+        fn room_for_cleaning(&self) -> Option<u64> {
+            None
+        }
     }
 
     #[test]

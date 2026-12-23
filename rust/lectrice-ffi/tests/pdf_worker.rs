@@ -34,6 +34,8 @@ fn worker_process() {
 #[derive(Clone, Copy)]
 enum Worker {
     Real,
+    /// Reads the PDF on a phone that has no memory left to clean its text.
+    RealWithoutRoom,
     /// Closes its ends at once, as a worker that dies before it answers.
     Dies,
     /// The service never starts.
@@ -55,7 +57,7 @@ impl PdfWorkerHost for ThreadHost {
         let (from_app, to_worker): (PipeReader, PipeWriter) = std::io::pipe().unwrap();
         let (from_worker, to_app): (PipeReader, PipeWriter) = std::io::pipe().unwrap();
         match self.worker {
-            Worker::Real => {
+            Worker::Real | Worker::RealWithoutRoom => {
                 let mut worker = Command::new(std::env::current_exe().unwrap());
                 worker.args(["--ignored", "--exact", "worker_process", "--nocapture"]).env(WORKER_PDFIUM, &self.pdfium);
                 worker.stdin(from_app).stdout(Stdio::null()).stderr(to_app);
@@ -74,6 +76,10 @@ impl PdfWorkerHost for ThreadHost {
     }
 
     fn stop(&self) {}
+
+    fn room_for_cleaning(&self) -> Option<u64> {
+        matches!(self.worker, Worker::RealWithoutRoom).then_some(1_000)
+    }
 }
 
 fn pdfium() -> PathBuf {
@@ -140,6 +146,12 @@ fn import_with(worker: Worker) -> Option<String> {
 #[ignore = "needs pdfium from the sibling lectrice checkout (or LECTRICE_PDFIUM)"]
 fn a_pdf_is_read_through_the_worker_pipes() {
     assert_eq!(import_with(Worker::Real), None);
+}
+
+#[test]
+#[ignore = "needs pdfium from the sibling lectrice checkout (or LECTRICE_PDFIUM)"]
+fn a_phone_without_memory_for_the_cleaning_says_so() {
+    assert_eq!(import_with(Worker::RealWithoutRoom).as_deref(), Some("NotEnoughMemory"));
 }
 
 struct Opened {

@@ -43,6 +43,15 @@ class PdfWorkerConnector(context: Context) : PdfWorkerHost {
 
     override fun stop() = synchronized(lock) { endLocked() }
 
+    /** Asked when a worker has answered. It is gone first: until then its memory counts as taken. */
+    override fun roomForCleaning(): ULong? = synchronized(lock) {
+        runCatching {
+            processes.endAllAndWait()
+            val memory = ActivityManager.MemoryInfo().also(context.getSystemService(ActivityManager::class.java)::getMemoryInfo)
+            CleaningMemory.roomBytes(memory.availMem, memory.threshold)?.toULong()
+        }.onFailure { Log.w(SCOPE, "the free memory is unknown", it) }.getOrNull()
+    }
+
     private fun connect(): Messenger {
         val connection = Connection()
         // Kept before binding: also a service that could not be bound has to be unbound.

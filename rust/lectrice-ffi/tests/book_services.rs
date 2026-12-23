@@ -79,6 +79,10 @@ impl lectrice_ffi::PdfWorkerHost for NoWorker {
     }
 
     fn stop(&self) {}
+
+    fn room_for_cleaning(&self) -> Option<u64> {
+        None
+    }
 }
 
 fn error_of<T>(result: CoreResult<T>) -> String {

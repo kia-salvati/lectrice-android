@@ -473,6 +473,7 @@ private fun importErrorText(error: ImportError): String = when (error.name) {
     ErrorName.PdfTooComplex -> stringResource(R.string.library_error_too_complex, error.displayName)
     ErrorName.PdfReadFailed -> stringResource(R.string.library_error_read_failed, error.displayName)
     ErrorName.PdfReaderMissing -> stringResource(R.string.library_error_reader_missing)
+    ErrorName.NotEnoughMemory -> stringResource(R.string.library_error_memory, error.displayName)
     ErrorName.StorageFull -> error.bytes?.let { stringResource(R.string.library_error_storage_full, Sizes.format(it)) }
         ?: stringResource(R.string.library_error_storage_full_unknown)
     ErrorName.FileUnreadable -> stringResource(R.string.library_error_unreadable, error.displayName)
