@@ -318,3 +318,43 @@ section's title. Android passes it to everything that shows media controls. Meas
 was 0), a bookmark or a name on a full phone (the texts are in the tests), and by the user the real lock screen.
 
 Gates: 313 JVM tests, `lectrice-ffi` tests, clippy, fmt, lint (0 errors) in every module touched.
+
+## Waiting books and a new phone (2026-12-23)
+
+**Waiting books.** Settings → Backup: "3 books wait for their PDF." and "Forget", which asks first and names what is lost. `BackupWork` counts at the start, after a restore, after each import and after Forget; the library asks again
+when it is shown. New bindings `forget_waiting`, and `books_with_nothing` in the summary and the report: the core counts the same before and after a restore now, so `RestoreReport.booksWithNothing(…)`, which worked it out, is gone.
+
+**A new phone.**
+
+| Part | Where |
+|---|---|
+| What Android may take | `res/xml/data_extraction_rules.xml` (12 and later) and `full_backup_rules.xml` (10 and 11): only `files/new-phone/`. `allowBackup` stays `false`, so no cloud backup. `scripts/check-transfer-rules.sh <apk>` checks an APK, `TransferRulesTest` the sources |
+| The file | `TransferFiles`: `files/new-phone/lectrice-backup.json`, made by the core's `make_backup` like one made by hand, and replaced as a whole. Whose it is stands in `no_backup/new-phone/settled`, which Android never takes |
+| When it is written, and restored | `PhoneTransfer` (`core:model`) |
+
+- **Written** a second after the app is left, or after listening in the background ends, and only when `RustCore.changes` or the settings say something new; once after each start of the app, because nobody knows what the last one still wrote. Never while someone
+  reads or listens. 0.5 s for 11 books on the S10+.
+- **Restored** at the first start, before the library is shown, through the core's `restore_backup` with all its limits. Not when a book is here or waits already, not when this phone has started before. A damaged file is given up without a word.
+  Without room it is kept for the next start. After three tries it is given up: a file that ended the app each time would otherwise lock the person out.
+- **Settings:** the file holds those of a backup, so the voice model, threads, hints, the lock-screen switches and the computer helper can't be in it. A voice that the model here lacks is kept and the default one is used.
+
+**Proven on the Galaxy S10+ (Android 12)**, with the system's own backup service and its local test transport, which has no account. The debug app's data was put aside before and back afterwards.
+
+| | App of round 13 | Now |
+|---|---|---|
+| Cloud backup | "Backup is not allowed" | "Backup is not allowed" |
+| Transfer to another phone | allowed in spite of `allowBackup="false"`, with everything: "Size quota exceeded" (25 MB, 267 MB of data) | `files/new-phone` and the one file, 5 kB |
+| After the restore | – | the app's folder holds that file and nothing else, byte for byte the same |
+| First start | – | 9 books wait, speed, text size and theme are the old phone's, the empty library says so; not restored at the second start; a damaged file: no message, the app starts |
+
+- The phone's framework has the rule in its code (`BackupEligibilityRules`, read from `services.jar`) and switched on (`dumpsys platform_compat`: `IGNORE_ALLOW_BACKUP_IN_D2D`, for apps that target 31 and later), as Android's documentation and source say.
+- iOS (Android 16 QPR2): an app without a `cross-platform-transfer` section or with `allowBackup="false"` isn't asked. From Android's source, not tried.
+- With `allowBackup="true"` Google's nightly backup ended playback (`H5.md`). A reason more to leave it off, also on Android 10 and 11.
+
+**Not proven**
+- A real transfer between two phones, by Google's setup or by Samsung's Smart Switch. Smart Switch is Samsung's own program; whether it keeps to these rules is documented nowhere I could find.
+- Whether the system brings the data of an app that didn't come from Google Play. Android restores when an app is installed; an APK that is installed by hand after the setup may find nothing. The backup made by hand always works.
+- Android 10 and 11 as the *old* phone: `allowBackup="false"` ends transfers there, so nothing comes along. No such phone here.
+- That the count in Settings follows an import, on a screen (JVM test).
+
+**Known from the test:** Android empties the app's folder and its keys before a restore. The debug app on the S10+ has a new pairing key since, so the computers it was paired with have to be paired again there.
