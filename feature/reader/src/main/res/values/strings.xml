@@ -223,11 +223,11 @@
     <string name="page_viewer_next">Next page</string>
     <string name="page_viewer_drawing">Drawing the page…</string>
     <string name="page_viewer_waiting">Lectrice is busy reading a PDF. This page comes right after it.</string>
-    <string name="page_error_damaged">The PDF is damaged here, so this page can’t be shown.</string>
+    <string name="page_error_damaged">Lectrice’s copy of this PDF is damaged, so its pages can’t be shown. Add the PDF again to repair it.</string>
     <string name="page_error_locked">The PDF is locked, so its pages can’t be shown.</string>
-    <string name="page_error_missing">This PDF doesn’t have that page. Go back and pick another one.</string>
+    <string name="page_error_no_copy">Lectrice has no copy of this PDF any more. Add the PDF again to see its pages.</string>
     <string name="page_error_not_safe">This page couldn’t be drawn safely, so it was stopped. The text of the book is not affected.</string>
-    <string name="page_error_reader_missing">A part of Lectrice that reads PDFs is missing. Reinstall Lectrice and try again.</string>
+    <string name="page_error_reader_missing">A part of Lectrice that reads PDFs is missing. Reinstall Lectrice.</string>
     <string name="page_error_memory">There isn’t enough free memory to show this page. Close other apps and try again.</string>
     <string name="page_error_other">This page couldn’t be shown. Try again.</string>
     <string name="bookmark">Bookmark</string>
@@ -251,6 +251,7 @@
     <string name="bookmarks_fewer">Show fewer</string>
     <string name="bookmark_error_not_loaded">Your bookmarks couldn’t be loaded. Try again.</string>
     <string name="bookmark_error_full">This book has 500 bookmarks, the most Lectrice keeps. Delete one to add another.</string>
+    <string name="bookmark_error_space">The change to your bookmarks couldn’t be saved: your phone is out of space. Free some space, then try again.</string>
     <string name="bookmark_error_other">The bookmark couldn’t be saved. Try again.</string>
 
     <string name="reader_snack_computer_lost">Your computer isn’t reachable. The phone carries on by itself.</string>

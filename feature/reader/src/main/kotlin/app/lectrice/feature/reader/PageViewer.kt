@@ -151,7 +151,7 @@ private fun PageProblem(error: ErrorName, onRetry: () -> Unit) {
     val c = LectriceTheme.colors
     Column(Modifier.widthIn(max = TEXT_WIDTH), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(LectriceTheme.space.s)) {
         Text(stringResource(error.pageMessage()), Modifier.semantics { liveRegion = LiveRegionMode.Assertive }, style = LectriceTheme.type.body, color = c.viewerFg, textAlign = TextAlign.Center)
-        LectriceTextButton(stringResource(R.string.reader_try_again), onRetry, color = c.viewerFg, underline = true)
+        if (error.canTryPageAgain()) LectriceTextButton(stringResource(R.string.reader_try_again), onRetry, color = c.viewerFg, underline = true)
     }
 }
 
