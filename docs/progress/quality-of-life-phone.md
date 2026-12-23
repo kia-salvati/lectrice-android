@@ -401,7 +401,23 @@ sheet and the export page (2 each), Settings (5), the computer helper (2).
 | D14-4 a hidden message | see P14-7 |
 | D14-5 no sound output | no: a phone always has one |
 
-**To check on a phone:** the banner and its button at 360 dp with 200 % letters; the export page after the file was deleted with another app, and Storage; each switch by its words, and with TalkBack; three PDFs in a row, two of them bad, with the sheet; the import row at the
-phone's letter size; a book opened and played on a full phone.
+**P14-8 and P14-9, a voice download after the app was ended.** Two sources didn't agree: a card took its state from the part file on disk, but "Resume" and "Cancel" asked for the running download, which only lived in memory. After a restart there was none, so they did nothing;
+with two part files they would have meant the other model. The download page took "none" for a cancelled one and led to the first-run choice (P14-9).
+- `ModelInstaller` begins with what an earlier run left, paused, the newest if there are several. "Wait for Wi-Fi" is kept beside the part file (`<model>.wifi-only`), or a resumed download could use mobile data unasked.
+- Resume, Try again and Cancel name their model. One download at a time: resuming another one pauses the one that runs.
+- After "Cancel" the voices page comes when a voice is installed, and the first-run choice only without one. The speed is gone while paused.
+- Looked at too: the first-run page (it worked, because it names the model), the import (discards the part file of its model already), the question about notifications (must not come for a paused download).
 
-Gates: 342 JVM tests, lint (0 errors) in every module touched. No Rust of this repo was changed. Nothing of this was seen on a phone yet.
+**P14-10 to P14-14**
+- **P14-10:** the model's name, "Recommended" and the size shared one line; the last two go under the name when it hasn't its own width (`BesideOrStacked`).
+- **P14-11:** the library was the only scrolling page without `StatusBarScrim`.
+- **P14-12:** the library had words for two reasons only. Each reason why an audiobook file can't be linked has its own now, and a test that none is "Something went wrong."
+- **P14-13:** the player's tip begins at 0.95 s of work per second of speech, the card and Prepare looked for more than 1. In between (the tester's log has 0.96 and 0.98) they contradicted each other. `SpeechPace` is the one answer. The cards say "Fast enough for 1× on this phone" or "Not always fast enough for 1×…".
+- **P14-14:** the row "Prepare while charging" was hidden on a phone that was measured as fast enough, also when the tip had just asked for a chapter. What was asked for is always shown now. The message itself was there for 4 s; it says now where to look.
+
+**To check on a phone:** the banner and its button at 360 dp with 200 % letters; the export page after the file was deleted with another app, and Storage; each switch by its words, and with TalkBack; three PDFs in a row, two of them bad, with the sheet; the import row at the
+phone's letter size; a book opened and played on a full phone;
+Settings → Voice model: end the app while Small downloads and while it is paused, then Resume, and once more with Cancel; the same with the download page open and the app ended in the background; a second model with a part file; the cards at 360 dp with 200 % letters; the
+library scrolled under the clock; a text file picked as an audiobook; "Prepare this chapter" from the tip, then the row in ⋯.
+
+Gates: 348 JVM tests, lint (0 errors) in every module touched. No Rust of this repo was changed. Nothing of this was seen on a phone yet.
