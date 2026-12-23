@@ -20,7 +20,7 @@ data class SettingsUiState(
     val activeModel: VoiceModelInfo? = null,
     /** "1.2 GB used · 23.4 GB free"; null while loading ("…"). */
     val storageSummary: String? = null,
-    /** "Version 0.1.0 · core 0.3.0" */
+    /** "Version 0.2.0 · core 0.5.0" */
     val versionLine: String = "",
     val voiceSample: VoiceSampleState = VoiceSampleState(),
     /** File 24 §11.1: "Off" / "Kia's laptop · connected" / "Kia's laptop · not reachable". */
