@@ -273,17 +273,16 @@ class LibraryViewModel(
     private fun onImportOutcome(outcome: ImportOutcome) {
         when (outcome) {
             is ImportOutcome.Imported -> {
-                dropSeenMessage()
                 removal.restoredByImport(outcome.result.summary.id)
                 if (outcome.result.alreadyInLibrary) state.update { it.copy(snackbar = LibrarySnackbar.AlreadyInLibrary) }
                 navigation.openReader(outcome.result.summary.id, play = false)
             }
             ImportOutcome.Cancelled -> reload()
-            is ImportOutcome.Failed -> showMessage { it.copy(importError = ImportError(outcome.error.name, outcome.displayName, outcome.error.bytes)) }
+            is ImportOutcome.Failed -> showMessage { it.copy(importErrors = (it.importErrors + ImportError(outcome.error.name, outcome.displayName, outcome.error.bytes)).distinct()) }
         }
     }
 
-    override fun dismissImportError() = state.update { it.copy(importError = null) }
+    override fun dismissImportErrors() = state.update { it.copy(importErrors = emptyList()) }
 
     override fun messageSeen() {
         isMessageSeen = true
@@ -297,11 +296,12 @@ class LibraryViewModel(
     }
 
     /**
-     * What went wrong with one file is old news once the user goes on to the next, so it doesn't wait for an OK then.
+     * What went wrong with one file is old news once the user goes on to the next, so it doesn't wait for an OK then. A book that
+     * opens by itself after it, because it was waiting in the queue, takes nothing away.
      * A message nobody could read yet (the app was in the background, or a question covered it) stays.
      */
     private fun dropSeenMessage() {
-        if (isMessageSeen) state.update { it.copy(importError = null, audiobookBookMissing = null) }
+        if (isMessageSeen) state.update { it.copy(importErrors = emptyList(), audiobookBookMissing = null) }
     }
 
     override fun openBookSheet(documentId: String) {

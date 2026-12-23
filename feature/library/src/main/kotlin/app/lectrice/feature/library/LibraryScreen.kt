@@ -28,7 +28,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -93,13 +95,13 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 fun LibraryScreen(state: LibraryUiState, actions: LibraryActions, onPickPdf: () -> Unit, onPickAudiobook: () -> Unit = {}) {
     val c = LectriceTheme.colors
     var importMenuOpen by rememberSaveable { mutableStateOf(false) }
-    BackHandler(enabled = importMenuOpen || state.rename != null || state.removeConfirm != null || state.bookSheet != null || state.importError != null || state.audiobookBookMissing != null) {
+    BackHandler(enabled = importMenuOpen || state.rename != null || state.removeConfirm != null || state.bookSheet != null || state.importErrors.isNotEmpty() || state.audiobookBookMissing != null) {
         when {
             importMenuOpen -> importMenuOpen = false
             state.rename != null -> actions.cancelRename()
             state.removeConfirm != null -> actions.cancelRemove()
             state.bookSheet != null -> actions.closeBookSheet()
-            state.importError != null -> actions.dismissImportError()
+            state.importErrors.isNotEmpty() -> actions.dismissImportErrors()
             else -> actions.dismissBookMissing()
         }
     }
@@ -125,11 +127,11 @@ fun LibraryScreen(state: LibraryUiState, actions: LibraryActions, onPickPdf: () 
 /** What went wrong with an earlier file. It waits while the question about the next one is open, so it counts as seen only when it was. */
 @Composable
 private fun FileMessages(state: LibraryUiState, actions: LibraryActions, onPickPdf: () -> Unit) {
-    state.importError?.let { ImportErrorSheet(it, actions::dismissImportError) }
+    if (state.importErrors.isNotEmpty()) ImportErrorSheet(state.importErrors, actions::dismissImportErrors)
     state.audiobookBookMissing?.let { AudiobookBookMissingSheet(onOpenPdf = { actions.dismissBookMissing(); onPickPdf() }, onNotNow = actions::dismissBookMissing) }
-    if (state.importError == null && state.audiobookBookMissing == null) return
+    if (state.importErrors.isEmpty() && state.audiobookBookMissing == null) return
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle, state.importError, state.audiobookBookMissing) {
+    LaunchedEffect(lifecycle, state.importErrors, state.audiobookBookMissing) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             delay(MESSAGE_READ_MS)
             actions.messageSeen()
@@ -334,7 +336,7 @@ private fun ImportRowView(row: ImportRow, stacked: Boolean, onCancel: () -> Unit
         Box(Modifier.size(40.dp, 56.dp).clip(RoundedCornerShape(8.dp)).background(c.line))
         Column(Modifier.weight(1f)) {
             Text(row.displayName, style = LectriceTheme.type.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(Modifier.padding(top = LectriceTheme.space.xs), horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.s), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.padding(top = LectriceTheme.space.xs), verticalArrangement = Arrangement.spacedBy(LectriceTheme.space.xs)) {
                 if (row.running) LinearProgress(null, Modifier.width(IMPORT_BAR_WIDTH))
                 Text(stringResource(if (row.running) R.string.library_import_reading else R.string.library_import_waiting), style = LectriceTheme.type.rowMeta, color = c.fg2)
             }
@@ -495,15 +497,18 @@ private fun AudiobookBookMissingSheet(onOpenPdf: () -> Unit, onNotNow: () -> Uni
 }
 
 @Composable
-private fun ImportErrorSheet(error: ImportError, onDismiss: () -> Unit) {
+private fun ImportErrorSheet(errors: List<ImportError>, onDismiss: () -> Unit) {
     val c = LectriceTheme.colors
-    BottomSheet(onDismiss, contentDescription = stringResource(R.string.library_error_title)) {
+    val title = stringResource(if (errors.size == 1) R.string.library_error_title else R.string.library_error_title_several)
+    BottomSheet(onDismiss, contentDescription = title) {
         Column(Modifier.padding(horizontal = LectriceTheme.space.l)) {
             Row(horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.m), verticalAlignment = Alignment.CenterVertically) {
                 LectriceIcon(LectriceIcons.Error, null, tint = c.errFg)
-                Text(stringResource(R.string.library_error_title), style = LectriceTheme.type.titleM)
+                Text(title, style = LectriceTheme.type.titleM)
             }
-            Text(importErrorText(error), Modifier.padding(top = LectriceTheme.space.m), style = LectriceTheme.type.body)
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                errors.forEach { Text(importErrorText(it), Modifier.padding(top = LectriceTheme.space.m), style = LectriceTheme.type.body) }
+            }
             PrimaryButton(stringResource(R.string.library_error_ok), onDismiss, Modifier.padding(top = LectriceTheme.space.xl))
             SheetBottomSpacer()
         }

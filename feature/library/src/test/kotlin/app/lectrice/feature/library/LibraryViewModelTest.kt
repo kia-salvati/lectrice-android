@@ -249,7 +249,7 @@ class LibraryViewModelTest {
         runCurrent()
 
         val state = model.uiState.value
-        assertTrue(state.imports.isEmpty() && state.importError == null && state.snackbar == null)
+        assertTrue(state.imports.isEmpty() && state.importErrors.isEmpty() && state.snackbar == null)
         assertEquals(lists + 1, library.listed)
     }
 
@@ -265,35 +265,39 @@ class LibraryViewModelTest {
             val model = viewModel()
             model.pickedPdf("content://files/1")
             runCurrent()
-            assertEquals(ErrorName.FileUnreadable, model.uiState.value.importError?.name)
+            assertEquals(ErrorName.FileUnreadable, model.uiState.value.importErrors.lastOrNull()?.name)
             model.messageSeen()
 
             library.importEnds = CompletableDeferred()
             step(model)
             runCurrent()
 
-            assertNull(name, model.uiState.value.importError)
+            assertEquals(name, emptyList<ImportError>(), model.uiState.value.importErrors)
         }
     }
 
     @Test
-    fun `an import error that was seen is gone when the reader opens the next book`() = runTest(dispatcher) {
+    fun `files opened one after the other each keep their error, also when a good one opens its book`() = runTest(dispatcher) {
         library.importEnds = CompletableDeferred()
         val model = viewModel()
-        model.pickedPdf("content://files/1")
-        model.pickedPdf("content://files/2")
+        (1..3).forEach { model.pickedPdf("content://files/$it") }
         runCurrent()
-        library.importEnds!!.completeExceptionally(LectriceError(ErrorName.PdfInvalid))
-        library.importEnds = CompletableDeferred()
-        runCurrent()
-        assertEquals(ErrorName.PdfInvalid, model.uiState.value.importError?.name)
+        for (name in listOf(ErrorName.PdfTooComplex, ErrorName.PdfEncrypted)) {
+            val ends = library.importEnds!!
+            library.importEnds = CompletableDeferred()
+            ends.completeExceptionally(LectriceError(name))
+            runCurrent()
+        }
+        assertEquals(listOf(ErrorName.PdfTooComplex, ErrorName.PdfEncrypted), model.uiState.value.importErrors.map { it.name })
         model.messageSeen()
 
         library.importEnds!!.complete(ImportResult(DocumentSummary(BOOK, "Paper boats", "boats.pdf", 1, 1, 0, 0, null), alreadyInLibrary = false))
         runCurrent()
 
         assertEquals(listOf(BOOK), navigation.opened)
-        assertNull(model.uiState.value.importError)
+        assertEquals("they wait in the library for an OK", 2, model.uiState.value.importErrors.size)
+        model.dismissImportErrors()
+        assertTrue(model.uiState.value.importErrors.isEmpty())
     }
 
     @Test
@@ -308,7 +312,7 @@ class LibraryViewModelTest {
         model.acceptIncoming(model.uiState.value.incomingConfirm!!.key)
         runCurrent()
 
-        assertEquals(ErrorName.FileUnreadable, model.uiState.value.importError?.name)
+        assertEquals(ErrorName.FileUnreadable, model.uiState.value.importErrors.lastOrNull()?.name)
     }
 
     @Test
@@ -323,7 +327,7 @@ class LibraryViewModelTest {
         incoming.offer("content://sender/8", IncomingKind.Pdf, "Paper boats.pdf")
         runCurrent()
 
-        assertEquals(ErrorName.FileUnreadable, model.uiState.value.importError?.name)
+        assertEquals(ErrorName.FileUnreadable, model.uiState.value.importErrors.lastOrNull()?.name)
     }
 
     @Test

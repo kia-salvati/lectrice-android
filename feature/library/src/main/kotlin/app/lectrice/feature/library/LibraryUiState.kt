@@ -163,7 +163,8 @@ data class LibraryUiState(
     val damaged: DamagedLine? = null,
     /** Books of a restored backup whose PDF isn't here yet. */
     val waitingBooks: Int = 0,
-    val importError: ImportError? = null,
+    /** In the order they happened, until OK or until the user goes on to another file. */
+    val importErrors: List<ImportError> = emptyList(),
     val bookSheet: BookSheet? = null,
     val rename: RenameBook? = null,
     val removeConfirm: RemoveConfirm? = null,
@@ -194,8 +195,8 @@ interface LibraryActions {
     fun listenToLinked(documentId: String)
     /** S4: Not now (Open PDF… launches the PDF picker in the UI and then calls this too). */
     fun dismissBookMissing()
-    fun dismissImportError()
-    /** The sheet of [LibraryUiState.importError] or [LibraryUiState.audiobookBookMissing] was on screen long enough to be read. */
+    fun dismissImportErrors()
+    /** The sheet of [LibraryUiState.importErrors] or [LibraryUiState.audiobookBookMissing] was on screen long enough to be read. */
     fun messageSeen()
     fun openBookSheet(documentId: String)
     fun closeBookSheet()

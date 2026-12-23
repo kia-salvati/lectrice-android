@@ -44,6 +44,7 @@
     <string name="library_damaged_file">“%1$s”</string>
 
     <string name="library_error_title">Can’t read this PDF</string>
+    <string name="library_error_title_several">Can’t read these PDFs</string>
     <string name="library_error_no_text">“%1$s” is a scanned image with no text inside, so there’s nothing to read aloud. Lectrice can’t read scans yet.</string>
     <string name="library_error_encrypted">“%1$s” is password-protected. Save an unprotected copy in another app and try again.</string>
     <string name="library_error_too_large">“%1$s” is %2$s. Lectrice opens PDFs up to 200 MB.</string>
