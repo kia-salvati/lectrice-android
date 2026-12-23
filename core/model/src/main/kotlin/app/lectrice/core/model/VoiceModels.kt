@@ -59,6 +59,15 @@ data class DownloadInfo(
     val state: ModelInstallState,
 )
 
+/** Whether speech is made fast enough to listen without pauses. One answer for the player, the voice cards and Prepare. */
+object SpeechPace {
+    /** Some room is left for everything else the phone does. */
+    private const val MAX_LOAD = 0.95f
+
+    /** [rtf]: seconds of work for a second of speech. */
+    fun keepsUp(rtf: Float, speed: PlaybackSpeed = PlaybackSpeed.X1): Boolean = rtf * speed.rate <= MAX_LOAD
+}
+
 /** The voice models: what's installed and in use, downloads, switching and deleting (files 01, 11 §3.2). */
 interface VoiceModelRepository {
     val statuses: StateFlow<List<ModelStatus>>

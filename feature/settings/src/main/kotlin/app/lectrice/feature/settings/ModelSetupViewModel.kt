@@ -10,6 +10,7 @@ import app.lectrice.core.model.ModelStatus
 import app.lectrice.core.model.Progress
 import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.Sizes
+import app.lectrice.core.model.SpeechPace
 import app.lectrice.core.model.VoiceModelInfo
 import app.lectrice.core.model.VoiceModelRepository
 import app.lectrice.core.model.VoiceSamplePlayer
@@ -35,7 +36,7 @@ data class ModelCard(
     val description: String,
     /** "Download 140 MB · 169 MB on the phone" */
     val sizeLine: String,
-    /** "Faster than real time on this phone" / "Slower than real time here: prepare chapters while charging" */
+    /** "Fast enough for 1× on this phone" / "Not always fast enough for 1× on this phone: prepare chapters while charging" */
     val speedNote: String,
     /** "Recommended" on Fast. */
     val recommended: Boolean,
@@ -167,8 +168,7 @@ class ModelSetupViewModel(
 
     private fun card(status: ModelStatus): ModelCard {
         val info = status.model
-        val rtf = models.rtf(info.id)
-        val speedNote = if (rtf <= 1f) "Faster than real time on this phone" else "Slower than real time on this phone: prepare chapters while charging"
+        val speedNote = if (SpeechPace.keepsUp(models.rtf(info.id))) "Fast enough for 1× on this phone" else "Not always fast enough for 1× on this phone: prepare chapters while charging"
         return ModelCard(
             id = info.id,
             name = info.name,

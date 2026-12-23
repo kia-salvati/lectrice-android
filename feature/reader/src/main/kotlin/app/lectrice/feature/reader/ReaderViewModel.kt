@@ -27,6 +27,7 @@ import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.SleepRules
 import app.lectrice.core.model.SleepTimer
+import app.lectrice.core.model.SpeechPace
 import app.lectrice.core.model.Toc
 import app.lectrice.core.model.Voice
 import app.lectrice.core.model.VoiceAvailability
@@ -286,7 +287,7 @@ class ReaderViewModel(
         if (helper.state.value.link.makesAudio) return null
         if (current is ReaderBanner.SlowPhone) return current
         val rtf = playing.rtf ?: return null
-        val slow = playing.status == PlaybackStatus.CatchingUp && rtf * playing.speed.rate > SLOW_LIMIT && !settings.isSlowTipShown(documentId)
+        val slow = playing.status == PlaybackStatus.CatchingUp && !SpeechPace.keepsUp(rtf, playing.speed) && !settings.isSlowTipShown(documentId)
         if (!slow) return null
         val best = PlaybackSpeed.ALL.lastOrNull { rtf * it.rate <= SMOOTH_LIMIT }
         return ReaderBanner.SlowPhone(playing.speed, best, canPrepare = true)
@@ -538,7 +539,6 @@ class ReaderViewModel(
 
     private companion object {
         const val MAX_TICKS = 60
-        const val SLOW_LIMIT = 0.95f
         const val SMOOTH_LIMIT = 0.9f
         const val PERCENT = 100f
         const val MS_PER_SECOND = 1000L

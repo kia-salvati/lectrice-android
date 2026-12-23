@@ -18,6 +18,7 @@ import app.lectrice.core.model.ModelInstallState
 import app.lectrice.core.model.ModelStatus
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.SettingsStore
+import app.lectrice.core.model.SpeechPace
 import app.lectrice.core.model.VoiceModelInfo
 import app.lectrice.core.model.VoiceModelRepository
 import kotlinx.coroutines.CoroutineScope
@@ -170,7 +171,7 @@ class AndroidVoiceModels(
         }
     }
 
-    override fun isSlowPhone(): Boolean = rtf((engine.activeModel() ?: ModelSpec.DEFAULT).info.id) > 1f
+    override fun isSlowPhone(): Boolean = !SpeechPace.keepsUp(rtf((engine.activeModel() ?: ModelSpec.DEFAULT).info.id))
 
     private fun spec(modelId: String): ModelSpec = ModelSpec.byId(modelId) ?: throw LectriceError(ErrorName.RequestInvalid)
 

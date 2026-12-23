@@ -8,6 +8,7 @@ import app.lectrice.core.model.ModelImport
 import app.lectrice.core.model.ModelInstallState
 import app.lectrice.core.model.ModelStatus
 import app.lectrice.core.model.SettingsStore
+import app.lectrice.core.model.SpeechPace
 import app.lectrice.core.model.VoiceModelInfo
 import app.lectrice.core.model.VoiceModelRepository
 import app.lectrice.core.model.VoiceSamplePlayer
@@ -136,6 +137,16 @@ class ModelImportTest {
         assertEquals(emptyList<String>(), navigation.calls)
     }
 
+    /** The player's tip about a slow phone begins right above this number. */
+    @Test
+    fun `a card promises 1x only when the player has nothing to say about it`() = runTest(dispatcher) {
+        for ((rtf, keepsUp) in listOf(0.95f to true, 0.97f to false, 1.27f to false)) {
+            models.rtf = rtf
+            assertEquals("$rtf", keepsUp, viewModel().uiState.value.cards.single().speedNote.startsWith("Fast enough"))
+            assertEquals("$rtf", keepsUp, SpeechPace.keepsUp(rtf))
+        }
+    }
+
     /** A restart of the app leaves a card of its own for each model with a part file, whatever the one shown download is. */
     @Test
     fun `resume and cancel mean the model of their card`() = runTest(dispatcher) {
@@ -199,7 +210,8 @@ private class FakeModels : VoiceModelRepository by unused() {
     override fun isMetered() = false
     override suspend fun freeBytes() = 1_000L
     override fun spaceNeeded(modelId: String) = 0L
-    override fun rtf(modelId: String) = 0.5f
+    var rtf = 0.5f
+    override fun rtf(modelId: String) = rtf
     override fun isSlowPhone() = false
 }
 
