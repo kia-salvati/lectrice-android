@@ -373,3 +373,35 @@ when it is shown. New bindings `forget_waiting`, and `books_with_nothing` in the
 - A book of nearly a million sentences may be too large for the app's Java memory. The longest real one has 22,000. Nobody has tried it on a phone, and a limit of the phone's own needs a new setting through all layers of the core.
 - An exported part's file name has its sentence numbers and not the cleaner version. After a re-clean another part could get the same name, if both ends match. The names are also used to find and delete files, so that needs a step of its own.
 - A removed book that is added again and is cleaned for more than 8 s loses its link to an audiobook: the core only says how many books it deleted, not which.
+
+## After test round 14 (2026-12-23)
+Each new test fails with the old behaviour put back.
+
+**P14-3, the audiobook file is gone.** The player knew it (`audiobookMissing`), but only the sheet "Audio" said so, and the pill cut its words off. The export page took the word of the record: any app can delete a file in Audiobooks, and nobody tells.
+- **Reader:** a banner says that the file can't be read, with "Use this phone's voice", which goes on at the same sentence. Play and "Play from here" say it, too, also in the Listen view. The pill says "File missing".
+- **Export page:** it looks for the file each time it is opened, and when "Listen from this file" can't read it. Without the file it offers to make it again and, when the book plays from it, the phone's voice.
+- **Settings → Storage**, same rule: "File deleted or moved" instead of "In Audiobooks" (`AudiobookRepository.canRead`).
+- A file that comes back is found when the book is opened again, or with "Find it again…".
+
+**P14-4, the words of a switch.** The click was on the switch only. `SwitchRow` makes the whole row the switch, for TalkBack one thing with its state. `SwitchMark` is only the drawing now, so a switch without a row that reacts can't be written any more. All eleven: the
+sheet and the export page (2 each), Settings (5), the computer helper (2).
+
+**P14-5.** "Chapters" opens with an empty field; "Find" keeps the words.
+
+**P14-6.** The bar takes 160 dp, so its words never had room beside it. They stand under it now. There is no percentage because the core doesn't tell one (file 03: an indeterminate bar).
+
+**P14-7, several PDFs, more than one bad.** One error took the place of the one before, and a good book that opened by itself took a seen one away. Now the sheet lists them all, until OK or until the user hands over another file; that rule (P11-1) stays.
+
+**With the desktop's small faults**
+
+| Report 14 | Here |
+|---|---|
+| D14-2 the place in short sentences | no: `PositionSaver` writes at each sentence, at most once a second, and always did |
+| D14-3 a full phone keeps a book shut | the same core, so fixed with it. New: "Your place isn't being saved: your phone is out of space…", said once, until a place is saved again |
+| D14-4 a hidden message | see P14-7 |
+| D14-5 no sound output | no: a phone always has one |
+
+**To check on a phone:** the banner and its button at 360 dp with 200 % letters; the export page after the file was deleted with another app, and Storage; each switch by its words, and with TalkBack; three PDFs in a row, two of them bad, with the sheet; the import row at the
+phone's letter size; a book opened and played on a full phone.
+
+Gates: 342 JVM tests, lint (0 errors) in every module touched. No Rust of this repo was changed. Nothing of this was seen on a phone yet.
