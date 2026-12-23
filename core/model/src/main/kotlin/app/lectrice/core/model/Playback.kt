@@ -110,7 +110,7 @@ interface PlaybackController {
     /** Moves to [sentenceId] (resolved to a playable one); play/pause is kept. A far jump can be taken back ([goBack]). */
     fun jumpTo(sentenceId: Int)
 
-    /** To where the listening was before the last jumps ([JumpHistory.backTo]); again: back to here. */
+    /** To where the listening was before the last jumps ([JumpHistory.backTo]). There is no way back from there. */
     fun goBack()
 
     /** The speed for every book from now on. */

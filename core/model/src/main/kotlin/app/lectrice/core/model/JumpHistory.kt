@@ -20,7 +20,8 @@ data class JumpHistory(
     /** [positionOf] places any sentence id in the playing order. */
     fun after(change: PlaceChange, from: Int, to: Int, positionOf: (Int) -> Int): JumpHistory {
         fun isFar(a: Int, b: Int) = abs(positionOf(a) - positionOf(b)) > FAR_JUMP_SENTENCES
-        if (change == PlaceChange.Back) return JumpHistory(backTo = from, arrival = arrival + 1)
+        // Back at the last place that was heard: the one just left was only looked at, so there is no way back to it.
+        if (change == PlaceChange.Back) return settled()
         val isFarJump = change == PlaceChange.Jump && isFar(from, to)
         val target = (if (isFarJump) backTo ?: from else backTo) ?: return this
         return when {

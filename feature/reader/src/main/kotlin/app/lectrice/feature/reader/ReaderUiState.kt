@@ -366,7 +366,7 @@ interface ReaderActions : PrepareActions, AudiobookSourceActions, BookmarkAction
     fun jumpToSentence(sentenceId: Int)
     /** Jumps there and plays. */
     fun playFrom(sentenceId: Int)
-    /** To where the listening was before the last jumps; again: back to here. */
+    /** To where the listening was before the last jumps. There is no way back from there. */
     fun goBack()
     /** The Back button is covered or has the focus: its time stands still meanwhile. */
     fun holdBackOffer(isHeld: Boolean)
