@@ -117,10 +117,13 @@ class CoreLibraryRepository(private val context: Context, private val core: Rust
     override suspend fun playbackOrder(documentId: String, readAloud: ReadAloud): List<Int> =
         core.call("playback_order") { core -> core.playbackOrder(documentId, readAloud.toRecord()).map { it.toInt() } }
 
-    override suspend fun savePosition(documentId: String, sentenceId: Int) {
-        core.call("save_position") { it.savePosition(documentId, sentenceId.toUInt()) }
-        Log.d(SCOPE, "position saved doc=${documentId.take(ID_LOG_CHARS)} sentence=$sentenceId")
+    override suspend fun savePosition(documentId: String, sentenceId: Int, listened: Boolean) {
+        core.call("save_position") { it.savePosition(documentId, sentenceId.toUInt(), listened) }
+        Log.d(SCOPE, "position saved doc=${documentId.take(ID_LOG_CHARS)} sentence=$sentenceId listened=$listened")
     }
+
+    override suspend fun rename(documentId: String, title: String?): DocumentSummary =
+        core.call("rename_document") { Mappers.summary(it.renameDocument(documentId, title)) }
 
     override suspend fun currentCleanerVersion(): Int = core.call("current_cleaner_version") { it.currentCleanerVersion().toInt() }
 

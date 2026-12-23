@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -28,7 +29,9 @@ import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.LibraryRepository
 import app.lectrice.core.model.Pages
+import app.lectrice.core.model.PlaceChange
 import app.lectrice.core.model.PlaceLabels
+import app.lectrice.core.model.PlaceMemory
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.PlaybackOrder
 import app.lectrice.core.model.PlaybackSpeed
@@ -91,6 +94,8 @@ class Media3PlaybackController(
     private var order: PlaybackOrder? = null
     private var pageLabels: Map<Int, String> = emptyMap()
     private var window = PlaylistWindow(0)
+    private val memory = PlaceMemory(wallMs = System::currentTimeMillis, elapsedMs = SystemClock::elapsedRealtime)
+    private var settleJob: Job? = null
 
     /** Set by play() and jumps: the next BUFFERING is "Preparing audio…", later ones mid-play are "Catching up…". */
     private var startingUp = false
@@ -172,6 +177,7 @@ class Media3PlaybackController(
             Log.w(SCOPE, "playback order failed", error)
             return
         }
+        val isAnotherBook = document?.id != opened.id
         document = opened
         order = built
         pageLabels = Pages.labelLookup(opened.pages)
@@ -185,6 +191,10 @@ class Media3PlaybackController(
         player.playbackParameters = PlaybackParameters(playerRate(speed))
         finished = false
         val start = built.startingSentenceId(sentenceId)
+        if (isAnotherBook) {
+            memory.openBook(opened.listenedAtMs)
+            if (start != null) positions.opened(opened.id, start, opened.listenedAtMs)
+        }
         mutable.value = PlaybackState(
             documentId = opened.id,
             currentSentenceId = start,
@@ -194,6 +204,7 @@ class Media3PlaybackController(
             readAloud = readAloud,
             source = source,
             audiobookMissing = audiobookMissing,
+            jumps = memory.jumps,
         )
         readAhead.onBook(if (fromFile()) null else opened.id)
         Log.i(SCOPE, "book loaded source=$source fromFile=${fromFile()} sentences=${built.sentenceIds.size} fileSpeed=$fileSpeedPercent")
@@ -229,29 +240,47 @@ class Media3PlaybackController(
     }
 
     override fun play() = onMain {
-        val built = order ?: return@onMain
+        if (!prepareToPlay()) return@onMain
+        startService()
+        player.playWhenReady = true
+        publish()
+    }
+
+    /**
+     * Every play button asks this first: the app's own and, through [SentencePlayer], the lock screen, the notification, a
+     * headset and a car. False: there is nothing to play with, and the state says why. Main thread.
+     */
+    internal fun prepareToPlay(): Boolean {
+        val built = order ?: return false
         if (audiobookMissing) {
             publish()
-            return@onMain
+            return false
         }
         if (!fromFile() && engine.activeModel() == null) {
             voiceMissing = true
             publish()
-            return@onMain
+            return false
         }
         voiceMissing = false
         voiceFailed = false
         failuresInARow = 0
-        if (finished) {
-            finished = false
-            built.sentenceIds.firstOrNull()?.let { setWindowAround(it, prepare = false) }
-        }
-        startService()
+        if (finished) built.sentenceIds.firstOrNull()?.let(::goTo) else stepBackAfterPause()
         startingUp = true
         if (player.playbackState == Player.STATE_IDLE) player.prepare()
-        player.playWhenReady = true
         settings.update { it.copy(lastPlayedDocumentId = document?.id) }
-        publish()
+        return true
+    }
+
+    /** After a long pause the listener gets a sentence or two again to find the way back in. */
+    private fun stepBackAfterPause() {
+        val built = order ?: return
+        val opened = document ?: return
+        val current = mutable.value.currentSentenceId ?: return
+        if (!settings.settings.value.stepBack) return
+        val steps = memory.stepsBackAt(current, built, opened.toc)
+        if (steps == 0) return
+        Log.i(SCOPE, "step back after a pause steps=$steps")
+        built.stepFrom(current, -steps)?.let(::goTo)
     }
 
     override fun pause() = onMain {
@@ -268,26 +297,58 @@ class Media3PlaybackController(
         val built = order ?: return
         val current = mutable.value.currentSentenceId ?: return
         val target = built.stepFrom(current, offset) ?: if (offset < 0) current else return
-        jumpOnMain(target)
+        moveTo(target, PlaceChange.Step)
     }
 
-    override fun jumpTo(sentenceId: Int) = onMain { jumpOnMain(sentenceId) }
+    override fun jumpTo(sentenceId: Int) = onMain { moveTo(sentenceId, PlaceChange.Jump) }
 
-    private fun jumpOnMain(sentenceId: Int) {
-        val built = order ?: return
-        val target = built.resolvePlayable(sentenceId) ?: return
-        val position = built.positionOf(target) ?: return
+    override fun goBack() = onMain { memory.jumps.backTo?.let { moveTo(it, PlaceChange.Back) } }
+
+    /** Everything the reader does to be somewhere else in the open book. */
+    private fun moveTo(sentenceId: Int, change: PlaceChange) {
+        val from = mutable.value.currentSentenceId ?: return
+        val target = order?.resolvePlayable(sentenceId) ?: return
+        goTo(target)
+        onMoved(change, from, target)
+    }
+
+    /**
+     * Moves the player, and nothing else. The state names the new sentence before the player does, so a transition to
+     * another one was somebody else's move ([listener]).
+     */
+    private fun goTo(target: Int) {
+        val position = order?.positionOf(target) ?: return
         finished = false
+        mutable.update { it.copy(currentSentenceId = target) }
         if (window.contains(position) && player.mediaItemCount > 0) {
             player.seekTo(position - window.start, 0)
         } else {
             setWindowAround(target, prepare = player.playbackState != Player.STATE_IDLE)
         }
         if (player.playWhenReady) startingUp = true
-        mutable.update { it.copy(currentSentenceId = target) }
+    }
+
+    private fun onMoved(change: PlaceChange, from: Int, to: Int) {
+        remember(change, from, to)
         if (!player.playWhenReady) saveNow()
         checkEndOfChapter()
         publish()
+    }
+
+    private fun remember(change: PlaceChange, from: Int, to: Int) {
+        memory.onMove(change, from, to, order ?: return, keepsPlaying = player.playWhenReady)
+        publishJumps()
+    }
+
+    private fun publishJumps() {
+        mutable.update { it.copy(jumps = memory.jumps) }
+        settleJob?.cancel()
+        val wait = memory.settlesInMs() ?: return
+        settleJob = scope.launch(Dispatchers.Main) {
+            delay(wait)
+            memory.settle()
+            mutable.update { it.copy(jumps = memory.jumps) }
+        }
     }
 
     /** The open book follows through the settings, as it does for a speed set there. */
@@ -296,6 +357,7 @@ class Media3PlaybackController(
     /** The pitch stays; the core plans its read-ahead with the new rate from the next sentence it is asked for. */
     private fun useSpeed(speed: PlaybackSpeed) {
         if (document == null) return
+        memory.onSoundChanged()
         params.rate = speed.rate
         player.playbackParameters = PlaybackParameters(playerRate(speed))
         mutable.update { it.copy(speed = speed) }
@@ -314,6 +376,7 @@ class Media3PlaybackController(
     /** Goes on in [voiceId] without remembering it: that is the user's to change ([setVoice]). */
     private fun useVoice(voiceId: String) {
         if (voiceId == params.voiceId) return
+        memory.onSoundChanged()
         params.voiceId = voiceId
         mutable.update { it.copy(voiceId = voiceId) }
         val id = document?.id ?: return
@@ -325,6 +388,7 @@ class Media3PlaybackController(
     override fun setReadAloud(readAloud: ReadAloud) = onMain {
         val opened = document ?: return@onMain
         if (fromFile()) return@onMain
+        memory.onSoundChanged()
         params.readAloud = readAloud
         scope.launch(Dispatchers.Main) {
             val built = suspendRunCatching { buildOrder(opened, readAloud) }.getOrNull() ?: return@launch
@@ -344,6 +408,9 @@ class Media3PlaybackController(
         }
     }
 
+    /** A voice sample was played: Play after it goes on where the book was. */
+    fun onSamplePlayed() = onMain { memory.onSoundChanged() }
+
     override fun setSleepTimer(timer: SleepTimer) = onMain { setSleep(timer) }
 
     override fun stop() = onMain {
@@ -351,6 +418,7 @@ class Media3PlaybackController(
         player.stop()
         player.clearMediaItems()
         setSleep(SleepTimer.Off)
+        settleJob?.cancel()
         document = null
         order = null
         sentenceAudio = generated
@@ -445,9 +513,18 @@ class Media3PlaybackController(
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val id = sentenceIdOf(mediaItem) ?: return
             val built = order ?: return
+            val from = mutable.value.currentSentenceId
             mutable.update { it.copy(currentSentenceId = id, readyAheadMs = params.readyAheadMs) }
             retriedSentence = null
-            if (player.playWhenReady) document?.id?.let { positions.playingAt(it, id) }
+            if (from != null && from != id) when (reason) {
+                Player.MEDIA_ITEM_TRANSITION_REASON_AUTO -> remember(PlaceChange.Heard, from, id)
+                // The lock screen's, a headset's or a car's next and previous go straight to the player.
+                Player.MEDIA_ITEM_TRANSITION_REASON_SEEK -> {
+                    finished = false
+                    onMoved(PlaceChange.Step, from, id)
+                }
+            }
+            if (player.playWhenReady) document?.id?.let { positions.playingAt(it, id, memory.heardAtMs) }
             built.positionOf(id)?.let { position ->
                 val change = window.advance(position)
                 if (!change.isEmpty) {
@@ -479,13 +556,23 @@ class Media3PlaybackController(
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             if (!playWhenReady) {
+                memory.onSound(false)
                 saveNow()
                 if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) sleepStopped()
             }
             publish()
         }
 
+        /** A phone call is over, and the player goes on by itself. */
+        override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+            if (playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE && player.playWhenReady) stepBackAfterPause()
+        }
+
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            memory.onSound(isPlaying)
+            publishJumps()
+            // A phone call can outlast the app: the place is kept with the moment the sound stopped.
+            if (player.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) saveNow()
             readAhead.onPlaying(player.playWhenReady)
             if (player.playWhenReady) holdEngine() else releaseEngine()
             if (isPlaying) startSleepTicker() else sleepJob?.cancel()
@@ -529,7 +616,7 @@ class Media3PlaybackController(
             }
             PlaybackErrorPolicy.Action.Skip -> {
                 countSkip()
-                player.seekToNextMediaItem()
+                step(1)
                 player.prepare()
             }
         }
@@ -654,8 +741,11 @@ class Media3PlaybackController(
         mutable.update { it.copy(sleep = SleepTimer.Off) }
         sleepJob?.cancel()
         readAhead.onSleepTimerFired()
-        // Paused at the end of the item: move on so a later play starts at the next sentence.
-        if (player.hasNextMediaItem()) player.seekToNextMediaItem()
+        // Paused at the end of a sentence that was heard: a later play starts at the next one.
+        val current = mutable.value.currentSentenceId ?: return
+        val next = order?.stepFrom(current, 1) ?: return
+        goTo(next)
+        onMoved(PlaceChange.Heard, current, next)
     }
 
     // ---- Helpers ------------------------------------------------------------------------------------------------
@@ -663,7 +753,7 @@ class Media3PlaybackController(
     private fun saveNow() {
         val current = mutable.value
         val id = current.documentId ?: return
-        current.currentSentenceId?.let { positions.saveNow(id, it) }
+        current.currentSentenceId?.let { positions.saveNow(id, it, memory.heardAtMs) }
     }
 
     private fun onMain(block: () -> Unit) {

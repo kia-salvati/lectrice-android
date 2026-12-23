@@ -37,6 +37,8 @@ data class Document(
     val toc: List<TocEntry>,
     val blocks: List<Block>,
     val lastSentenceId: Int?,
+    /** When [lastSentenceId] was read aloud (epoch ms); null when the reader only moved there. */
+    val listenedAtMs: Long? = null,
 ) {
     /** One past the highest sentence id, cues included: where the book's last part ends. */
     val sentenceIdEnd: Int by lazy {
@@ -46,6 +48,7 @@ data class Document(
 
 data class DocumentSummary(
     val id: String,
+    /** The name the reader gave the book, else the PDF's own ([pdfTitle]). */
     val title: String,
     val sourceFileName: String,
     val pageCount: Int,
@@ -54,6 +57,9 @@ data class DocumentSummary(
     val addedAtEpochS: Long,
     val lastOpenedAtEpochS: Long,
     val lastSentenceId: Int?,
+    val pdfTitle: String = title,
+    /** See [Document.listenedAtMs]. */
+    val listenedAtMs: Long? = null,
 )
 
 data class SummaryPage(val items: List<DocumentSummary>, val total: Int, val limit: Int, val offset: Int)

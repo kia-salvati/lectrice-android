@@ -59,6 +59,9 @@ class PlaybackOrder(val sentenceIds: List<Int>, document: Document) {
         return sentenceIds.getOrNull(position + offset)
     }
 
+    /** The place of any sentence in the playing order: one that isn't read counts as the next one that is. */
+    fun positionNear(sentenceId: Int): Int = positionOfAny(sentenceId) ?: sentenceIds.size
+
     val lastSentenceId: Int? get() = sentenceIds.lastOrNull()
 
     /** The saved place is the last sentence read aloud, or past it (a caption or code block that isn't read). */

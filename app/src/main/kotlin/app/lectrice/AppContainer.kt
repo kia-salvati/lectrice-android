@@ -5,7 +5,9 @@ import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
 import androidx.media3.common.util.UnstableApi
 import app.lectrice.core.data.AndroidAudiobookRepository
+import app.lectrice.core.data.AndroidBackupRepository
 import app.lectrice.core.data.AndroidInstallerDevice
+import app.lectrice.core.data.CoreBookRepository
 import app.lectrice.core.data.CoreExportRepository
 import app.lectrice.core.data.CoreLibraryRepository
 import app.lectrice.core.data.CoreVoiceRepository
@@ -16,6 +18,9 @@ import app.lectrice.core.data.ModelStore
 import app.lectrice.core.data.PreferencesSettingsStore
 import app.lectrice.core.data.RustCore
 import app.lectrice.core.model.AudiobookRepository
+import app.lectrice.core.model.BackupRepository
+import app.lectrice.core.model.BookSearch
+import app.lectrice.core.model.BookmarkRepository
 import app.lectrice.core.model.ImportQueue
 import app.lectrice.core.model.IncomingFiles
 import app.lectrice.core.model.LibraryNotices
@@ -24,6 +29,7 @@ import app.lectrice.core.playback.DeviceConditions
 import app.lectrice.core.playback.Media3PlaybackController
 import app.lectrice.core.playback.PlaybackService
 import app.lectrice.core.model.LibraryRepository
+import app.lectrice.core.model.PageRepository
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.PositionSaver
 import app.lectrice.core.model.RemovalController
@@ -61,6 +67,11 @@ class AppContainer(context: Context, debug: Boolean) {
     private val coreLibrary = CoreLibraryRepository(appContext, core)
     val library: LibraryRepository = coreLibrary
     val voices: VoiceRepository = CoreVoiceRepository(core)
+    private val coreBook = CoreBookRepository(core)
+    val bookmarks: BookmarkRepository = coreBook
+    val bookSearch: BookSearch = coreBook
+    val pages: PageRepository = coreBook
+    val backups: BackupRepository = AndroidBackupRepository(appContext, core, BuildConfig.VERSION_NAME)
     val models = ModelStore(appContext.filesDir)
     val engine = EngineHost(core, models, EngineFactory(models), settings, scope) { availableMemory(appContext) }
     val positions = PositionSaver(library, scope)

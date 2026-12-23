@@ -107,6 +107,7 @@ internal class FakePlayback : PlaybackController {
     override fun pause() = Unit
     override fun next() = Unit
     override fun previous() = Unit
+    override fun goBack() = Unit
     override fun jumpTo(sentenceId: Int) = Unit
     override fun setSpeed(speed: PlaybackSpeed) = Unit
     override fun setVoice(voiceId: String) = Unit

@@ -84,6 +84,8 @@ data class PlaybackState(
     val source: AudioSource = AudioSource.Generated,
     /** The book is set to its audiobook but the file can't be read. */
     val audiobookMissing: Boolean = false,
+    /** The way back after a jump. */
+    val jumps: JumpHistory = JumpHistory(),
 ) {
     val isPlaying: Boolean get() = status == PlaybackStatus.Playing || status == PlaybackStatus.Preparing || status == PlaybackStatus.CatchingUp
 }
@@ -105,8 +107,11 @@ interface PlaybackController {
 
     fun previous()
 
-    /** Moves to [sentenceId] (resolved to a playable one); play/pause is kept. */
+    /** Moves to [sentenceId] (resolved to a playable one); play/pause is kept. A far jump can be taken back ([goBack]). */
     fun jumpTo(sentenceId: Int)
+
+    /** To where the listening was before the last jumps ([JumpHistory.backTo]); again: back to here. */
+    fun goBack()
 
     /** The speed for every book from now on. */
     fun setSpeed(speed: PlaybackSpeed)

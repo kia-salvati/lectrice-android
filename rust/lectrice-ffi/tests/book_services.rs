@@ -1,0 +1,214 @@
+//! What Kotlin asks for one book and for a backup, against a library on disk (invented texts, no PDFium and no voice needed).
+
+use std::ops::Deref;
+use std::path::Path;
+use std::sync::Arc;
+
+use lectrice_domain::document::{Block, BlockKind, Document, DocumentMeta, Sentence};
+use lectrice_domain::{Clock, DocumentId, DocumentWriter, SentenceId};
+use lectrice_ffi::{BackupDeviceRecord, BackupSettingsRecord, CancelSignal, CoreConfig, CoreError, CoreResult, LectriceCore, LogLevel, LogSink};
+use lectrice_infra::{FsDocumentRepository, SystemClock};
+use tempfile::TempDir;
+
+const TEXTS: [&str; 4] = ["The café by the quay opens late.", "Gulls wait on its roof.", "A second cafe stands uphill.", "Nobody walks there."];
+
+struct NoLog;
+
+impl LogSink for NoLog {
+    fn log(&self, _level: LogLevel, _target: String, _message: String, _fields_json: String) {}
+}
+
+fn book_id() -> String {
+    "5e".repeat(32)
+}
+
+fn save_book(data_dir: &Path) {
+    let id = DocumentId::parse(&book_id()).unwrap();
+    let sentences = (0u32..).zip(TEXTS).map(|(id, text)| Sentence { id: SentenceId(id), text: text.into(), page_index: 1, speech_text: None }).collect();
+    let document = Document {
+        id,
+        title: "The Quay".into(),
+        source_file_name: "quay.pdf".into(),
+        page_count: 3,
+        cleaner_version: u32::MAX,
+        pages: Vec::new(),
+        toc: Vec::new(),
+        blocks: vec![Block { id: 0, kind: BlockKind::Paragraph, level: None, page_index: 1, spoken: true, text: None, sentences, cue: None, image: None }],
+    };
+    FsDocumentRepository::new(data_dir).save(&document, b"%PDF-invented", &DocumentMeta::added(SystemClock.now())).unwrap();
+}
+
+/// The core and its folders, which go with it.
+struct Phone {
+    core: Arc<LectriceCore>,
+    _work: TempDir,
+}
+
+impl Deref for Phone {
+    type Target = LectriceCore;
+
+    fn deref(&self) -> &LectriceCore {
+        &self.core
+    }
+}
+
+fn phone(has_book: bool) -> Phone {
+    let work = tempfile::tempdir().unwrap();
+    let data_dir = work.path().join("data");
+    if has_book {
+        save_book(&data_dir);
+    }
+    let config = CoreConfig {
+        data_dir: data_dir.display().to_string(),
+        cache_dir: work.path().join("cache").display().to_string(),
+        pdfium_library: "unused".into(),
+        default_voice: "af_heart".into(),
+        read_ahead_minutes: 1,
+        keep_minutes_per_document: 2,
+        cache_max_mb: 64,
+        import_max_mb: 200,
+    };
+    Phone { core: LectriceCore::new(config, Arc::new(NoLog), Some(Arc::new(NoWorker))).unwrap(), _work: work }
+}
+
+struct NoWorker;
+
+impl lectrice_ffi::PdfWorkerHost for NoWorker {
+    fn start(&self) -> Option<lectrice_ffi::PdfWorkerPipes> {
+        None
+    }
+
+    fn stop(&self) {}
+}
+
+fn error_of<T>(result: CoreResult<T>) -> String {
+    match result {
+        Ok(_) => "none".into(),
+        Err(CoreError::Failed { name, .. }) => name,
+    }
+}
+
+#[test]
+fn a_place_that_was_heard_keeps_its_time_and_a_move_takes_it_away() {
+    let core = phone(true);
+    let before = SystemClock.now().timestamp_millis();
+
+    core.save_position(book_id(), 2, true).unwrap();
+
+    let heard = core.get_document(book_id(), false, None).unwrap();
+    assert_eq!(heard.last_sentence_id, Some(2));
+    assert!(heard.listened_at_epoch_ms.is_some_and(|at| (before..=SystemClock.now().timestamp_millis()).contains(&at)));
+    assert_eq!(core.document_summary(book_id()).unwrap().listened_at_epoch_ms, heard.listened_at_epoch_ms);
+
+    core.save_position(book_id(), 3, false).unwrap();
+    let moved = core.get_document(book_id(), true, None).unwrap();
+    assert_eq!((moved.last_sentence_id, moved.listened_at_epoch_ms), (Some(3), None));
+}
+
+#[test]
+fn a_book_gets_a_name_of_its_own_and_its_pdf_s_name_back() {
+    let core = phone(true);
+
+    let renamed = core.rename_document(book_id(), Some("  Harbour\nnotes ".into())).unwrap();
+    assert_eq!((renamed.title.as_str(), renamed.pdf_title.as_str()), ("Harbour notes", "The Quay"));
+    assert_eq!(core.get_document(book_id(), false, None).unwrap().title, "Harbour notes");
+
+    assert_eq!(error_of(core.rename_document(book_id(), Some(" \u{200b} ".into()))), "RequestInvalid");
+    assert_eq!(core.rename_document(book_id(), None).unwrap().title, "The Quay");
+}
+
+#[test]
+fn bookmarks_are_set_named_and_deleted() {
+    let core = phone(true);
+    core.set_bookmark(book_id(), 3, None).unwrap();
+    core.set_bookmark(book_id(), 1, Some("Roof".into())).unwrap();
+
+    let listed: Vec<_> = core.list_bookmarks(book_id()).unwrap().into_iter().map(|mark| (mark.sentence_id, mark.name)).collect();
+    assert_eq!(listed, [(1, Some("Roof".into())), (3, None)]);
+
+    core.delete_bookmark(book_id(), 1).unwrap();
+    core.delete_bookmark(book_id(), 1).unwrap();
+    assert_eq!(core.list_bookmarks(book_id()).unwrap().len(), 1);
+    assert_eq!(error_of(core.set_bookmark(book_id(), 4, None)), "SentenceNotFound");
+}
+
+#[test]
+fn words_are_found_whatever_their_accents_also_after_the_memory_was_released() {
+    let core = phone(true);
+    let find = |offset| core.search_document(book_id(), "CAFE".into(), offset, None).unwrap();
+
+    let found = find(0);
+    assert_eq!(found.total, 2);
+    assert_eq!(found.items.iter().map(|item| (item.sentence_id, item.matched.as_str())).collect::<Vec<_>>(), [(0, "café"), (2, "cafe")]);
+
+    core.release_memory();
+    assert_eq!(find(1).items.len(), 1);
+
+    let given_up = CancelSignal::new();
+    given_up.cancel();
+    assert_eq!(error_of(core.search_document(book_id(), "gulls".into(), 0, Some(given_up))), "RequestCancelled");
+}
+
+fn settings() -> BackupSettingsRecord {
+    BackupSettingsRecord {
+        voice_id: Some("bf_emma".into()),
+        speed_percent: Some(110),
+        read_skipped: Some(false),
+        read_footnotes: Some(true),
+        text_size: Some(22),
+        theme: Some("black".into()),
+        step_back: Some(false),
+    }
+}
+
+#[test]
+fn a_backup_brings_place_name_bookmarks_and_settings_to_another_phone_once() {
+    let old = phone(true);
+    old.save_position(book_id(), 2, true).unwrap();
+    old.set_bookmark(book_id(), 1, Some("Roof".into())).unwrap();
+    old.rename_document(book_id(), Some("Harbour notes".into())).unwrap();
+    let made = old.make_backup(settings(), "0.2.0".into()).unwrap();
+    assert_eq!(made.books, 1);
+
+    let new = phone(true);
+    let summary = new.inspect_backup(made.bytes.clone()).unwrap();
+    assert_eq!((summary.device, summary.books_here, summary.books_missing, summary.has_settings), (BackupDeviceRecord::Android, 1, 0, true));
+
+    let restored = new.restore_backup(made.bytes.clone(), true, None).unwrap();
+    assert_eq!((restored.books_updated, restored.settings), (1, Some(settings())));
+    let document = new.get_document(book_id(), false, None).unwrap();
+    assert_eq!((document.title.as_str(), document.last_sentence_id), ("Harbour notes", Some(2)));
+    assert_eq!(new.list_bookmarks(book_id()).unwrap()[0].name.as_deref(), Some("Roof"));
+
+    let again = new.restore_backup(made.bytes, false, None).unwrap();
+    assert_eq!((again.books_updated, again.books_unchanged, again.settings), (0, 1, None));
+}
+
+#[test]
+fn a_book_that_is_not_here_waits_and_goes_on_into_the_next_backup() {
+    let old = phone(true);
+    old.save_position(book_id(), 2, true).unwrap();
+    let made = old.make_backup(settings(), "0.2.0".into()).unwrap();
+
+    let empty = phone(false);
+    assert_eq!(empty.restore_backup(made.bytes, false, None).unwrap().books_waiting, 1);
+    let passed_on = empty.make_backup(settings(), "0.2.0".into()).unwrap();
+    assert_eq!(passed_on.books, 0, "it is not in this library");
+    assert_eq!(old.inspect_backup(passed_on.bytes).unwrap().books_here, 1);
+}
+
+#[test]
+fn a_file_that_is_no_backup_or_a_newer_one_is_refused_by_name() {
+    let core = phone(true);
+    assert_eq!(error_of(core.inspect_backup(b"[[[[".to_vec())), "BackupInvalid");
+    assert_eq!(error_of(core.restore_backup(vec![b' '; lectrice_ffi::max_backup_bytes() as usize + 1], true, None)), "BackupInvalid");
+    assert_eq!(error_of(core.inspect_backup(br#"{"format":"lectrice-backup","version":2}"#.to_vec())), "BackupTooNew");
+}
+
+#[test]
+fn a_page_outside_the_book_and_a_worker_that_does_not_start_are_named_errors() {
+    let core = phone(true);
+    let page = |index| error_of(core.page_image(book_id(), index, lectrice_ffi::PageImageSize::Fit, None));
+    assert_eq!((page(0), page(4)), ("PageNotFound".into(), "PageNotFound".into()));
+    assert_eq!(page(1), "PdfReaderMissing");
+}

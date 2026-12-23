@@ -13,6 +13,8 @@ enum class TextSize(val paragraphSp: Int) {
 
     companion object {
         val DEFAULT = L
+
+        fun nearest(sp: Int): TextSize = entries.minBy { kotlin.math.abs(it.paragraphSp - sp) }
     }
 }
 
@@ -41,6 +43,8 @@ data class AppSettings(
     /** The speed the user set last, in the reader or in Settings: every book is read at it. */
     val speed: PlaybackSpeed = PlaybackSpeed.DEFAULT,
     val readAloud: ReadAloud = ReadAloud(),
+    /** After a pause of 5 minutes or more, Play starts a sentence earlier. */
+    val stepBack: Boolean = true,
     val readAhead: ReadAheadMinutes = ReadAheadMinutes.DEFAULT,
     val sentenceOnLockScreen: Boolean = true,
     val listenOverLockScreen: Boolean = false,

@@ -185,7 +185,7 @@ impl LectriceCore {
             Some(record) => record,
             None => {
                 let opened = self.services().documents.get_document.run(&self.cancellable_context(cancel), GetDocumentArgs { id })?;
-                DocumentRecord::new(opened.document, opened.last_sentence_id)
+                DocumentRecord::new(opened.document, opened.last_sentence_id, opened.listened_at)
             }
         };
         info!(target: TARGET, doc_id = %document_id, mark_opened, blocks = record.blocks.len(), mapping_ms = elapsed_ms(started), "document handed over");
@@ -261,9 +261,9 @@ impl LectriceCore {
         Ok(self.services().documents.list_recent.run(&self.context(), options)?.into())
     }
 
-    pub fn save_position(&self, document_id: String, sentence_id: u32) -> CoreResult<()> {
-        // The player doesn't tell yet whether the sentence was read aloud, so the core keeps no time of listening.
-        let args = SaveReadingPositionArgs { id: DocumentId::parse(&document_id)?, sentence_id: SentenceId(sentence_id), listened: false };
+    /// `listened`: the sentence was being read aloud, so the core keeps this moment; `false`: the person moved there.
+    pub fn save_position(&self, document_id: String, sentence_id: u32, listened: bool) -> CoreResult<()> {
+        let args = SaveReadingPositionArgs { id: DocumentId::parse(&document_id)?, sentence_id: SentenceId(sentence_id), listened };
         Ok(self.services().documents.save_position.run(&self.context(), args)?)
     }
 
@@ -640,11 +640,11 @@ impl LectriceCore {
         if document.cleaner_version < self.current_cleaner_version() {
             return Ok(None);
         }
-        Ok(Some(DocumentRecord::new(document, summary.last_sentence_id)))
+        Ok(Some(DocumentRecord::new(document, summary.last_sentence_id, summary.listened_at)))
     }
 
     /// A clone, so a long call (an import, a synthesis) doesn't hold the lock an engine reload needs.
-    fn services(&self) -> Services {
+    pub(crate) fn services(&self) -> Services {
         self.read().services.clone()
     }
 
@@ -652,7 +652,7 @@ impl LectriceCore {
         self.cancellable_context(None)
     }
 
-    fn cancellable_context(&self, cancel: Option<Arc<CancelSignal>>) -> RequestContext {
+    pub(crate) fn cancellable_context(&self, cancel: Option<Arc<CancelSignal>>) -> RequestContext {
         let cancellation = cancel.map(|signal| signal.0.clone()).unwrap_or_default();
         RequestContext::cancellable(format!("ffi-{}", self.next_request.fetch_add(1, Ordering::Relaxed)), cancellation)
     }

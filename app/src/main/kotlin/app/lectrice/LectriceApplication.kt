@@ -9,6 +9,7 @@ import androidx.media3.common.util.UnstableApi
 import app.lectrice.core.data.EngineHost
 import app.lectrice.core.data.PdfWorkerService
 import app.lectrice.core.model.SystemPauseCause
+import app.lectrice.core.model.suspendRunCatching
 import app.lectrice.core.work.WorkCenter
 import app.lectrice.core.work.WorkHost
 import app.lectrice.core.playback.Media3PlaybackController
@@ -42,6 +43,8 @@ class LectriceApplication : Application(), PlaybackHost, WorkHost {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (!::container.isInitialized) return
+        // Whatever the level: what the core drops here is made again in no time.
+        container.scope.launch { suspendRunCatching { container.core.releaseMemory() } }
         if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND && !container.playback.state.value.isPlaying) {
             container.media3.readAhead.onLowMemory()
             container.scope.launch { container.engine.unload("trim memory") }

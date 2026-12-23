@@ -9,26 +9,35 @@ import kotlinx.coroutines.sync.withLock
 /**
  * Saves the reading place (file 13 §3.2): as soon as a sentence starts, but at most once every [intervalMs] while
  * playing (then the last id is saved), and at once on pause, jumps while paused, book changes and when the app goes to
- * the background. The same place is never written twice in a row.
+ * the background. The same place is written again only when it was heard again since: the core stamps it with the time of
+ * the write.
  */
 class PositionSaver(
     private val library: LibraryRepository,
     private val scope: CoroutineScope,
     private val intervalMs: Long = INTERVAL_MS,
 ) {
+    /** [heardAtMs] null: the reader only moved there. */
+    private data class Place(val sentenceId: Int, val heardAtMs: Long?)
+
     /** The newest place of each book that isn't written yet. Guarded by `synchronized(this)`, like [pacing]. */
-    private val pending = linkedMapOf<String, Int>()
+    private val pending = linkedMapOf<String, Place>()
     /** A save while playing was made less than [intervalMs] ago: the next one waits for it. */
     private var pacing = false
 
     /** One write at a time, so an older place can never land after a newer one. Guards [saved]. */
     private val writing = Mutex()
-    private var saved: Pair<String, Int>? = null
+    private val saved = mutableMapOf<String, Place>()
+
+    /** A book was opened at the place it was saved with: nothing to write until something changes. */
+    fun opened(documentId: String, sentenceId: Int, heardAtMs: Long?) {
+        scope.launch { writing.withLock { saved[documentId] = Place(sentenceId, heardAtMs) } }
+    }
 
     /** The current sentence changed while playing. */
-    fun playingAt(documentId: String, sentenceId: Int) {
+    fun playingAt(documentId: String, sentenceId: Int, heardAtMs: Long?) {
         synchronized(this) {
-            pending[documentId] = sentenceId
+            pending[documentId] = Place(sentenceId, heardAtMs)
             if (pacing) return
             pacing = true
         }
@@ -41,8 +50,8 @@ class PositionSaver(
     }
 
     /** Save now (pause, stop, a jump while paused, another book, background). */
-    fun saveNow(documentId: String, sentenceId: Int) {
-        synchronized(this) { pending[documentId] = sentenceId }
+    fun saveNow(documentId: String, sentenceId: Int, heardAtMs: Long?) {
+        synchronized(this) { pending[documentId] = Place(sentenceId, heardAtMs) }
         flush()
     }
 
@@ -56,19 +65,19 @@ class PositionSaver(
     private fun keepPacing(): Boolean = pending.isNotEmpty().also { pacing = it }
 
     @Synchronized
-    private fun takePending(): Pair<String, Int>? {
-        val (documentId, sentenceId) = pending.entries.firstOrNull() ?: return null
+    private fun takePending(): Pair<String, Place>? {
+        val (documentId, place) = pending.entries.firstOrNull() ?: return null
         pending.remove(documentId)
-        return documentId to sentenceId
+        return documentId to place
     }
 
     private suspend fun write() = writing.withLock {
         while (true) {
-            val next = takePending() ?: break
-            if (next == saved) continue
+            val (documentId, place) = takePending() ?: break
+            if (place == saved[documentId]) continue
             try {
-                library.savePosition(next.first, next.second)
-                saved = next
+                library.savePosition(documentId, place.sentenceId, listened = place.heardAtMs != null)
+                saved[documentId] = place
             } catch (error: LectriceError) {
                 // Logged by the repository; retried at the next event (file 13 §3.2).
             }

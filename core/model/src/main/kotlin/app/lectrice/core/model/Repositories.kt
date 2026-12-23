@@ -25,7 +25,11 @@ interface LibraryRepository {
     /** The ids the player reads, in order (core `playback_order`). */
     suspend fun playbackOrder(documentId: String, readAloud: ReadAloud): List<Int>
 
-    suspend fun savePosition(documentId: String, sentenceId: Int)
+    /** [listened]: the sentence was being read aloud, so this moment is kept with it; false: the reader moved there. */
+    suspend fun savePosition(documentId: String, sentenceId: Int, listened: Boolean)
+
+    /** Gives the book a name of its own, or its PDF's name back (null). `RequestInvalid`: there is nothing to see in it. */
+    suspend fun rename(documentId: String, title: String?): DocumentSummary
 
     suspend fun currentCleanerVersion(): Int
 

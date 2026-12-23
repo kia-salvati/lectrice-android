@@ -1,0 +1,49 @@
+package app.lectrice.core.data
+
+import app.lectrice.core.model.BackupDevice
+import app.lectrice.core.model.BackupSettings
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import uniffi.lectrice_ffi.BackupDeviceRecord
+import uniffi.lectrice_ffi.BackupSummaryRecord
+import uniffi.lectrice_ffi.DocumentSummaryRecord
+import uniffi.lectrice_ffi.RestoreReportRecord
+import uniffi.lectrice_ffi.SearchMatchRecord
+import uniffi.lectrice_ffi.SearchPageRecord
+
+class BookMappersTest {
+    @Test
+    fun `a renamed book keeps its PDF's name, and the time it was heard`() {
+        val record = DocumentSummaryRecord("d", "Harbour notes", "The Quay", "quay.pdf", 3u, 40u, 14u, 1, 2, lastSentenceId = 7u, listenedAtEpochMs = 1_700_000_000_123)
+        val summary = Mappers.summary(record)
+        assertEquals(listOf("Harbour notes", "The Quay", 7, 1_700_000_000_123), summary.run { listOf(title, pdfTitle, lastSentenceId, listenedAtMs) })
+        assertNull(Mappers.summary(record.copy(listenedAtEpochMs = null)).listenedAtMs)
+    }
+
+    @Test
+    fun `ten thousand matches are only counted that far`() {
+        val match = SearchMatchRecord(3u, 2u, "over the ", "quay", " at night")
+        val page = Mappers.searchPage(SearchPageRecord(10_000u, listOf(match)))
+        assertTrue(page.isCountCut)
+        assertEquals("over the quay at night", page.items.single().run { before + matched + after })
+        assertEquals(false, Mappers.searchPage(SearchPageRecord(9_999u, emptyList())).isCountCut)
+    }
+
+    @Test
+    fun `a backup's settings come back as they went, also the ones that are missing`() {
+        val settings = BackupSettings(voiceId = "bf_emma", speedPercent = 110, readFootnotes = true, theme = "black")
+        val report = RestoreReportRecord(1u, 2u, 3u, 4u, 5u, 6u, openBookKeptPlace = true, settings = Mappers.record(settings))
+        val restored = Mappers.restoreReport(report)
+        assertEquals(settings, restored.settings)
+        assertEquals(listOf(1, 2, 3, 4, 5, 6), restored.run { listOf(booksUpdated, booksUnchanged, booksWaiting, booksSkipped, booksFailed, bookmarksLeftOut) })
+        assertNull(Mappers.restoreReport(report.copy(settings = null)).settings)
+    }
+
+    @Test
+    fun `the device that made a backup`() {
+        val devices = BackupDeviceRecord.entries.map { Mappers.backupSummary(BackupSummaryRecord(1, it, 5u, 7u, 0u, true)).device }
+        assertEquals(listOf(BackupDevice.Computer, BackupDevice.Phone, BackupDevice.Other), devices)
+    }
+}

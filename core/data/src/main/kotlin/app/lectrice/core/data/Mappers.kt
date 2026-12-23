@@ -1,13 +1,21 @@
 package app.lectrice.core.data
 
+import app.lectrice.core.model.BackupDevice
+import app.lectrice.core.model.BackupSettings
+import app.lectrice.core.model.BackupSummary
 import app.lectrice.core.model.Block
 import app.lectrice.core.model.BlockKind
+import app.lectrice.core.model.Bookmark
 import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.Document
 import app.lectrice.core.model.DocumentSummary
 import app.lectrice.core.model.DocumentUsage
 import app.lectrice.core.model.FigureImage
+import app.lectrice.core.model.PageImage
 import app.lectrice.core.model.PageLabel
+import app.lectrice.core.model.RestoreReport
+import app.lectrice.core.model.SearchMatch
+import app.lectrice.core.model.SearchPage
 import app.lectrice.core.model.Sentence
 import app.lectrice.core.model.StorageUsage
 import app.lectrice.core.model.SummaryPage
@@ -15,9 +23,16 @@ import app.lectrice.core.model.TocEntry
 import app.lectrice.core.model.Voice
 import app.lectrice.core.model.VoiceGender
 import app.lectrice.core.model.VoiceLanguage
+import uniffi.lectrice_ffi.BackupDeviceRecord
+import uniffi.lectrice_ffi.BackupSettingsRecord
+import uniffi.lectrice_ffi.BackupSummaryRecord
 import uniffi.lectrice_ffi.BlockRecord
+import uniffi.lectrice_ffi.BookmarkRecord
 import uniffi.lectrice_ffi.DocumentRecord
 import uniffi.lectrice_ffi.DocumentSummaryRecord
+import uniffi.lectrice_ffi.PageImageRecord
+import uniffi.lectrice_ffi.RestoreReportRecord
+import uniffi.lectrice_ffi.SearchPageRecord
 import uniffi.lectrice_ffi.SentenceRecord
 import uniffi.lectrice_ffi.StorageUsageRecord
 import uniffi.lectrice_ffi.VoiceRecord
@@ -38,6 +53,7 @@ internal object Mappers {
         toc = record.toc.map { TocEntry(it.id.toInt(), it.title, it.level.toInt(), it.sentenceId.toInt(), it.pageIndex.toInt()) },
         blocks = record.blocks.map(::block),
         lastSentenceId = record.lastSentenceId?.toInt(),
+        listenedAtMs = record.listenedAtEpochMs,
     )
 
     private fun block(record: BlockRecord) = Block(
@@ -76,6 +92,8 @@ internal object Mappers {
         addedAtEpochS = record.addedAtEpochS,
         lastOpenedAtEpochS = record.lastOpenedAtEpochS,
         lastSentenceId = record.lastSentenceId?.toInt(),
+        pdfTitle = record.pdfTitle,
+        listenedAtMs = record.listenedAtEpochMs,
     )
 
     fun page(record: RecordPage) = SummaryPage(record.items.map(::summary), record.total.toInt(), record.limit.toInt(), record.offset.toInt())
@@ -96,6 +114,59 @@ internal object Mappers {
         name = record.name,
         language = if (record.language == RecordLanguage.EN_US) VoiceLanguage.EnUs else VoiceLanguage.EnGb,
         gender = if (record.gender == RecordGender.FEMALE) VoiceGender.Female else VoiceGender.Male,
+    )
+
+    fun bookmark(record: BookmarkRecord) = Bookmark(record.sentenceId.toInt(), record.createdAtEpochS, record.name)
+
+    fun searchPage(record: SearchPageRecord) = SearchPage(
+        total = record.total.toInt(),
+        items = record.items.map { SearchMatch(it.sentenceId.toInt(), it.pageIndex.toInt(), it.before, it.matched, it.after) },
+    )
+
+    fun pageImage(record: PageImageRecord) = PageImage(record.width.toInt(), record.height.toInt(), record.bytes)
+
+    fun backupSummary(record: BackupSummaryRecord) = BackupSummary(
+        createdAtEpochS = record.createdAtEpochS,
+        device = when (record.device) {
+            BackupDeviceRecord.DESKTOP -> BackupDevice.Computer
+            BackupDeviceRecord.ANDROID -> BackupDevice.Phone
+            BackupDeviceRecord.OTHER -> BackupDevice.Other
+        },
+        booksHere = record.booksHere.toInt(),
+        booksMissing = record.booksMissing.toInt(),
+        booksSkipped = record.booksSkipped.toInt(),
+        hasSettings = record.hasSettings,
+    )
+
+    fun restoreReport(record: RestoreReportRecord) = RestoreReport(
+        booksUpdated = record.booksUpdated.toInt(),
+        booksUnchanged = record.booksUnchanged.toInt(),
+        booksWaiting = record.booksWaiting.toInt(),
+        booksSkipped = record.booksSkipped.toInt(),
+        booksFailed = record.booksFailed.toInt(),
+        bookmarksLeftOut = record.bookmarksLeftOut.toInt(),
+        openBookKeptPlace = record.openBookKeptPlace,
+        settings = record.settings?.let(::backupSettings),
+    )
+
+    private fun backupSettings(record: BackupSettingsRecord) = BackupSettings(
+        voiceId = record.voiceId,
+        speedPercent = record.speedPercent?.toInt(),
+        readSkipped = record.readSkipped,
+        readFootnotes = record.readFootnotes,
+        textSize = record.textSize?.toInt(),
+        theme = record.theme,
+        stepBack = record.stepBack,
+    )
+
+    fun record(settings: BackupSettings) = BackupSettingsRecord(
+        voiceId = settings.voiceId,
+        speedPercent = settings.speedPercent?.toUInt(),
+        readSkipped = settings.readSkipped,
+        readFootnotes = settings.readFootnotes,
+        textSize = settings.textSize?.toUInt(),
+        theme = settings.theme,
+        stepBack = settings.stepBack,
     )
 }
 

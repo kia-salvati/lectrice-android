@@ -208,7 +208,8 @@ private class FakeLibrary(private val document: Document, private val missing: B
     override suspend fun getDocument(documentId: String, markOpened: Boolean): Document = if (missing) throw LectriceError(ErrorName.DocumentNotFound) else document
     override suspend fun summary(documentId: String) = if (missing) throw LectriceError(ErrorName.DocumentNotFound) else summary
     override suspend fun playbackOrder(documentId: String, readAloud: ReadAloud) = (0 until 6).toList()
-    override suspend fun savePosition(documentId: String, sentenceId: Int) = Unit
+    override suspend fun savePosition(documentId: String, sentenceId: Int, listened: Boolean) = Unit
+    override suspend fun rename(documentId: String, title: String?) = summary
     override suspend fun currentCleanerVersion() = document.cleanerVersion
     override suspend fun removeDocument(documentId: String) = Unit
     override suspend fun restoreDocument(documentId: String) = summary

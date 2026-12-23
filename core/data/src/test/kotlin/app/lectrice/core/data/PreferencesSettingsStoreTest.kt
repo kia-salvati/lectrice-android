@@ -36,6 +36,13 @@ class PreferencesSettingsStoreTest {
     }
 
     @Test
+    fun `the step back after a pause is on until it is turned off`() {
+        assertEquals(true, store().settings.value.stepBack)
+        store().update { it.copy(stepBack = false) }
+        assertEquals(false, store().settings.value.stepBack)
+    }
+
+    @Test
     fun `an old speed stays the same, and one off the grid goes to the nearest step`() {
         val speeds = mapOf(75 to 75, 125 to 125, 200 to 200, 112 to 110, 900 to 200, 0 to 100).mapValues { (saved, _) ->
             phone.settings.edit().putInt("defaultSpeed", saved).apply()

@@ -1,19 +1,33 @@
-//! The phone's PDF worker path on the laptop: the core asks a host for a worker, and the host runs `run_pdf_worker` on
-//! a thread over two real pipes, as the service process does on the phone (its own file: `run_pdf_worker` sets memory
-//! and time limits on the process it runs in).
+//! The phone's PDF worker path on the laptop: the core asks a host for a worker, and the host runs `run_pdf_worker` over two
+//! real pipes in a process of its own, as the service does on the phone (`run_pdf_worker` limits the process it runs in to one
+//! job). That process is this test program again, asked for [`worker_process`] only.
 
 use std::io::{PipeReader, PipeWriter};
 use std::os::fd::{IntoRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use lectrice_ffi::{CancelSignal, CoreConfig, CoreError, LectriceCore, LogLevel, LogSink, PdfWorkerHost, PdfWorkerPipes, run_pdf_worker};
+use lectrice_ffi::{
+    BackupSettingsRecord, CancelSignal, CoreConfig, CoreError, LectriceCore, LogLevel, LogSink, PageImageSize, PdfWorkerHost, PdfWorkerPipes, run_pdf_worker,
+};
 
 struct NoLog;
 
 impl LogSink for NoLog {
     fn log(&self, _level: LogLevel, _target: String, _message: String, _fields_json: String) {}
+}
+
+const WORKER_PDFIUM: &str = "LECTRICE_TEST_WORKER_PDFIUM";
+
+/// The worker's process: its ends of the pipes are its input and its error output.
+#[test]
+#[ignore = "started by the tests beside it"]
+fn worker_process() {
+    let Ok(pdfium) = std::env::var(WORKER_PDFIUM) else { return };
+    let problem = run_pdf_worker(0, 2, pdfium);
+    std::process::exit(i32::from(problem.is_some()));
 }
 
 /// What the host does with the worker's ends of the pipes.
@@ -40,16 +54,22 @@ impl PdfWorkerHost for ThreadHost {
         }
         let (from_app, to_worker): (PipeReader, PipeWriter) = std::io::pipe().unwrap();
         let (from_worker, to_app): (PipeReader, PipeWriter) = std::io::pipe().unwrap();
-        let (worker, pdfium) = (self.worker, self.pdfium.display().to_string());
-        std::thread::spawn(move || {
-            if matches!(worker, Worker::Silent) {
-                std::thread::sleep(std::time::Duration::from_secs(60));
+        match self.worker {
+            Worker::Real => {
+                let mut worker = Command::new(std::env::current_exe().unwrap());
+                worker.args(["--ignored", "--exact", "worker_process", "--nocapture"]).env(WORKER_PDFIUM, &self.pdfium);
+                worker.stdin(from_app).stdout(Stdio::null()).stderr(to_app);
+                let mut running = worker.spawn().unwrap();
+                std::thread::spawn(move || running.wait());
             }
-            if matches!(worker, Worker::Real) {
-                let (input, output) = (OwnedFd::from(from_app).into_raw_fd(), OwnedFd::from(to_app).into_raw_fd());
-                assert_eq!(run_pdf_worker(input, output, pdfium), None);
+            Worker::Silent => {
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(60));
+                    drop((from_app, to_app));
+                });
             }
-        });
+            Worker::Dies | Worker::Missing => {}
+        }
         Some(PdfWorkerPipes { to_worker_fd: OwnedFd::from(to_worker).into_raw_fd(), from_worker_fd: OwnedFd::from(from_worker).into_raw_fd() })
     }
 
@@ -120,6 +140,69 @@ fn import_with(worker: Worker) -> Option<String> {
 #[ignore = "needs pdfium from the sibling lectrice checkout (or LECTRICE_PDFIUM)"]
 fn a_pdf_is_read_through_the_worker_pipes() {
     assert_eq!(import_with(Worker::Real), None);
+}
+
+struct Opened {
+    core: Arc<LectriceCore>,
+    id: String,
+    _work: tempfile::TempDir,
+}
+
+fn opened_with(worker: Worker) -> Opened {
+    let work = tempfile::tempdir().unwrap();
+    let pdf_path = work.path().join("boat.pdf");
+    std::fs::write(&pdf_path, one_page_pdf()).unwrap();
+    let core_with = |worker| LectriceCore::new(config(work.path()), Arc::new(NoLog), Some(Arc::new(ThreadHost { worker, pdfium: pdfium() }))).unwrap();
+    let id = core_with(Worker::Real).import_pdf(pdf_path.display().to_string(), "boat.pdf".into(), None).unwrap().summary.id;
+    Opened { core: core_with(worker), id, _work: work }
+}
+
+#[test]
+#[ignore = "needs pdfium from the sibling lectrice checkout (or LECTRICE_PDFIUM)"]
+fn a_page_is_drawn_through_the_worker_pipes_in_both_sizes() {
+    let Opened { core, id, _work } = opened_with(Worker::Real);
+    for (size, longer_side) in [(PageImageSize::Fit, 1440), (PageImageSize::Zoom, 2400)] {
+        let page = core.page_image(id.clone(), 1, size, None).unwrap();
+        assert_eq!(page.height, longer_side);
+        assert!(page.bytes.starts_with(b"\x89PNG") || page.bytes.starts_with(&[0xff, 0xd8]));
+    }
+}
+
+/// As when the person leaves the page, or goes on to the next one.
+#[test]
+#[ignore = "needs pdfium from the sibling lectrice checkout (or LECTRICE_PDFIUM)"]
+fn a_page_that_nobody_waits_for_ends_at_once() {
+    let Opened { core, id, _work } = opened_with(Worker::Silent);
+    let signal = CancelSignal::new();
+    let page = std::thread::spawn({
+        let (core, signal) = (core.clone(), signal.clone());
+        move || core.page_image(id, 1, PageImageSize::Fit, Some(signal))
+    });
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(!page.is_finished());
+    let started = Instant::now();
+    signal.cancel();
+    let Err(CoreError::Failed { name, .. }) = page.join().unwrap() else { panic!("the page was drawn") };
+    assert_eq!(name, "RequestCancelled");
+    assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+}
+
+#[test]
+#[ignore = "needs pdfium from the sibling lectrice checkout (or LECTRICE_PDFIUM)"]
+fn a_restored_place_waits_for_its_pdf_also_over_a_restart() {
+    let settings =
+        BackupSettingsRecord { voice_id: None, speed_percent: None, read_skipped: None, read_footnotes: None, text_size: None, theme: None, step_back: None };
+    let Opened { core, id, _work } = opened_with(Worker::Real);
+    core.rename_document(id.clone(), Some("Paper boats".into())).unwrap();
+    let backup = core.make_backup(settings, "0.2.0".into()).unwrap();
+
+    let other = tempfile::tempdir().unwrap();
+    let start = || LectriceCore::new(config(other.path()), Arc::new(NoLog), Some(Arc::new(ThreadHost { worker: Worker::Real, pdfium: pdfium() }))).unwrap();
+    assert_eq!(start().restore_backup(backup.bytes, false, None).unwrap().books_waiting, 1);
+    let pdf_path = other.path().join("renamed.pdf");
+    std::fs::write(&pdf_path, one_page_pdf()).unwrap();
+    let imported = start().import_pdf(pdf_path.display().to_string(), "renamed.pdf".into(), None).unwrap();
+    assert_eq!((imported.summary.id, imported.summary.title.as_str()), (id, "Paper boats"));
 }
 
 /// As when the person presses Cancel, and then opens the same PDF again.

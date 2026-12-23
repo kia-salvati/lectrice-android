@@ -3,7 +3,7 @@
 use lectrice_app::documents::ImportedPdf;
 use lectrice_app::library::{PurgeReport, StorageUsage};
 use lectrice_app::speech::{SpeechStats, VoiceList as CoreVoiceList};
-use lectrice_domain::{self as domain, AudioEviction, Document, DocumentSummary, Page, SentenceId};
+use lectrice_domain::{self as domain, AudioEviction, Document, DocumentSummary, Page, SentenceId, Timestamp};
 use lectrice_infra::KokoroVariant as CoreKokoroVariant;
 
 use crate::errors::CoreErrorInfo;
@@ -63,7 +63,9 @@ pub enum EngineStatus {
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct DocumentSummaryRecord {
     pub id: String,
+    /// The name the person gave the book, else the PDF's own.
     pub title: String,
+    pub pdf_title: String,
     pub source_file_name: String,
     pub page_count: u32,
     pub sentence_count: u32,
@@ -71,6 +73,8 @@ pub struct DocumentSummaryRecord {
     pub added_at_epoch_s: i64,
     pub last_opened_at_epoch_s: i64,
     pub last_sentence_id: Option<u32>,
+    /// When the last sentence was read aloud; `None` when the person only moved there.
+    pub listened_at_epoch_ms: Option<i64>,
 }
 
 impl From<DocumentSummary> for DocumentSummaryRecord {
@@ -78,6 +82,7 @@ impl From<DocumentSummary> for DocumentSummaryRecord {
         Self {
             id: summary.id.to_string(),
             title: summary.title,
+            pdf_title: summary.pdf_title,
             source_file_name: summary.source_file_name,
             page_count: summary.page_count,
             sentence_count: summary.sentence_count,
@@ -85,6 +90,7 @@ impl From<DocumentSummary> for DocumentSummaryRecord {
             added_at_epoch_s: summary.added_at.timestamp(),
             last_opened_at_epoch_s: summary.last_opened_at.timestamp(),
             last_sentence_id: summary.last_sentence_id.map(|id| id.0),
+            listened_at_epoch_ms: summary.listened_at.map(|at| at.timestamp_millis()),
         }
     }
 }
@@ -112,10 +118,12 @@ pub struct DocumentRecord {
     pub toc: Vec<TocEntryRecord>,
     pub blocks: Vec<BlockRecord>,
     pub last_sentence_id: Option<u32>,
+    /// See [`DocumentSummaryRecord::listened_at_epoch_ms`].
+    pub listened_at_epoch_ms: Option<i64>,
 }
 
 impl DocumentRecord {
-    pub fn new(document: Document, last_sentence_id: Option<SentenceId>) -> Self {
+    pub fn new(document: Document, last_sentence_id: Option<SentenceId>, listened_at: Option<Timestamp>) -> Self {
         Self {
             id: document.id.to_string(),
             title: document.title,
@@ -125,6 +133,7 @@ impl DocumentRecord {
             toc: document.toc.into_iter().map(TocEntryRecord::from).collect(),
             blocks: document.blocks.into_iter().map(BlockRecord::from).collect(),
             last_sentence_id: last_sentence_id.map(|id| id.0),
+            listened_at_epoch_ms: listened_at.map(|at| at.timestamp_millis()),
         }
     }
 }
@@ -430,6 +439,6 @@ impl From<SpeechStats> for SpeechStatsRecord {
     }
 }
 
-fn to_u32(value: usize) -> u32 {
+pub(crate) fn to_u32(value: usize) -> u32 {
     u32::try_from(value).unwrap_or(u32::MAX)
 }

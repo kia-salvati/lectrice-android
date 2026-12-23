@@ -25,7 +25,8 @@ import java.io.File
  * [LectriceError]; debug builds throw if a blocking call is made on the main thread (StrictMode doesn't see JNA calls).
  */
 class RustCore(private val context: Context, private val debug: Boolean) {
-    private val core: LectriceCore by lazy { open() }
+    private val opened = lazy { open() }
+    private val core: LectriceCore by opened
 
     val dataDir: File get() = File(context.filesDir, DATA_DIR)
 
@@ -56,6 +57,11 @@ class RustCore(private val context: Context, private val debug: Boolean) {
                 watcher.cancel()
             }
         }
+    }
+
+    /** Android asks for memory: the core drops what it can make again. Nothing to do before its first use. */
+    suspend fun releaseMemory() {
+        if (opened.isInitialized()) call("release_memory") { it.releaseMemory() }
     }
 
     /** For callers already on a background thread (ExoPlayer's loader, the export callbacks). */
