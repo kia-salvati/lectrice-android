@@ -33,7 +33,7 @@ class BookMappersTest {
 
     @Test
     fun `a backup's settings come back as they went, also the ones that are missing`() {
-        val settings = BackupSettings(voiceId = "bf_emma", speedPercent = 110, readFootnotes = true, theme = "black")
+        val settings = BackupSettings(voiceId = "bf_emma", speedPercent = 110, readFootnotes = true, theme = "black", stayAwake = false, letterKeys = true)
         val report = RestoreReportRecord(1u, 2u, 3u, 4u, 5u, 6u, 7u, openBookKeptPlace = true, settings = Mappers.record(settings))
         val restored = Mappers.restoreReport(report)
         assertEquals(settings, restored.settings)

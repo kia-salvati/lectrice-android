@@ -20,19 +20,22 @@ pub struct BackupSettingsRecord {
     /// "system", "light", "dark" or "black".
     pub theme: Option<String>,
     pub step_back: Option<bool>,
+    /// The computer's own, like the next one. Kotlin has no use for them and hands them on.
+    pub stay_awake: Option<bool>,
+    pub letter_keys: Option<bool>,
 }
 
 impl From<BackupSettingsRecord> for BackupSettings {
     fn from(record: BackupSettingsRecord) -> Self {
-        let BackupSettingsRecord { voice_id, speed_percent, read_skipped, read_footnotes, text_size, theme, step_back } = record;
-        Self { voice_id, speed_percent, read_skipped, read_footnotes, text_size, theme, step_back }
+        let BackupSettingsRecord { voice_id, speed_percent, read_skipped, read_footnotes, text_size, theme, step_back, stay_awake, letter_keys } = record;
+        Self { voice_id, speed_percent, read_skipped, read_footnotes, text_size, theme, step_back, stay_awake, letter_keys }
     }
 }
 
 impl From<BackupSettings> for BackupSettingsRecord {
     fn from(settings: BackupSettings) -> Self {
-        let BackupSettings { voice_id, speed_percent, read_skipped, read_footnotes, text_size, theme, step_back } = settings;
-        Self { voice_id, speed_percent, read_skipped, read_footnotes, text_size, theme, step_back }
+        let BackupSettings { voice_id, speed_percent, read_skipped, read_footnotes, text_size, theme, step_back, stay_awake, letter_keys } = settings;
+        Self { voice_id, speed_percent, read_skipped, read_footnotes, text_size, theme, step_back, stay_awake, letter_keys }
     }
 }
 

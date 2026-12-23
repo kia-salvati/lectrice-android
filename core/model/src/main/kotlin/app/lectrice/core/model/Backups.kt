@@ -11,6 +11,9 @@ data class BackupSettings(
     /** "system", "light", "dark" or "black" (the phone's own). */
     val theme: String? = null,
     val stepBack: Boolean? = null,
+    /** The computer's own, like the next one ([ComputerSettings]). */
+    val stayAwake: Boolean? = null,
+    val letterKeys: Boolean? = null,
 ) {
     /**
      * [here] with what the backup says. What is missing or makes no sense stays as it is. A voice the model in use lacks is
@@ -23,6 +26,7 @@ data class BackupSettings(
         textSize = textSize?.let(TextSize::nearest) ?: here.textSize,
         theme = ThemeSetting.entries.firstOrNull { it.name.lowercase() == theme } ?: here.theme,
         stepBack = stepBack ?: here.stepBack,
+        ofComputer = ComputerSettings(stayAwake = stayAwake ?: here.ofComputer.stayAwake, letterKeys = letterKeys ?: here.ofComputer.letterKeys),
     )
 
     companion object {
@@ -34,6 +38,8 @@ data class BackupSettings(
             textSize = settings.textSize.paragraphSp,
             theme = settings.theme.name.lowercase(),
             stepBack = settings.stepBack,
+            stayAwake = settings.ofComputer.stayAwake,
+            letterKeys = settings.ofComputer.letterKeys,
         )
     }
 }

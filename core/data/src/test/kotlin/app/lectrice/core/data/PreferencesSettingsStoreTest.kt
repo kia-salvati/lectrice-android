@@ -2,6 +2,7 @@ package app.lectrice.core.data
 
 import android.content.ContextWrapper
 import android.content.SharedPreferences
+import app.lectrice.core.model.ComputerSettings
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.Voices
 import org.junit.Assert.assertEquals
@@ -40,6 +41,13 @@ class PreferencesSettingsStoreTest {
         assertEquals(true, store().settings.value.stepBack)
         store().update { it.copy(stepBack = false) }
         assertEquals(false, store().settings.value.stepBack)
+    }
+
+    @Test
+    fun `the computer's switches are kept as a backup told them, also that nobody did`() {
+        assertEquals(ComputerSettings(), store().settings.value.ofComputer)
+        store().update { it.copy(ofComputer = ComputerSettings(stayAwake = false)) }
+        assertEquals(ComputerSettings(stayAwake = false, letterKeys = null), store().settings.value.ofComputer)
     }
 
     @Test

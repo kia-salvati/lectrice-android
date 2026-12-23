@@ -212,6 +212,8 @@ fn a_file_that_is_no_backup_or_a_newer_one_is_refused_by_name() {
 #[test]
 fn a_page_outside_the_book_and_a_worker_that_does_not_start_are_named_errors() {
     let core = phone(true);
+        stay_awake: Some(false),
+        letter_keys: Some(true),
     let page = |index| error_of(core.page_image(book_id(), index, lectrice_ffi::PageImageSize::Fit, None));
     assert_eq!((page(0), page(4)), ("PageNotFound".into(), "PageNotFound".into()));
     assert_eq!(page(1), "PdfReaderMissing");

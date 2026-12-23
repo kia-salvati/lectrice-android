@@ -202,8 +202,17 @@ fn a_page_that_nobody_waits_for_ends_at_once() {
 #[test]
 #[ignore = "needs pdfium from the sibling lectrice checkout (or LECTRICE_PDFIUM)"]
 fn a_restored_place_waits_for_its_pdf_also_over_a_restart() {
-    let settings =
-        BackupSettingsRecord { voice_id: None, speed_percent: None, read_skipped: None, read_footnotes: None, text_size: None, theme: None, step_back: None };
+    let settings = BackupSettingsRecord {
+        voice_id: None,
+        speed_percent: None,
+        read_skipped: None,
+        read_footnotes: None,
+        text_size: None,
+        theme: None,
+        step_back: None,
+        stay_awake: None,
+        letter_keys: None,
+    };
     let Opened { core, id, _work } = opened_with(Worker::Real);
     core.rename_document(id.clone(), Some("Paper boats".into())).unwrap();
     let backup = core.make_backup(settings, "0.2.0".into()).unwrap();

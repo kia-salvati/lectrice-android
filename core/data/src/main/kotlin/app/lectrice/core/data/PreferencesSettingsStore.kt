@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import app.lectrice.core.model.AppSettings
 import app.lectrice.core.model.AudioSource
+import app.lectrice.core.model.ComputerSettings
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.ReadAheadMinutes
 import app.lectrice.core.model.ReadAloud
@@ -87,6 +88,7 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
             pillHintSeen = prefs.getBoolean(PILL_HINT, false),
             listenHintSeen = prefs.getBoolean(LISTEN_HINT, false),
             notificationAsked = prefs.getBoolean(NOTIFICATION_ASKED, false),
+            ofComputer = ComputerSettings(stayAwake = knownBoolean(COMPUTER_STAY_AWAKE), letterKeys = knownBoolean(COMPUTER_LETTER_KEYS)),
         )
     }
 
@@ -108,9 +110,15 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
             .putBoolean(PILL_HINT, settings.pillHintSeen)
             .putBoolean(LISTEN_HINT, settings.listenHintSeen)
             .putBoolean(NOTIFICATION_ASKED, settings.notificationAsked)
+            .putKnown(COMPUTER_STAY_AWAKE, settings.ofComputer.stayAwake)
+            .putKnown(COMPUTER_LETTER_KEYS, settings.ofComputer.letterKeys)
             .apply()
         books.edit().putString(LAST_PLAYED, settings.lastPlayedDocumentId).apply()
     }
+
+    private fun knownBoolean(key: String): Boolean? = if (prefs.contains(key)) prefs.getBoolean(key, false) else null
+
+    private fun SharedPreferences.Editor.putKnown(key: String, value: Boolean?) = if (value == null) remove(key) else putBoolean(key, value)
 
     private inline fun <reified T : Enum<T>> enumOr(name: String?, default: T): T = enumValues<T>().firstOrNull { it.name == name } ?: default
 
@@ -134,6 +142,8 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
         const val PILL_HINT = "hint.pill"
         const val LISTEN_HINT = "hint.listen"
         const val NOTIFICATION_ASKED = "notificationAsked"
+        const val COMPUTER_STAY_AWAKE = "computer.stayAwake"
+        const val COMPUTER_LETTER_KEYS = "computer.letterKeys"
         /** Until v0.1.0 each book had a voice of its own; only removed now. */
         const val VOICE_PREFIX = "voice."
         /** Only read once ([moveBookSpeeds]). */

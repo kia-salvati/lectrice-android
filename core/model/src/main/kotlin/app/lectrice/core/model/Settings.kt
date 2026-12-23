@@ -32,6 +32,9 @@ enum class ReadAheadMinutes(val minutes: Int) {
 /** What playback reads besides the text: code, tables and captions instead of their cue, and footnotes. */
 data class ReadAloud(val skippedBlocks: Boolean = false, val footnotes: Boolean = false)
 
+/** The computer's own switches from a backup; null: none has told. */
+data class ComputerSettings(val stayAwake: Boolean? = null, val letterKeys: Boolean? = null)
+
 data class AppSettings(
     val theme: ThemeSetting = ThemeSetting.System,
     val textSize: TextSize = TextSize.DEFAULT,
@@ -59,6 +62,8 @@ data class AppSettings(
     val listenHintSeen: Boolean = false,
     /** The notification permission was asked once (file 17 §3.2); never again. */
     val notificationAsked: Boolean = false,
+    /** Of no use on the phone. They go on into its own backups, so a computer finds them there again. */
+    val ofComputer: ComputerSettings = ComputerSettings(),
 )
 
 interface SettingsStore {

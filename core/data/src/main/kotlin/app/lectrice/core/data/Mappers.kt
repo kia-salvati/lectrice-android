@@ -169,6 +169,8 @@ internal object Mappers {
         speedPercent = settings.speedPercent?.toUInt(),
         readSkipped = settings.readSkipped,
         readFootnotes = settings.readFootnotes,
+        stayAwake = record.stayAwake,
+        letterKeys = record.letterKeys,
         textSize = settings.textSize?.toUInt(),
         theme = settings.theme,
         stepBack = settings.stepBack,
@@ -176,3 +178,5 @@ internal object Mappers {
 }
 
 fun ReadAloud.toRecord() = ReadAloudRecord(skippedBlocks = skippedBlocks, footnotes = footnotes)
+        stayAwake = settings.stayAwake,
+        letterKeys = settings.letterKeys,

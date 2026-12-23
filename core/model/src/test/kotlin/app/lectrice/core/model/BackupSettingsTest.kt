@@ -26,6 +26,15 @@ class BackupSettingsTest {
     }
 
     @Test
+    fun `the computer's own switches go through the phone and into its backup as they were`() {
+        val fromComputer = BackupSettings(speedPercent = 110, stayAwake = false, letterKeys = true)
+        val phone = fromComputer.applyTo(AppSettings())
+        assertEquals(false to true, BackupSettings.of(phone).run { stayAwake to letterKeys })
+        assertEquals("a backup without them says nothing about them", phone, BackupSettings(speedPercent = 110).applyTo(phone))
+        assertEquals("nobody has told the phone", null to null, BackupSettings.of(AppSettings()).run { stayAwake to letterKeys })
+    }
+
+    @Test
     fun `sizes and speeds of the computer go to the nearest step of the phone`() {
         val sizes = listOf(8, 15, 18, 19, 32, 38).map { BackupSettings(textSize = it).applyTo(AppSettings()).textSize }
         assertEquals(listOf(TextSize.S, TextSize.S, TextSize.M, TextSize.L, TextSize.XXL, TextSize.XXL), sizes)
