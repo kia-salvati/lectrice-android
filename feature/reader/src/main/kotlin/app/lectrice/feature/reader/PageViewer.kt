@@ -79,8 +79,8 @@ internal fun PageViewer(pageIndex: Int, pageCount: Int, pageLabel: String, view:
     val turn: (forward: Boolean) -> Unit = { forward -> (pageIndex + if (forward) 1 else -1).takeIf { it in 1..pageCount }?.let(onTurn) }
 
     BackHandler(onBack = onClose)
-    // Like the picture viewer: a plain tap handler, so the backdrop isn't one TalkBack node.
-    Box(Modifier.fillMaxSize().background(c.viewerBackdrop).pointerInput(Unit) { detectTapGestures { closeNow() } }) {
+    // Like the picture viewer: a plain tap handler, so the backdrop isn't one TalkBack node. Nothing shines through a page that is being drawn.
+    Box(Modifier.fillMaxSize().background(c.viewerBackdrop.copy(alpha = 1f)).pointerInput(Unit) { detectTapGestures { closeNow() } }) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = LectriceTheme.space.m)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                 // Spoken once the page can be seen, and again for each page that is turned to.
