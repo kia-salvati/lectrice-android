@@ -15,6 +15,7 @@ import kotlinx.coroutines.withContext
 import uniffi.lectrice_ffi.CancelSignal
 import uniffi.lectrice_ffi.CoreConfig
 import uniffi.lectrice_ffi.CoreException
+import uniffi.lectrice_ffi.InternalException
 import uniffi.lectrice_ffi.LectriceCore
 import uniffi.lectrice_ffi.LogLevel
 import uniffi.lectrice_ffi.LogSink
@@ -115,6 +116,10 @@ class RustCore(private val context: Context, private val debug: Boolean) {
             } catch (error: CoreException) {
                 Log.w(SCOPE, "$name failed", error)
                 throw LectriceError(ErrorName.Internal, error)
+            } catch (panic: InternalException) {
+                // Its message can quote the text the core worked on, and a cause would take it into the system's crash log.
+                Log.w(SCOPE, "$name failed", panic)
+                throw LectriceError(ErrorName.Internal)
             } finally {
                 Log.d(SCOPE, "$name ${(System.nanoTime() - started) / NANOS_PER_MS} ms")
             }

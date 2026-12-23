@@ -48,7 +48,8 @@ class PdfWorkerService : Service() {
             return
         }
         thread(name = THREAD_NAME) {
-            val problem = runPdfWorker(fromApp.detachFd(), toApp.detachFd(), RustCore.PDFIUM_LIBRARY)
+            // A panic is logged there, without its text. The app sees that the pipes are closed.
+            val problem = runCatching { RustCore.function("run_pdf_worker") { runPdfWorker(fromApp.detachFd(), toApp.detachFd(), RustCore.PDFIUM_LIBRARY) } }.getOrNull()
             if (problem != null) Log.w(SCOPE, "worker: $problem")
         }
     }
