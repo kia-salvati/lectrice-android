@@ -4,11 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-@Suppress("UNCHECKED_CAST")
-private fun cases(file: Map<String, Any?>) = file.getValue("cases") as List<Map<String, Any?>>
-
-private fun Any?.int(): Int = (this as Double).toInt()
-
 /** The web page runs the same cases, on the same two rules. */
 class SharedPlaceCasesTest {
     @Test

@@ -65,6 +65,7 @@ import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.PrepareScope
 import app.lectrice.core.model.ReadAloud
+import app.lectrice.core.model.SleepRules
 import app.lectrice.core.model.SleepTimer
 import app.lectrice.core.model.Voice
 import app.lectrice.core.model.VoiceSampleState
@@ -409,17 +410,15 @@ internal fun SleepChips(sleep: SleepTimer, hasToc: Boolean, onSet: (SleepTimer) 
     val selectedMinutes = (sleep as? SleepTimer.Minutes)?.totalMinutes
     FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ChoiceChip(stringResource(R.string.sleep_off), sleep == SleepTimer.Off, { onSet(SleepTimer.Off) })
-        SLEEP_MINUTES.forEach { minutes ->
+        SleepRules.MINUTES.forEach { minutes ->
             val label = if (minutes == MINUTES_PER_HOUR) stringResource(R.string.sleep_hour) else stringResource(R.string.sleep_minutes, minutes)
-            ChoiceChip(label, selectedMinutes == minutes, { onSet(SleepTimer.Minutes(minutes, minutes * MS_PER_MINUTE)) })
+            ChoiceChip(label, selectedMinutes == minutes, { onSet(SleepRules.ofMinutes(minutes)) })
         }
         ChoiceChip(stringResource(R.string.sleep_end_of_chapter), sleep == SleepTimer.EndOfChapter, { onSet(SleepTimer.EndOfChapter) }, enabled = hasToc)
     }
 }
 
-private val SLEEP_MINUTES = listOf(15, 30, 45, 60)
 private const val MINUTES_PER_HOUR = 60
-private const val MS_PER_MINUTE = 60_000L
 private const val GROUP_PREVIEW = 6
 private const val HALF_SHARE = 0.7f
 private const val DISABLED_ALPHA = 0.6f

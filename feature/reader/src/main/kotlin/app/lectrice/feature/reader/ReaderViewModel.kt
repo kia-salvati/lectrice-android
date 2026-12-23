@@ -25,6 +25,7 @@ import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.Progress
 import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.SettingsStore
+import app.lectrice.core.model.SleepRules
 import app.lectrice.core.model.SleepTimer
 import app.lectrice.core.model.Toc
 import app.lectrice.core.model.Voice
@@ -362,7 +363,7 @@ class ReaderViewModel(
     private fun sleepShort(timer: SleepTimer): String? = when (timer) {
         SleepTimer.Off -> null
         SleepTimer.EndOfChapter -> "End of chapter"
-        is SleepTimer.Minutes -> "${((timer.remainingMs + MS_PER_MINUTE - 1) / MS_PER_MINUTE)} min"
+        is SleepTimer.Minutes -> "${SleepRules.minutesLeft(timer)} min"
     }
 
     private fun sleepSummary(timer: SleepTimer): String = when (timer) {
@@ -525,7 +526,6 @@ class ReaderViewModel(
         const val SMOOTH_LIMIT = 0.9f
         const val PERCENT = 100f
         const val MS_PER_SECOND = 1000L
-        const val MS_PER_MINUTE = 60_000L
         val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
     }
 }

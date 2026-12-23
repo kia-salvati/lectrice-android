@@ -12,6 +12,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -58,6 +59,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.withContext
 
 /**
@@ -108,7 +110,7 @@ class Media3PlaybackController(
     /** The book is set to its audiobook but the file can't be read (file 23 §3.7): nothing plays until it's found. */
     private var audiobookMissing = false
     private var fileSpeedPercent = PERCENT
-    private var sleepJob: Job? = null
+    private val sleep = SleepWatch(SentenceAtPlayer(), scope + Dispatchers.Main, SystemClock::elapsedRealtime) { timer -> mutable.update { it.copy(sleep = timer) } }
     private var statsJob: Job? = null
     private var controllerFuture: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
 
@@ -155,7 +157,7 @@ class Media3PlaybackController(
             saveNow()
             player.pause()
             player.clearMediaItems()
-            setSleep(SleepTimer.Off)
+            sleep.set(SleepTimer.Off)
         }
         scope.launch(Dispatchers.Main) { load(document, sentenceId, play) }
     }
@@ -202,6 +204,8 @@ class Media3PlaybackController(
             speed = speed,
             voiceId = voiceId,
             readAloud = readAloud,
+            // The same book from another source: the timer runs on. Another book has cancelled it.
+            sleep = mutable.value.sleep,
             source = source,
             audiobookMissing = audiobookMissing,
             jumps = memory.jumps,
@@ -331,7 +335,6 @@ class Media3PlaybackController(
     private fun onMoved(change: PlaceChange, from: Int, to: Int) {
         remember(change, from, to)
         if (!player.playWhenReady) saveNow()
-        checkEndOfChapter()
         publish()
     }
 
@@ -361,6 +364,7 @@ class Media3PlaybackController(
         params.rate = speed.rate
         player.playbackParameters = PlaybackParameters(playerRate(speed))
         mutable.update { it.copy(speed = speed) }
+        sleep.decide()
     }
 
     /** The voice for every book from now on; the open one follows through the settings. */
@@ -411,7 +415,7 @@ class Media3PlaybackController(
     /** A voice sample was played: Play after it goes on where the book was. */
     fun onSamplePlayed() = onMain { memory.onSoundChanged() }
 
-    override fun setSleepTimer(timer: SleepTimer) = onMain { setSleep(timer) }
+    override fun setSleepTimer(timer: SleepTimer) = onMain { sleep.set(timer) }
 
     override fun retitle(documentId: String, title: String) = onMain {
         val opened = document?.takeIf { it.id == documentId } ?: return@onMain
@@ -423,7 +427,7 @@ class Media3PlaybackController(
         saveNow()
         player.stop()
         player.clearMediaItems()
-        setSleep(SleepTimer.Off)
+        sleep.set(SleepTimer.Off)
         settleJob?.cancel()
         document = null
         order = null
@@ -472,6 +476,7 @@ class Media3PlaybackController(
         player.removeMediaItems(0, index)
         player.addMediaItems(0, items(kept.before))
         player.addMediaItems(items(kept.after))
+        sleep.decide()
         publish()
     }
 
@@ -540,9 +545,12 @@ class Media3PlaybackController(
                     if (change.dropFromFront > 0) player.removeMediaItems(0, change.dropFromFront)
                 }
             }
-            checkEndOfChapter()
+            sleep.decide()
             publish()
         }
+
+        /** Also when the length of the sentence that plays gets known. */
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) = sleep.look()
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             when (playbackState) {
@@ -583,7 +591,7 @@ class Media3PlaybackController(
             if (player.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) saveNow()
             readAhead.onPlaying(player.playWhenReady)
             if (player.playWhenReady) holdEngine() else releaseEngine()
-            if (isPlaying) startSleepTicker() else sleepJob?.cancel()
+            sleep.onSound(isPlaying)
             publish()
         }
 
@@ -690,64 +698,35 @@ class Media3PlaybackController(
 
     // ---- Sleep timer (file 15) ----------------------------------------------------------------------------------
 
-    private fun setSleep(timer: SleepTimer) {
-        player.pauseAtEndOfMediaItems = false
-        player.volume = 1f
-        mutable.update { it.copy(sleep = timer) }
-        if (timer is SleepTimer.Minutes && player.isPlaying) startSleepTicker() else sleepJob?.cancel()
-        checkEndOfChapter()
-    }
+    private inner class SentenceAtPlayer : SleepingPlayer {
+        override val sentenceLeftMs: Long?
+            get() = if (player.duration == C.TIME_UNSET) null else ((player.duration - player.currentPosition) / player.playbackParameters.speed).toLong().coerceAtLeast(0)
 
-    private fun startSleepTicker() {
-        if (mutable.value.sleep !is SleepTimer.Minutes) return
-        sleepJob?.cancel()
-        sleepJob = scope.launch(Dispatchers.Main) {
-            var last = System.nanoTime()
-            while (true) {
-                delay(SLEEP_TICK_MS)
-                val now = System.nanoTime()
-                val elapsedMs = (now - last) / NANOS_PER_MS
-                last = now
-                val timer = mutable.value.sleep as? SleepTimer.Minutes ?: break
-                val remaining = (timer.remainingMs - elapsedMs).coerceAtLeast(0)
-                mutable.update { it.copy(sleep = timer.copy(remainingMs = remaining)) }
-                if (remaining == 0L) {
-                    player.pauseAtEndOfMediaItems = true
-                    fadeNearItemEnd()
-                }
+        override val nextSentenceId: Int? get() = mutable.value.currentSentenceId?.let { order?.stepFrom(it, 1) }
+
+        /** The chapter's end is the next chapter-level entry. */
+        override val chapterEndSentenceId: Int?
+            get() {
+                val toc = document?.toc ?: return null
+                val location = Toc.location(toc, mutable.value.currentSentenceId) ?: return null
+                return Toc.entryEndSentenceId(toc, location.chapterIndex)
             }
-        }
-    }
 
-    /** End of chapter: pause after the last sentence before the next chapter-level entry. */
-    private fun checkEndOfChapter() {
-        if (mutable.value.sleep != SleepTimer.EndOfChapter) return
-        val opened = document ?: return
-        val built = order ?: return
-        val current = mutable.value.currentSentenceId ?: return
-        val location = Toc.location(opened.toc, current) ?: return
-        val end = Toc.entryEndSentenceId(opened.toc, location.chapterIndex) ?: Int.MAX_VALUE
-        val next = built.stepFrom(current, 1)
-        val lastOfChapter = next == null || next >= end
-        player.pauseAtEndOfMediaItems = lastOfChapter
-        if (lastOfChapter) scope.launch(Dispatchers.Main) { fadeNearItemEnd() }
-    }
+        override var volume: Float
+            get() = player.volume
+            set(value) {
+                player.volume = value
+            }
 
-    /** The last 3 s of the final sentence fade to silence (file 15). */
-    private suspend fun fadeNearItemEnd() {
-        while (player.pauseAtEndOfMediaItems && player.isPlaying) {
-            val left = player.duration - player.currentPosition
-            if (player.duration != C.TIME_UNSET && left in 0..FADE_MS) player.volume = left.toFloat() / FADE_MS
-            delay(FADE_TICK_MS)
-        }
+        override var pausesAfterSentence: Boolean
+            get() = player.pauseAtEndOfMediaItems
+            set(value) {
+                player.pauseAtEndOfMediaItems = value
+            }
     }
 
     private fun sleepStopped() {
-        if (!player.pauseAtEndOfMediaItems) return
-        player.pauseAtEndOfMediaItems = false
-        player.volume = 1f
-        mutable.update { it.copy(sleep = SleepTimer.Off) }
-        sleepJob?.cancel()
+        if (!sleep.hasStopped()) return
         readAhead.onSleepTimerFired()
         // Paused at the end of a sentence that was heard: a later play starts at the next one.
         val current = mutable.value.currentSentenceId ?: return
@@ -790,10 +769,6 @@ class Media3PlaybackController(
         const val BUFFER_FOR_PLAYBACK_MS = 250
         const val BUFFER_AFTER_REBUFFER_MS = 500
         const val STATS_INTERVAL_MS = 30_000L
-        const val SLEEP_TICK_MS = 1_000L
-        const val FADE_MS = 3_000L
-        const val FADE_TICK_MS = 100L
-        const val NANOS_PER_MS = 1_000_000L
         const val TITLE_MAX = 120
         val WHITESPACE = Regex("\\s+")
     }

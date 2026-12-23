@@ -9,6 +9,11 @@ internal fun sharedCases(name: String): Map<String, Any?> {
     return JsonReader(File(folder, name).readText()).value() as Map<String, Any?>
 }
 
+@Suppress("UNCHECKED_CAST")
+internal fun cases(file: Map<String, Any?>, name: String = "cases") = file.getValue(name) as List<Map<String, Any?>>
+
+internal fun Any?.int(): Int = (this as Double).toInt()
+
 /** The JVM tests have no JSON parser of their own (`org.json` is only a stub there); the case files need no more than this. */
 private class JsonReader(private val text: String) {
     private var at = 0
