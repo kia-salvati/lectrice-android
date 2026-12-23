@@ -271,3 +271,50 @@ On the Galaxy S10+, debug build, invented books of 6, 12 and 1,200 pages:
 - a result of Backup after Settings was left; the made-up lock state (Chapters, More and a set bookmark ask to unlock; `setShowWhenLocked` with each sheet and viewer open); "Save as…" over a longer older file;
 - the new things on a screen: "Back", the sleep timer's end and fade (15 minutes and the chapter), the line and the message about damaged books and their repair, the question before a removal;
 - the real lock screen, by the user, as before.
+
+## After test round 13
+
+**P13-1, "Export audiobook" did nothing after "Listen from this file".** The wish to close the page was a flag in the page's state, and nobody took it back. That view model lives as long as the book is open, so every page opened
+later found the flag and closed at once. A test shows it. Now it is an event (`closeRequests`): it reaches the page that is open, and none that comes later, also when the person left before the file was linked.
+Looked at, the same kind of flag: messages and `lookAt` are taken back (`messageShown`, `looked`), `followRequest` is a counter. Nothing else.
+
+**With the desktop's small faults, same rules here**
+
+| Report 13 | Here |
+|---|---|
+| D13-2 a second removal ended the first's Undo | the same rule, written in file 21. Now all of them can be brought back ("Removed 2 books." and "Undo all"), and each removal starts the 8 s again. Going to the background still deletes them. |
+| – found with it | the snackbar offered Undo although the books were deleted already (Home and back within 8 s); it follows `RemovalController.pending` now. Read in the code, not seen: the controller's own timer cancelled itself in the middle of the delete; it starts the delete elsewhere now. |
+| D13-3 numbers of a restore, and an empty library that says nothing | the same texts as the page; new binding `count_waiting` |
+| D13-4 damaged copy of the PDF, "Try again" that can't help | the same texts and rule |
+| D13-5 a bookmark on a full phone | "Your phone is out of space." now says that the change wasn't saved, and what helps; the rename dialog, too |
+
+**The sentence in the phone's system log (P13-2, Q13-2).** Lectrice hands Android a title for each sentence (`Media3PlaybackController.item`): with "Sentence on the lock screen" on, the sentence, cut to 120 characters; off, the
+section's title. Android passes it to everything that shows media controls. Measured on the S10+ (Android 12), 25 s of an invented book each:
+
+| "Sentence on the lock screen" | Lines of the system log with a sentence | Lines with the book's title |
+|---|---|---|
+| on (as delivered) | 36, all from `com.android.systemui`, tags `FaceWidgetNotificationControllerWrapper`, `FaceWidgetMusicViewModel`, `FaceWidgetMusicPageObserver` (level D) | 25, the same program |
+| off | 0; the section's title instead | 7, the same program |
+
+- The setting is what decides it. Lectrice itself writes neither.
+- Android has no mark "don't log this" for media titles, and the lock screen can only show what it is handed. So nothing can be done on our side without losing the feature. Other apps can't read that log; it is seen over USB debugging
+  and goes into a bug report that the owner makes.
+- For the user to decide: leave it (then R9.2 should say "Lectrice's own logs"), have the setting off at first, or add half a sentence to its description.
+
+**Checked on the Galaxy S10+** (debug app, invented books of 2 and 24 pages, volume 0)
+- P13-1: a finished export, "Listen from this file", the sheet again, "Export audiobook": the page opens and stays.
+- Two books removed within seconds: "Removed 2 books.", "Undo all", both back; removed again, both gone after 8 s. Home and back within the 8 s: no Undo for a book that is deleted.
+- With the phone's library put aside: a backup with two unknown books: "1 book waits…", "1 book had no place, bookmark or name to bring back", the line in the empty library, and it goes when the PDF is added.
+- A cut copy of a PDF: the new text, no "Try again"; adding the PDF repairs it.
+
+**Of the checks left open before**
+- A cut `meta.json` and a cut `document.json`: the line in the library, the message on opening, both repaired by adding the PDF.
+- The question before a removal names the bookmarks, the name and the exported audiobook.
+- "Save as…" over a file of 9 MB: afterwards it is the export, byte for byte (2.5 MB).
+- A made-up lock (temporary build): Chapters and More ask to unlock; setting a bookmark, speed and sleep don't.
+- "Back to p. 1" after a jump to a chapter; after "Back" nothing is offered. The sleep timer of 15 minutes stopped after 904 s, paused.
+
+**Still open on a phone:** a result of Backup after Settings was left (my script couldn't leave the page in time), taking a bookmark away under the made-up lock, `setShowWhenLocked` with each viewer, the sound of the fade (the volume
+was 0), a bookmark or a name on a full phone (the texts are in the tests), and by the user the real lock screen.
+
+Gates: 313 JVM tests, `lectrice-ffi` tests, clippy, fmt, lint (0 errors) in every module touched.
