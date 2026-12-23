@@ -343,8 +343,8 @@ private fun rememberFoundWords(foldedQuery: String, text: () -> String): List<Te
 private fun AnnotatedString.Builder.underline(found: List<TextSpan>) = found.forEach { addStyle(SpanStyle(textDecoration = TextDecoration.Underline), it.start, it.end) }
 
 /**
- * What holding a sentence offers, and the pages that start in the text, for TalkBack. A paragraph is one stop there, so each of its sentences has its own two actions,
- * told apart by its first words.
+ * What holding a sentence offers, and the pages that start in the text, for TalkBack. A paragraph is one stop there, so each of its
+ * sentences has its own two actions, told apart by its first words.
  */
 @Composable
 private fun rememberSentenceActions(sentences: List<ReaderSentence>, marked: Set<Int>, handlers: ReaderTextHandlers, chips: Collection<PageChip> = emptyList()): () -> List<CustomAccessibilityAction> {
