@@ -6,6 +6,7 @@ import app.lectrice.core.model.BackupNotSaved
 import app.lectrice.core.model.BackupRepository
 import app.lectrice.core.model.BackupSettings
 import app.lectrice.core.model.BackupSummary
+import app.lectrice.core.model.DocumentOverview
 import app.lectrice.core.model.DocumentSummary
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
@@ -37,7 +38,7 @@ class BackupWorkTest {
     private val backups = FakeBackups()
     private val player = FakePlayer()
     private val library = object : LibraryRepository by unused() {
-        override suspend fun summary(documentId: String) = DocumentSummary(documentId, "Lamps", "lamps.pdf", 1, 1, 1, 0, 0, null)
+        override suspend fun overview(documentId: String) = DocumentOverview(DocumentSummary(documentId, "Lamps", "lamps.pdf", 1, 1, 0, 0, null), isOutdated = false)
     }
 
     private fun TestScope.viewModel(work: CoroutineScope = backgroundScope) = BackupWork(backups, settings, library, player, work)

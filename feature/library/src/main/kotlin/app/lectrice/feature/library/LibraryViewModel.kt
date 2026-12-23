@@ -86,8 +86,13 @@ class LibraryViewModel(
         viewModelScope.launch { voice.state.collect { voiceState -> state.update { it.copy(banner = banner(voiceState)) } } }
         viewModelScope.launch {
             notices.notice.collect { notice ->
-                if (notice == LibraryNotice.BookGone) state.update { it.copy(snackbar = LibrarySnackbar.BookGone) }
-                notice?.let(notices::consume)
+                val snackbar = when (notice) {
+                    null -> return@collect
+                    LibraryNotice.BookGone -> LibrarySnackbar.BookGone
+                    LibraryNotice.BookDamaged -> LibrarySnackbar.BookDamaged
+                }
+                state.update { it.copy(snackbar = snackbar) }
+                notices.consume(notice)
             }
         }
         viewModelScope.launch {
@@ -104,7 +109,10 @@ class LibraryViewModel(
     fun reload() {
         loadJob?.cancel()
         summaries.clear()
-        loadJob = viewModelScope.launch { loadPage(offset = 0) }
+        loadJob = viewModelScope.launch {
+            loadPage(offset = 0)
+            suspendRunCatching { library.listDamaged() }.onSuccess { books -> state.update { it.copy(damaged = DamagedLine.of(books)) } }
+        }
     }
 
     override fun loadMore() {
@@ -160,7 +168,8 @@ class LibraryViewModel(
     private fun fillCard(summary: DocumentSummary) {
         viewModelScope.launch {
             // Loading an outdated book cleans it again, which takes long: that waits until the person opens it.
-            if (summary.cleanerVersion < (suspendRunCatching { library.currentCleanerVersion() }.getOrNull() ?: return@launch)) return@launch
+            val overview = suspendRunCatching { library.overview(summary.id) }.getOrNull()
+            if (overview == null || overview.isOutdated) return@launch
             val document = suspendRunCatching { library.getDocument(summary.id, markOpened = false) }.getOrNull() ?: return@launch
             val speed = settings.settings.value.speed
             val order = PlaybackOrder(library.playbackOrder(summary.id, settings.settings.value.readAloud), document)

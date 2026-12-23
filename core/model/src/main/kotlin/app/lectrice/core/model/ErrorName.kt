@@ -21,6 +21,7 @@ enum class ErrorName(val code: Int) {
     ImageNotFound(1103),
     PageNotFound(1104),
     TooManyBookmarks(1105),
+    DocumentDamaged(1106),
     VoiceUnknown(2001),
     SpeechEngineUnavailable(2002),
     SpeechSynthesisFailed(2003),

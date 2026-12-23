@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::{Duration, Instant};
 
-use lectrice_app::documents::{GetDocumentArgs, GetFigureImageArgs, ImportPdfArgs, SaveReadingPositionArgs};
+use lectrice_app::documents::{DocumentOverview, GetDocumentArgs, GetFigureImageArgs, ImportPdfArgs, SaveReadingPositionArgs};
 use lectrice_app::exports::{EstimateAudioExportArgs, MarkExportSavedArgs, PauseAudioExportArgs, StartAudioExportArgs};
 use lectrice_app::library::PurgeRemovedDocumentsArgs;
 use lectrice_app::services::{Services, delete_unfinished_at_start, purge_removed_at_start};
@@ -28,8 +28,8 @@ use crate::helper::{HelperConfig, HelperLink, HelperListener, HelperStateRecord,
 use crate::log_bridge::{self, LogSink};
 use crate::pdf_worker::PdfWorkerHost;
 use crate::records::{
-    CoreConfig, DocumentRecord, DocumentSummaryRecord, EngineConfig, EngineStatus, EvictionRecord, ImportResult, PurgeReportRecord, ReadAloudRecord, SpeakArgs,
-    SpeechStatsRecord, SpokenAudio, StorageUsageRecord, SummaryPage, VoiceList,
+    CoreConfig, DamagedBookRecord, DocumentOverviewRecord, DocumentRecord, DocumentSummaryRecord, EngineConfig, EngineStatus, EvictionRecord, ImportResult,
+    PurgeReportRecord, ReadAloudRecord, SpeakArgs, SpeechStatsRecord, SpokenAudio, StorageUsageRecord, SummaryPage, VoiceList,
 };
 
 const TARGET: &str = "lectrice_ffi";
@@ -198,11 +198,9 @@ impl LectriceCore {
         Ok(self.services().documents.figure_image.run(&self.context(), args)?)
     }
 
-    /// One book's summary (to tell whether opening it will clean it again first), without opening it.
-    pub fn document_summary(&self, document_id: String) -> CoreResult<DocumentSummaryRecord> {
-        let id = DocumentId::parse(&document_id)?;
-        let summary = self.storage.library.find_summary(&id)?.ok_or_else(|| AppError::new(ErrorName::DocumentNotFound))?;
-        Ok(summary.into())
+    /// One book's summary, and whether opening it will clean it again first, without opening it.
+    pub fn document_overview(&self, document_id: String) -> CoreResult<DocumentOverviewRecord> {
+        Ok(self.services().documents.summary.run(&self.context(), DocumentId::parse(&document_id)?)?.into())
     }
 
     /// The sentence ids the player reads, in order (the same order as the read-ahead).
@@ -261,15 +259,15 @@ impl LectriceCore {
         Ok(self.services().documents.list_recent.run(&self.context(), options)?.into())
     }
 
+    /// The books that `list_recent` leaves out because their saved data is damaged. Importing the PDF of one again repairs it.
+    pub fn list_damaged(&self) -> CoreResult<Vec<DamagedBookRecord>> {
+        Ok(self.services().documents.list_damaged.run(&self.context(), ())?.into_iter().map(DamagedBookRecord::from).collect())
+    }
+
     /// `listened`: the sentence was being read aloud, so the core keeps this moment; `false`: the person moved there.
     pub fn save_position(&self, document_id: String, sentence_id: u32, listened: bool) -> CoreResult<()> {
         let args = SaveReadingPositionArgs { id: DocumentId::parse(&document_id)?, sentence_id: SentenceId(sentence_id), listened };
         Ok(self.services().documents.save_position.run(&self.context(), args)?)
-    }
-
-    /// A summary older than this is cleaned again when it is opened.
-    pub fn current_cleaner_version(&self) -> u32 {
-        self.services().documents.current_cleaner_version()
     }
 
     /// Hides the book at once; `purge_removed` deletes it for good (after the undo window, or at the next start).
@@ -630,16 +628,16 @@ impl LectriceCore {
     }
 
     /// The saved document without marking it opened; `None` when it must be opened through the use case (asked to
-    /// mark it, or saved by an older cleaner).
+    /// mark it, or it is outdated).
     fn peek_document(&self, id: &DocumentId, mark_opened: bool) -> CoreResult<Option<DocumentRecord>> {
         if mark_opened {
             return Ok(None);
         }
-        let summary = self.storage.library.find_summary(id)?.ok_or_else(|| AppError::new(ErrorName::DocumentNotFound))?;
-        let document = self.storage.library.find(id)?.ok_or_else(|| AppError::new(ErrorName::DocumentNotFound))?;
-        if document.cleaner_version < self.current_cleaner_version() {
+        let DocumentOverview { summary, is_outdated } = self.services().documents.summary.run(&self.context(), id.clone())?;
+        if is_outdated {
             return Ok(None);
         }
+        let document = self.storage.library.find(id)?.ok_or_else(|| AppError::new(ErrorName::DocumentNotFound))?;
         Ok(Some(DocumentRecord::new(document, summary.last_sentence_id, summary.listened_at)))
     }
 

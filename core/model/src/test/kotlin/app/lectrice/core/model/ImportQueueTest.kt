@@ -116,6 +116,6 @@ private class ImportingLibrary : LibraryRepository by NotUsed {
         } else {
             withContext(NonCancellable) { finish.await() }
         }
-        return ImportResult(DocumentSummary("id", "Paper boats", info.displayName, 1, 1, 1, 0, 0, null), alreadyInLibrary = false)
+        return ImportResult(DocumentSummary("id", "Paper boats", info.displayName, 1, 1, 0, 0, null), alreadyInLibrary = false)
     }
 }

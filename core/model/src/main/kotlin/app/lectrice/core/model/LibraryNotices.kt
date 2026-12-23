@@ -4,7 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-enum class LibraryNotice { BookGone }
+enum class LibraryNotice { BookGone, BookDamaged }
 
 /** What another screen tells the library as it goes back to it; shown once, as a snackbar. */
 class LibraryNotices {

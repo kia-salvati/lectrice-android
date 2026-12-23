@@ -19,8 +19,11 @@ interface LibraryRepository {
     /** The file of one figure (PNG or JPEG), named by [FigureImage.id]. */
     suspend fun figureImage(documentId: String, imageId: String): ByteArray
 
-    /** The book's summary without opening it (to know whether opening re-cleans it). */
-    suspend fun summary(documentId: String): DocumentSummary
+    /** Without opening the book. */
+    suspend fun overview(documentId: String): DocumentOverview
+
+    /** The books that [listRecent] leaves out. */
+    suspend fun listDamaged(): List<DamagedBook>
 
     /** The ids the player reads, in order (core `playback_order`). */
     suspend fun playbackOrder(documentId: String, readAloud: ReadAloud): List<Int>
@@ -30,8 +33,6 @@ interface LibraryRepository {
 
     /** Gives the book a name of its own, or its PDF's name back (null). `RequestInvalid`: there is nothing to see in it. */
     suspend fun rename(documentId: String, title: String?): DocumentSummary
-
-    suspend fun currentCleanerVersion(): Int
 
     suspend fun removeDocument(documentId: String)
 

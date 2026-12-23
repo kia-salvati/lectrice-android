@@ -7,6 +7,8 @@ import app.lectrice.core.model.AudiobookRepository
 import app.lectrice.core.model.Block
 import app.lectrice.core.model.BlockKind
 import app.lectrice.core.model.Document
+import app.lectrice.core.model.DamagedBook
+import app.lectrice.core.model.DocumentOverview
 import app.lectrice.core.model.DocumentSummary
 import app.lectrice.core.model.DocumentUsage
 import app.lectrice.core.model.ErrorName
@@ -17,6 +19,7 @@ import app.lectrice.core.model.ImportResult
 import app.lectrice.core.model.IncomingFiles
 import app.lectrice.core.model.IncomingKind
 import app.lectrice.core.model.LectriceError
+import app.lectrice.core.model.LibraryNotice
 import app.lectrice.core.model.LibraryNotices
 import app.lectrice.core.model.LibraryRepository
 import app.lectrice.core.model.PdfInfo
@@ -60,6 +63,7 @@ class LibraryViewModelTest {
     private val settings = FakeSettings()
     private val incoming = IncomingFiles()
     private val navigation = FakeNavigation()
+    private val notices = LibraryNotices()
     private val retitled = mutableListOf<Pair<String, String>>()
 
     @Before
@@ -81,7 +85,7 @@ class LibraryViewModelTest {
         }
         val model = LibraryViewModel(
             library, playback, ImportQueue(library, backgroundScope), RemovalController(library, playback, settings, backgroundScope), settings, voice,
-            navigation, FakeAudiobooks, incoming, LibraryNotices(), exports, now = { 0L },
+            navigation, FakeAudiobooks, incoming, notices, exports, now = { 0L },
         )
         advanceUntilIdle()
         return model
@@ -158,12 +162,37 @@ class LibraryViewModelTest {
     @Test
     fun `an outdated book is not cleaned again just to fill its card`() = runTest(dispatcher) {
         library.lastSentenceId = 3
-        library.currentVersion = 2
+        library.isOutdated = true
 
         val model = viewModel()
 
         assertEquals(BOOK, model.uiState.value.continueCard!!.documentId)
         assertEquals(0, library.opened)
+    }
+
+    @Test
+    fun `books that can't be listed are named with the PDF to add, until they are repaired`() = runTest(dispatcher) {
+        library.damaged = listOf(DamagedBook("d1", "The Ferry", "ferry.pdf"))
+        val model = viewModel()
+        assertEquals(DamagedLine(1, "The Ferry", listOf("ferry.pdf")), model.uiState.value.damaged)
+
+        library.damaged = List(5) { DamagedBook("d$it", "Book $it", "$it.pdf".takeIf { _ -> it > 0 }) }
+        model.reload()
+        advanceUntilIdle()
+        assertEquals(DamagedLine(5, null, listOf("1.pdf", "2.pdf", "3.pdf")), model.uiState.value.damaged)
+
+        library.damaged = emptyList()
+        model.reload()
+        advanceUntilIdle()
+        assertNull(model.uiState.value.damaged)
+    }
+
+    @Test
+    fun `a book with damaged data that couldn't be opened says how to repair it`() = runTest(dispatcher) {
+        val model = viewModel()
+        notices.post(LibraryNotice.BookDamaged)
+        advanceUntilIdle()
+        assertEquals(LibrarySnackbar.BookDamaged to null, model.uiState.value.snackbar to notices.notice.value)
     }
 
     @Test
@@ -258,7 +287,7 @@ class LibraryViewModelTest {
         assertEquals(ErrorName.PdfInvalid, model.uiState.value.importError?.name)
         model.messageSeen()
 
-        library.importEnds!!.complete(ImportResult(DocumentSummary(BOOK, "Paper boats", "boats.pdf", 1, 1, 1, 0, 0, null), alreadyInLibrary = false))
+        library.importEnds!!.complete(ImportResult(DocumentSummary(BOOK, "Paper boats", "boats.pdf", 1, 1, 0, 0, null), alreadyInLibrary = false))
         runCurrent()
 
         assertEquals(listOf(BOOK), navigation.opened)
@@ -324,7 +353,8 @@ private inline fun <reified T : Any> unused(): T =
 
 private class FakeLibrary : LibraryRepository by unused() {
     var lastSentenceId: Int? = null
-    var currentVersion = 1
+    var isOutdated = false
+    var damaged = emptyList<DamagedBook>()
     var opened = 0
     /** Without it, no book can be opened. */
     var document: Document? = null
@@ -332,7 +362,7 @@ private class FakeLibrary : LibraryRepository by unused() {
     val names = mutableListOf<String?>()
     var renameFails: ErrorName? = null
 
-    private fun book(title: String = "Copper Lamps") = DocumentSummary(BOOK, title, "lamps.pdf", 1, 100, 1, 0, 0, lastSentenceId, pdfTitle = "Copper Lamps")
+    private fun book(title: String = "Copper Lamps") = DocumentSummary(BOOK, title, "lamps.pdf", 1, 100, 0, 0, lastSentenceId, pdfTitle = "Copper Lamps")
     override suspend fun rename(documentId: String, title: String?): DocumentSummary {
         renameFails?.let { throw LectriceError(it) }
         names += title
@@ -347,7 +377,8 @@ private class FakeLibrary : LibraryRepository by unused() {
         listed++
         return SummaryPage(listOf(book()), 1, limit, offset)
     }
-    override suspend fun currentCleanerVersion() = currentVersion
+    override suspend fun overview(documentId: String) = DocumentOverview(book(), isOutdated)
+    override suspend fun listDamaged() = damaged
     override suspend fun getDocument(documentId: String, markOpened: Boolean): Document {
         opened++
         return document ?: throw LectriceError(ErrorName.DocumentNotFound)

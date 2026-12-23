@@ -53,13 +53,23 @@ data class DocumentSummary(
     val sourceFileName: String,
     val pageCount: Int,
     val sentenceCount: Int,
-    val cleanerVersion: Int,
     val addedAtEpochS: Long,
     val lastOpenedAtEpochS: Long,
     val lastSentenceId: Int?,
     val pdfTitle: String = title,
     /** See [Document.listenedAtMs]. */
     val listenedAtMs: Long? = null,
+)
+
+/** [isOutdated]: opening the book cleans it again first, which takes seconds. Only the core can tell. */
+data class DocumentOverview(val summary: DocumentSummary, val isOutdated: Boolean)
+
+/** A book the library can't list, because its saved data is damaged. Adding its PDF again repairs it. */
+data class DamagedBook(
+    val id: String,
+    /** What is damaged can be what the book was called, too. */
+    val title: String?,
+    val sourceFileName: String?,
 )
 
 data class SummaryPage(val items: List<DocumentSummary>, val total: Int, val limit: Int, val offset: Int)

@@ -30,6 +30,15 @@
     <string name="library_banner_try_again">Try again</string>
     <string name="library_list_failed">Something went wrong.</string>
 
+    <string name="library_damaged">“%1$s” can’t be read. Add “%2$s” again to repair it.</string>
+    <string name="library_damaged_no_file">“%1$s” can’t be read. Add its PDF again to repair it.</string>
+    <string name="library_damaged_no_title">One book can’t be read. Add “%1$s” again to repair it.</string>
+    <string name="library_damaged_nameless">One book can’t be read. Add its PDF again to repair it.</string>
+    <string name="library_damaged_many">Some books can’t be read. Add their PDFs again to repair them.</string>
+    <string name="library_damaged_many_files">Some books can’t be read. Add their PDFs again to repair them: %1$s.</string>
+    <string name="library_damaged_many_more">Some books can’t be read. Add their PDFs again to repair them: %1$s and others.</string>
+    <string name="library_damaged_file">“%1$s”</string>
+
     <string name="library_error_title">Can’t read this PDF</string>
     <string name="library_error_no_text">“%1$s” is a scanned image with no text inside, so there’s nothing to read aloud. Lectrice can’t read scans yet.</string>
     <string name="library_error_encrypted">“%1$s” is password-protected. Save an unprotected copy in another app and try again.</string>
@@ -56,6 +65,7 @@
     <string name="library_snack_audiobook_foreign">This audiobook wasn’t made by Lectrice, so it can’t follow the text. Playing it comes in a later version.</string>
 
     <string name="library_snack_book_gone">That book isn’t in the library any more.</string>
+    <string name="library_snack_book_damaged">This book’s saved data is damaged. Add its PDF again to repair it.</string>
     <string name="library_snack_imports_full">Too many files are waiting. Try again when these are done.</string>
 
     <string name="incoming_title_pdf">Import “%1$s”?</string>

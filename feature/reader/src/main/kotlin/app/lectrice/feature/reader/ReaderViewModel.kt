@@ -114,8 +114,7 @@ class ReaderViewModel(
 
     private suspend fun open() {
         try {
-            val summary = library.summary(documentId)
-            if (summary.cleanerVersion < library.currentCleanerVersion()) state.update { it.copy(content = ReaderContent.Recleaning) }
+            if (library.overview(documentId).isOutdated) state.update { it.copy(content = ReaderContent.Recleaning) }
             val opened = library.getDocument(documentId, markOpened = true)
             val readAloud = settings.settings.value.readAloud
             val ids = library.playbackOrder(documentId, readAloud)
@@ -137,8 +136,12 @@ class ReaderViewModel(
             viewModelScope.launch { pages.view.collect { page -> state.update { it.copy(page = page) } } }
             publishPrepare()
         } catch (error: LectriceError) {
-            if (error.name == ErrorName.DocumentNotFound) navigation.backToLibrary(ReaderMessage.BookGone)
-            else state.update { it.copy(content = ReaderContent.Failed(error.name)) }
+            when (error.name) {
+                ErrorName.DocumentNotFound -> navigation.backToLibrary(ReaderMessage.BookGone)
+                // The library is where its PDF is added again.
+                ErrorName.DocumentDamaged -> navigation.backToLibrary(ReaderMessage.BookDamaged)
+                else -> state.update { it.copy(content = ReaderContent.Failed(error.name)) }
+            }
         }
     }
 

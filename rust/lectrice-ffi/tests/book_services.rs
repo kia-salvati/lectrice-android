@@ -4,8 +4,9 @@ use std::ops::Deref;
 use std::path::Path;
 use std::sync::Arc;
 
+use lectrice_domain::cleaning::CLEANER_VERSION;
 use lectrice_domain::document::{Block, BlockKind, Document, DocumentMeta, Sentence};
-use lectrice_domain::{Clock, DocumentId, DocumentWriter, SentenceId};
+use lectrice_domain::{Clock, DocumentId, DocumentWriter, FailedUpdate, SentenceId, Timestamp};
 use lectrice_ffi::{BackupDeviceRecord, BackupSettingsRecord, CancelSignal, CoreConfig, CoreError, CoreResult, LectriceCore, LogLevel, LogSink};
 use lectrice_infra::{FsDocumentRepository, SystemClock};
 use tempfile::TempDir;
@@ -23,6 +24,10 @@ fn book_id() -> String {
 }
 
 fn save_book(data_dir: &Path) {
+    save_book_as(data_dir, u32::MAX, &DocumentMeta::added(SystemClock.now()));
+}
+
+fn save_book_as(data_dir: &Path, cleaner_version: u32, meta: &DocumentMeta) {
     let id = DocumentId::parse(&book_id()).unwrap();
     let sentences = (0u32..).zip(TEXTS).map(|(id, text)| Sentence { id: SentenceId(id), text: text.into(), page_index: 1, speech_text: None }).collect();
     let document = Document {
@@ -30,12 +35,12 @@ fn save_book(data_dir: &Path) {
         title: "The Quay".into(),
         source_file_name: "quay.pdf".into(),
         page_count: 3,
-        cleaner_version: u32::MAX,
+        cleaner_version,
         pages: Vec::new(),
         toc: Vec::new(),
         blocks: vec![Block { id: 0, kind: BlockKind::Paragraph, level: None, page_index: 1, spoken: true, text: None, sentences, cue: None, image: None }],
     };
-    FsDocumentRepository::new(data_dir).save(&document, b"%PDF-invented", &DocumentMeta::added(SystemClock.now())).unwrap();
+    FsDocumentRepository::new(data_dir).save(&document, b"%PDF-invented", meta).unwrap();
 }
 
 /// The core and its folders, which go with it.
@@ -53,11 +58,17 @@ impl Deref for Phone {
 }
 
 fn phone(has_book: bool) -> Phone {
+    phone_with(|data_dir| {
+        if has_book {
+            save_book(data_dir);
+        }
+    })
+}
+
+fn phone_with(fill: impl FnOnce(&Path)) -> Phone {
     let work = tempfile::tempdir().unwrap();
     let data_dir = work.path().join("data");
-    if has_book {
-        save_book(&data_dir);
-    }
+    fill(&data_dir);
     let config = CoreConfig {
         data_dir: data_dir.display().to_string(),
         cache_dir: work.path().join("cache").display().to_string(),
@@ -102,11 +113,50 @@ fn a_place_that_was_heard_keeps_its_time_and_a_move_takes_it_away() {
     let heard = core.get_document(book_id(), false, None).unwrap();
     assert_eq!(heard.last_sentence_id, Some(2));
     assert!(heard.listened_at_epoch_ms.is_some_and(|at| (before..=SystemClock.now().timestamp_millis()).contains(&at)));
-    assert_eq!(core.document_summary(book_id()).unwrap().listened_at_epoch_ms, heard.listened_at_epoch_ms);
+    assert_eq!(core.document_overview(book_id()).unwrap().summary.listened_at_epoch_ms, heard.listened_at_epoch_ms);
 
     core.save_position(book_id(), 3, false).unwrap();
     let moved = core.get_document(book_id(), true, None).unwrap();
     assert_eq!((moved.last_sentence_id, moved.listened_at_epoch_ms), (Some(3), None));
+}
+
+fn meta_opened_at(epoch_s: i64) -> DocumentMeta {
+    DocumentMeta::added(Timestamp::from_timestamp(epoch_s, 0).unwrap())
+}
+
+#[test]
+fn a_book_whose_update_failed_is_not_outdated_and_looking_at_it_does_not_open_it() {
+    let failed_update = Some(FailedUpdate { cleaner_version: CLEANER_VERSION, tries: u32::MAX });
+    let failed = phone_with(|data_dir| save_book_as(data_dir, 1, &DocumentMeta { failed_update, ..meta_opened_at(1_700_000_000) }));
+    assert!(!failed.document_overview(book_id()).unwrap().is_outdated);
+    assert_eq!(failed.get_document(book_id(), false, None).unwrap().title, "The Quay");
+    assert_eq!(failed.document_overview(book_id()).unwrap().summary.last_opened_at_epoch_s, 1_700_000_000);
+
+    let untried = phone_with(|data_dir| save_book_as(data_dir, 1, &meta_opened_at(1_700_000_000)));
+    assert!(untried.document_overview(book_id()).unwrap().is_outdated);
+}
+
+#[test]
+fn damaged_data_is_named_and_the_library_lists_what_it_leaves_out() {
+    let folder = |data_dir: &Path| data_dir.join("library").join(book_id());
+    let cut = |file: std::path::PathBuf| {
+        let bytes = std::fs::read(&file).unwrap();
+        std::fs::write(&file, &bytes[..bytes.len() / 2]).unwrap();
+    };
+    let no_text = phone_with(|data_dir| {
+        save_book(data_dir);
+        cut(folder(data_dir).join("document.json"));
+    });
+    assert_eq!(error_of(no_text.get_document(book_id(), true, None)), "DocumentDamaged");
+    assert_eq!((no_text.list_recent(10, 0).unwrap().total, no_text.list_damaged().unwrap().len()), (1, 0));
+
+    let no_meta = phone_with(|data_dir| {
+        save_book(data_dir);
+        std::fs::write(folder(data_dir).join("meta.json"), b"{").unwrap();
+    });
+    let damaged = no_meta.list_damaged().unwrap();
+    assert_eq!(no_meta.list_recent(10, 0).unwrap().total, 0);
+    assert_eq!((damaged.len(), damaged[0].title.as_deref(), damaged[0].source_file_name.as_deref()), (1, Some("The Quay"), Some("quay.pdf")));
 }
 
 #[test]
@@ -162,6 +212,8 @@ fn settings() -> BackupSettingsRecord {
         text_size: Some(22),
         theme: Some("black".into()),
         step_back: Some(false),
+        stay_awake: Some(false),
+        letter_keys: Some(true),
     }
 }
 
@@ -212,8 +264,6 @@ fn a_file_that_is_no_backup_or_a_newer_one_is_refused_by_name() {
 #[test]
 fn a_page_outside_the_book_and_a_worker_that_does_not_start_are_named_errors() {
     let core = phone(true);
-        stay_awake: Some(false),
-        letter_keys: Some(true),
     let page = |index| error_of(core.page_image(book_id(), index, lectrice_ffi::PageImageSize::Fit, None));
     assert_eq!((page(0), page(4)), ("PageNotFound".into(), "PageNotFound".into()));
     assert_eq!(page(1), "PdfReaderMissing");

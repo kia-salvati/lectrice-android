@@ -294,6 +294,9 @@ sealed interface ReaderMessage {
 
     data object BookGone : ReaderMessage
 
+    /** Adding its PDF again repairs it. */
+    data object BookDamaged : ReaderMessage
+
     data class SentenceSkipped(val name: ErrorName) : ReaderMessage
 
     /**

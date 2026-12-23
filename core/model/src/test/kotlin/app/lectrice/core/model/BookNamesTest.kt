@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class BookNamesTest {
-    private fun book(title: String, pdfTitle: String) = DocumentSummary("d", title, "boats.pdf", 1, 1, 1, 0, 0, null, pdfTitle)
+    private fun book(title: String, pdfTitle: String) = DocumentSummary("d", title, "boats.pdf", 1, 1, 0, 0, null, pdfTitle)
 
     @Test
     fun `a typed name is asked for only when it changes something`() {

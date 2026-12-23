@@ -3,6 +3,8 @@ package app.lectrice.feature.reader
 import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.ComputerHelperRepository
 import app.lectrice.core.model.Document
+import app.lectrice.core.model.DamagedBook
+import app.lectrice.core.model.DocumentOverview
 import app.lectrice.core.model.DocumentSummary
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.FoundComputer
@@ -99,9 +101,16 @@ class ReaderViewModelTest {
 
     @Test
     fun `a book that is gone sends the reader back to the library with the reason`() = runTest(dispatcher) {
-        viewModel(library = FakeLibrary(document, missing = true))
+        viewModel(library = FakeLibrary(document, failure = ErrorName.DocumentNotFound))
 
         assertEquals(listOf<ReaderMessage?>(ReaderMessage.BookGone), navigation.backs)
+    }
+
+    @Test
+    fun `a book with damaged data says so in the library, where its PDF is added again`() = runTest(dispatcher) {
+        viewModel(library = FakeLibrary(document, failure = ErrorName.DocumentDamaged))
+
+        assertEquals(listOf<ReaderMessage?>(ReaderMessage.BookDamaged), navigation.backs)
     }
 
     @Test
@@ -328,18 +337,18 @@ private class RecordingNavigation : ReaderNavigation {
     override fun openComputerHelper() = Unit
 }
 
-private class FakeLibrary(private val document: Document, private val missing: Boolean = false, private val silent: Set<Int> = emptySet()) : LibraryRepository {
-    private val summary = DocumentSummary(document.id, document.title, "invented.pdf", document.pageCount, 6, document.cleanerVersion, 0, 0, null)
+private class FakeLibrary(private val document: Document, private val failure: ErrorName? = null, private val silent: Set<Int> = emptySet()) : LibraryRepository {
+    private val summary = DocumentSummary(document.id, document.title, "invented.pdf", document.pageCount, 6, 0, 0, null)
     override suspend fun listRecent(limit: Int, offset: Int) = SummaryPage(listOf(summary), 1, limit, offset)
     override suspend fun describe(source: PdfSource) = PdfInfo("invented.pdf", null)
     override suspend fun importPdf(source: PdfSource, info: PdfInfo) = ImportResult(summary, alreadyInLibrary = false)
     override suspend fun figureImage(documentId: String, imageId: String): ByteArray = if (imageId == GONE_IMAGE) throw LectriceError(ErrorName.ImageNotFound) else byteArrayOf(7)
-    override suspend fun getDocument(documentId: String, markOpened: Boolean): Document = if (missing) throw LectriceError(ErrorName.DocumentNotFound) else document
-    override suspend fun summary(documentId: String) = if (missing) throw LectriceError(ErrorName.DocumentNotFound) else summary
+    override suspend fun getDocument(documentId: String, markOpened: Boolean): Document = failure?.let { throw LectriceError(it) } ?: document
+    override suspend fun overview(documentId: String) = DocumentOverview(summary, isOutdated = false)
+    override suspend fun listDamaged() = emptyList<DamagedBook>()
     override suspend fun playbackOrder(documentId: String, readAloud: ReadAloud) = (0 until 6) - silent
     override suspend fun savePosition(documentId: String, sentenceId: Int, listened: Boolean) = Unit
     override suspend fun rename(documentId: String, title: String?) = summary
-    override suspend fun currentCleanerVersion() = document.cleanerVersion
     override suspend fun removeDocument(documentId: String) = Unit
     override suspend fun restoreDocument(documentId: String) = summary
     override suspend fun purgeRemoved(deleteExportsFor: List<String>) = Unit

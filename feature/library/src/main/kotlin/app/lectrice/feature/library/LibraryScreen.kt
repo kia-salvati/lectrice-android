@@ -103,7 +103,7 @@ fun LibraryScreen(state: LibraryUiState, actions: LibraryActions, onPickPdf: () 
         }
     }
     Box(Modifier.fillMaxSize().background(c.bg)) {
-        if (state.isEmpty) EmptyLibrary(actions::openSettings) else LibraryList(state, actions)
+        if (state.isEmpty) EmptyLibrary(state.damaged, actions::openSettings) else LibraryList(state, actions)
         if (importMenuOpen) {
             Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null) { importMenuOpen = false })
             ImportMenu(
@@ -192,6 +192,7 @@ private fun LibraryList(state: LibraryUiState, actions: LibraryActions) {
         item("recent") {
             Text(stringResource(R.string.library_recent), Modifier.padding(start = LectriceTheme.space.l, top = LectriceTheme.space.xl, end = LectriceTheme.space.l).semantics { heading() }, style = LectriceTheme.type.sectionHeader)
         }
+        state.damaged?.let { damaged -> item("damaged") { DamagedText(damaged, Modifier.padding(horizontal = LectriceTheme.space.l, vertical = LectriceTheme.space.s)) } }
         itemsIndexed(state.imports, key = { _, row -> "import-${row.key}" }) { _, row ->
             ImportRowView(row, stacked, onCancel = { actions.cancelImport(row.key) })
             Divider(inset = 72.dp)
@@ -357,8 +358,25 @@ private fun PlaceholderRow() {
     }
 }
 
+/** One quiet line for all the books whose saved data is damaged. */
 @Composable
-private fun EmptyLibrary(onSettings: () -> Unit) {
+private fun DamagedText(damaged: DamagedLine, modifier: Modifier, textAlign: TextAlign = TextAlign.Start) {
+    val files = damaged.fileNames
+    val named = files.map { stringResource(R.string.library_damaged_file, it) }.joinToString(", ")
+    val text = when {
+        damaged.count > 1 && files.isEmpty() -> stringResource(R.string.library_damaged_many)
+        damaged.count > files.size && files.isNotEmpty() -> stringResource(R.string.library_damaged_many_more, named)
+        damaged.count > 1 -> stringResource(R.string.library_damaged_many_files, named)
+        damaged.title != null && files.isNotEmpty() -> stringResource(R.string.library_damaged, damaged.title, files.single())
+        damaged.title != null -> stringResource(R.string.library_damaged_no_file, damaged.title)
+        files.isNotEmpty() -> stringResource(R.string.library_damaged_no_title, files.single())
+        else -> stringResource(R.string.library_damaged_nameless)
+    }
+    Text(text, modifier, style = LectriceTheme.type.bodyS, color = LectriceTheme.colors.fg2, textAlign = textAlign)
+}
+
+@Composable
+private fun EmptyLibrary(damaged: DamagedLine?, onSettings: () -> Unit) {
     val c = LectriceTheme.colors
     Column(Modifier.fillMaxSize()) {
         LibraryHeader(onSettings)
@@ -370,6 +388,7 @@ private fun EmptyLibrary(onSettings: () -> Unit) {
             Text(stringResource(R.string.library_empty_title), style = LectriceTheme.type.titleL, textAlign = TextAlign.Center)
             Text(stringResource(R.string.library_empty_body), Modifier.padding(top = LectriceTheme.space.s).width(EMPTY_TEXT_WIDTH), style = LectriceTheme.type.body, color = c.fg2, textAlign = TextAlign.Center)
             Text(stringResource(R.string.library_empty_limits), Modifier.padding(top = LectriceTheme.space.m), style = LectriceTheme.type.caption, color = c.fg2, textAlign = TextAlign.Center)
+            damaged?.let { DamagedText(it, Modifier.padding(top = LectriceTheme.space.xl), TextAlign.Center) }
         }
     }
 }
@@ -422,11 +441,12 @@ private fun LibrarySnackbarHost(snackbar: LibrarySnackbar, actions: LibraryActio
         LibrarySnackbar.AlreadyInLibrary -> stringResource(R.string.library_snack_already)
         is LibrarySnackbar.Removed -> stringResource(R.string.library_snack_removed, snackbar.title)
         is LibrarySnackbar.Renamed -> stringResource(R.string.library_snack_renamed, snackbar.title)
-        is LibrarySnackbar.Error -> stringResource(if (snackbar.name == ErrorName.StorageFull) R.string.library_snack_storage_full else R.string.library_error_other)
+        is LibrarySnackbar.Error -> stringResource(snackbarText(snackbar.name))
         is LibrarySnackbar.AudiobookLinked -> stringResource(R.string.library_snack_audiobook_linked, snackbar.title)
         LibrarySnackbar.AudiobookForeign -> stringResource(R.string.library_snack_audiobook_foreign)
         LibrarySnackbar.ImportsFull -> stringResource(R.string.library_snack_imports_full)
         LibrarySnackbar.BookGone -> stringResource(R.string.library_snack_book_gone)
+        LibrarySnackbar.BookDamaged -> stringResource(R.string.library_snack_book_damaged)
     }
     val action: Pair<String, () -> Unit>? = when (snackbar) {
         is LibrarySnackbar.Removed -> stringResource(R.string.library_snack_undo) to actions::undoRemove
@@ -439,6 +459,13 @@ private fun LibrarySnackbarHost(snackbar: LibrarySnackbar, actions: LibraryActio
         actionLabel = action?.first,
         onAction = action?.second,
     )
+}
+
+@StringRes
+private fun snackbarText(name: ErrorName): Int = when (name) {
+    ErrorName.StorageFull -> R.string.library_snack_storage_full
+    ErrorName.DocumentDamaged -> R.string.library_snack_book_damaged
+    else -> R.string.library_error_other
 }
 
 /** S4 (file 23): the audiobook's map names a book that isn't in the library. */
@@ -548,6 +575,7 @@ private fun renameProblem(name: ErrorName): Int = when (name) {
     ErrorName.RequestInvalid -> R.string.rename_error_invisible
     ErrorName.StorageFull -> R.string.library_snack_storage_full
     ErrorName.DocumentNotFound -> R.string.library_snack_book_gone
+    ErrorName.DocumentDamaged -> R.string.library_snack_book_damaged
     else -> R.string.library_error_other
 }
 

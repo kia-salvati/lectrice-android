@@ -14,5 +14,10 @@ class ReaderErrorsTest {
     }
 
     @Test
+    fun `whatever meets damaged data says how to repair it`() {
+        assertEquals(setOf(R.string.reader_snack_book_damaged), ErrorName.DocumentDamaged.run { setOf(pageMessage(), bookmarkMessage(), exportMessage()) })
+    }
+
+    @Test
     fun `a full list of bookmarks has a text of its own`() = assertNotEquals(ErrorName.Internal.bookmarkMessage(), ErrorName.TooManyBookmarks.bookmarkMessage())
 }

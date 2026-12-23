@@ -8,6 +8,8 @@ import app.lectrice.core.model.BlockKind
 import app.lectrice.core.model.Bookmark
 import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.Document
+import app.lectrice.core.model.DamagedBook
+import app.lectrice.core.model.DocumentOverview
 import app.lectrice.core.model.DocumentSummary
 import app.lectrice.core.model.DocumentUsage
 import app.lectrice.core.model.FigureImage
@@ -29,6 +31,8 @@ import uniffi.lectrice_ffi.BackupSettingsRecord
 import uniffi.lectrice_ffi.BackupSummaryRecord
 import uniffi.lectrice_ffi.BlockRecord
 import uniffi.lectrice_ffi.BookmarkRecord
+import uniffi.lectrice_ffi.DamagedBookRecord
+import uniffi.lectrice_ffi.DocumentOverviewRecord
 import uniffi.lectrice_ffi.DocumentRecord
 import uniffi.lectrice_ffi.DocumentSummaryRecord
 import uniffi.lectrice_ffi.MadeBackupRecord
@@ -90,13 +94,16 @@ internal object Mappers {
         sourceFileName = record.sourceFileName,
         pageCount = record.pageCount.toInt(),
         sentenceCount = record.sentenceCount.toInt(),
-        cleanerVersion = record.cleanerVersion.toInt(),
         addedAtEpochS = record.addedAtEpochS,
         lastOpenedAtEpochS = record.lastOpenedAtEpochS,
         lastSentenceId = record.lastSentenceId?.toInt(),
         pdfTitle = record.pdfTitle,
         listenedAtMs = record.listenedAtEpochMs,
     )
+
+    fun overview(record: DocumentOverviewRecord) = DocumentOverview(summary(record.summary), record.isOutdated)
+
+    fun damagedBook(record: DamagedBookRecord) = DamagedBook(record.id, record.title, record.sourceFileName)
 
     fun page(record: RecordPage) = SummaryPage(record.items.map(::summary), record.total.toInt(), record.limit.toInt(), record.offset.toInt())
 
@@ -162,6 +169,8 @@ internal object Mappers {
         textSize = record.textSize?.toInt(),
         theme = record.theme,
         stepBack = record.stepBack,
+        stayAwake = record.stayAwake,
+        letterKeys = record.letterKeys,
     )
 
     fun record(settings: BackupSettings) = BackupSettingsRecord(
@@ -169,14 +178,12 @@ internal object Mappers {
         speedPercent = settings.speedPercent?.toUInt(),
         readSkipped = settings.readSkipped,
         readFootnotes = settings.readFootnotes,
-        stayAwake = record.stayAwake,
-        letterKeys = record.letterKeys,
         textSize = settings.textSize?.toUInt(),
         theme = settings.theme,
         stepBack = settings.stepBack,
+        stayAwake = settings.stayAwake,
+        letterKeys = settings.letterKeys,
     )
 }
 
 fun ReadAloud.toRecord() = ReadAloudRecord(skippedBlocks = skippedBlocks, footnotes = footnotes)
-        stayAwake = settings.stayAwake,
-        letterKeys = settings.letterKeys,

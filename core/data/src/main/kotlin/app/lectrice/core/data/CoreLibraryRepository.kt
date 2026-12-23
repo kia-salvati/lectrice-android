@@ -8,6 +8,8 @@ import android.provider.OpenableColumns
 import android.system.ErrnoException
 import android.system.OsConstants
 import app.lectrice.core.model.Document
+import app.lectrice.core.model.DamagedBook
+import app.lectrice.core.model.DocumentOverview
 import app.lectrice.core.model.DocumentSummary
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.ImportResult
@@ -86,7 +88,9 @@ class CoreLibraryRepository(private val context: Context, private val core: Rust
 
     override suspend fun figureImage(documentId: String, imageId: String): ByteArray = core.call("figure_image") { it.figureImage(documentId, imageId) }
 
-    override suspend fun summary(documentId: String): DocumentSummary = core.call("document_summary") { Mappers.summary(it.documentSummary(documentId)) }
+    override suspend fun overview(documentId: String): DocumentOverview = core.call("document_overview") { Mappers.overview(it.documentOverview(documentId)) }
+
+    override suspend fun listDamaged(): List<DamagedBook> = core.call("list_damaged") { it.listDamaged().map(Mappers::damagedBook) }
 
     override suspend fun playbackOrder(documentId: String, readAloud: ReadAloud): List<Int> =
         core.call("playback_order") { core -> core.playbackOrder(documentId, readAloud.toRecord()).map { it.toInt() } }
@@ -98,8 +102,6 @@ class CoreLibraryRepository(private val context: Context, private val core: Rust
 
     override suspend fun rename(documentId: String, title: String?): DocumentSummary =
         core.call("rename_document") { Mappers.summary(it.renameDocument(documentId, title)) }
-
-    override suspend fun currentCleanerVersion(): Int = core.call("current_cleaner_version") { it.currentCleanerVersion().toInt() }
 
     override suspend fun removeDocument(documentId: String) = core.call("remove_document") { it.removeDocument(documentId) }
 

@@ -16,7 +16,7 @@ import uniffi.lectrice_ffi.SearchPageRecord
 class BookMappersTest {
     @Test
     fun `a renamed book keeps its PDF's name, and the time it was heard`() {
-        val record = DocumentSummaryRecord("d", "Harbour notes", "The Quay", "quay.pdf", 3u, 40u, 14u, 1, 2, lastSentenceId = 7u, listenedAtEpochMs = 1_700_000_000_123)
+        val record = DocumentSummaryRecord("d", "Harbour notes", "The Quay", "quay.pdf", 3u, 40u, 1, 2, lastSentenceId = 7u, listenedAtEpochMs = 1_700_000_000_123)
         val summary = Mappers.summary(record)
         assertEquals(listOf("Harbour notes", "The Quay", 7, 1_700_000_000_123), summary.run { listOf(title, pdfTitle, lastSentenceId, listenedAtMs) })
         assertNull(Mappers.summary(record.copy(listenedAtEpochMs = null)).listenedAtMs)

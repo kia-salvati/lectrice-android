@@ -118,7 +118,7 @@ class AndroidAudiobookRepository(private val context: Context, private val core:
     override suspend fun import(uri: String, fromAnotherApp: Boolean): AudiobookImport {
         val info = inspect(uri)
         val documentId = info.mapDocumentId ?: return AudiobookImport.Foreign.also { Log.i(SCOPE, "import: no Lectrice map") }
-        val named = suspendRunCatching { core.call("document_summary") { it.documentSummary(documentId) } }.getOrNull()
+        val named = suspendRunCatching { core.call("document_overview") { it.documentOverview(documentId).summary } }.getOrNull()
         val summary = named
             ?: followedBook(uri)
             ?: return AudiobookImport.BookMissing.also { Log.i(SCOPE, "import: book not in the library") }

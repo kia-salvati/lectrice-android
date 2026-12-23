@@ -156,7 +156,7 @@ class BackupWork(
 
     /** The backup can have given the open book another name. */
     private suspend fun showName(documentId: String) {
-        suspendRunCatching { library.summary(documentId) }.onSuccess { playback.retitle(documentId, it.title) }
+        suspendRunCatching { library.overview(documentId) }.onSuccess { playback.retitle(documentId, it.summary.title) }
     }
 
     override fun dismiss() {

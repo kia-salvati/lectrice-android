@@ -487,6 +487,7 @@ private fun MessageSnackbar(message: ReaderMessage?, modifier: Modifier) {
         ReaderMessage.ComputerLost -> stringResource(R.string.reader_snack_computer_lost)
         ReaderMessage.PrepareQueued -> stringResource(R.string.reader_snack_prepare_queued)
         ReaderMessage.BookGone -> stringResource(R.string.reader_snack_book_gone)
+        ReaderMessage.BookDamaged -> stringResource(R.string.reader_snack_book_damaged)
         is ReaderMessage.SentenceSkipped -> stringResource(R.string.reader_snack_skipped)
         is ReaderMessage.AudiobookFailed -> stringResource(message.name.audiobookMessage())
         is ReaderMessage.BookmarkFailed -> stringResource(message.name.bookmarkMessage())

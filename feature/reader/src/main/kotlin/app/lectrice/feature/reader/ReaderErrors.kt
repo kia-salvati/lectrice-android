@@ -17,6 +17,7 @@ internal fun ErrorName.audiobookMessage(): Int = when (this) {
 internal fun ErrorName.exportMessage(): Int = when (this) {
     ErrorName.StorageFull -> R.string.export_snack_storage_full
     ErrorName.VoiceUnknown -> R.string.export_snack_voice_unknown
+    ErrorName.DocumentDamaged -> R.string.reader_snack_book_damaged
     else -> R.string.reader_failed
 }
 
@@ -28,6 +29,7 @@ internal fun ErrorName.pageMessage(): Int = when (this) {
     ErrorName.PdfInvalid -> R.string.page_error_damaged
     ErrorName.PdfEncrypted -> R.string.page_error_locked
     ErrorName.DocumentNotFound -> R.string.reader_snack_book_gone
+    ErrorName.DocumentDamaged -> R.string.reader_snack_book_damaged
     ErrorName.PdfReaderMissing -> R.string.page_error_reader_missing
     ErrorName.NotEnoughMemory -> R.string.page_error_memory
     else -> R.string.page_error_other
@@ -36,6 +38,7 @@ internal fun ErrorName.pageMessage(): Int = when (this) {
 @StringRes
 internal fun ErrorName.bookmarkMessage(): Int = when (this) {
     ErrorName.TooManyBookmarks -> R.string.bookmark_error_full
+    ErrorName.DocumentDamaged -> R.string.reader_snack_book_damaged
     ErrorName.StorageFull -> R.string.export_snack_storage_full
     else -> R.string.bookmark_error_other
 }

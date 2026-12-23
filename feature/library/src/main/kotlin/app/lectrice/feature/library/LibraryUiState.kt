@@ -1,5 +1,6 @@
 package app.lectrice.feature.library
 
+import app.lectrice.core.model.DamagedBook
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.StatusPart
 
@@ -95,6 +96,25 @@ data class RemoveConfirm(
     val exportBytes: Long,
 )
 
+/**
+ * The books that can't be listed, in one quiet line that names the PDF to add again.
+ * One: "“The Ferry” can't be read. Add “ferry.pdf” again to repair it."
+ */
+data class DamagedLine(
+    val count: Int,
+    /** Of a single book, as far as it is still known. */
+    val title: String?,
+    /** The first few. */
+    val fileNames: List<String>,
+) {
+    companion object {
+        private const val MAX_NAMED = 3
+
+        fun of(books: List<DamagedBook>): DamagedLine? =
+            if (books.isEmpty()) null else DamagedLine(books.size, books.singleOrNull()?.title, books.mapNotNull { it.sourceFileName }.take(MAX_NAMED))
+    }
+}
+
 sealed interface LibrarySnackbar {
     /** L6 */
     data object AlreadyInLibrary : LibrarySnackbar
@@ -117,6 +137,9 @@ sealed interface LibrarySnackbar {
 
     /** The reader found the book gone (removed meanwhile, or its files are missing). */
     data object BookGone : LibrarySnackbar
+
+    /** The reader couldn't read the book's saved data. */
+    data object BookDamaged : LibrarySnackbar
 }
 
 /**
@@ -137,6 +160,7 @@ data class LibraryUiState(
     val banner: LibraryBanner? = null,
     /** Loading the list failed: inline error banner with "Try again". */
     val listFailed: Boolean = false,
+    val damaged: DamagedLine? = null,
     val importError: ImportError? = null,
     val bookSheet: BookSheet? = null,
     val rename: RenameBook? = null,

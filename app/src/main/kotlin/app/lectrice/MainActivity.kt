@@ -269,7 +269,11 @@ private fun ReaderRoute(screen: Screen.Reader, navigator: Navigator, container: 
     val navigation = remember(navigator) {
         object : ReaderNavigation {
             override fun backToLibrary(message: ReaderMessage?) {
-                if (message == ReaderMessage.BookGone) container.libraryNotices.post(LibraryNotice.BookGone)
+                when (message) {
+                    ReaderMessage.BookGone -> container.libraryNotices.post(LibraryNotice.BookGone)
+                    ReaderMessage.BookDamaged -> container.libraryNotices.post(LibraryNotice.BookDamaged)
+                    else -> Unit
+                }
                 navigator.resetTo(Screen.Library)
             }
             override fun openModelSetup() = navigator.push(Screen.ChooseModel)

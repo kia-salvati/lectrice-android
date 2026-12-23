@@ -1,9 +1,9 @@
 //! uniffi records (camelCase in Kotlin) and their mappers from the core's types.
 
-use lectrice_app::documents::ImportedPdf;
+use lectrice_app::documents::{DocumentOverview, ImportedPdf};
 use lectrice_app::library::{PurgeReport, StorageUsage};
 use lectrice_app::speech::{SpeechStats, VoiceList as CoreVoiceList};
-use lectrice_domain::{self as domain, AudioEviction, Document, DocumentSummary, Page, SentenceId, Timestamp};
+use lectrice_domain::{self as domain, AudioEviction, DamagedBook, Document, DocumentSummary, Page, SentenceId, Timestamp};
 use lectrice_infra::KokoroVariant as CoreKokoroVariant;
 
 use crate::errors::CoreErrorInfo;
@@ -69,7 +69,6 @@ pub struct DocumentSummaryRecord {
     pub source_file_name: String,
     pub page_count: u32,
     pub sentence_count: u32,
-    pub cleaner_version: u32,
     pub added_at_epoch_s: i64,
     pub last_opened_at_epoch_s: i64,
     pub last_sentence_id: Option<u32>,
@@ -86,12 +85,39 @@ impl From<DocumentSummary> for DocumentSummaryRecord {
             source_file_name: summary.source_file_name,
             page_count: summary.page_count,
             sentence_count: summary.sentence_count,
-            cleaner_version: summary.cleaner_version,
             added_at_epoch_s: summary.added_at.timestamp(),
             last_opened_at_epoch_s: summary.last_opened_at.timestamp(),
             last_sentence_id: summary.last_sentence_id.map(|id| id.0),
             listened_at_epoch_ms: summary.listened_at.map(|at| at.timestamp_millis()),
         }
+    }
+}
+
+/// One book without opening it.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct DocumentOverviewRecord {
+    pub summary: DocumentSummaryRecord,
+    /// Opening the book cleans it again first, which takes seconds.
+    pub is_outdated: bool,
+}
+
+impl From<DocumentOverview> for DocumentOverviewRecord {
+    fn from(overview: DocumentOverview) -> Self {
+        Self { summary: overview.summary.into(), is_outdated: overview.is_outdated }
+    }
+}
+
+/// A book that can't be listed, with what its files still say about it: to name the PDF that repairs it.
+#[derive(Clone, uniffi::Record)]
+pub struct DamagedBookRecord {
+    pub id: String,
+    pub title: Option<String>,
+    pub source_file_name: Option<String>,
+}
+
+impl From<DamagedBook> for DamagedBookRecord {
+    fn from(book: DamagedBook) -> Self {
+        Self { id: book.id.to_string(), title: book.title, source_file_name: book.source_file_name }
     }
 }
 
