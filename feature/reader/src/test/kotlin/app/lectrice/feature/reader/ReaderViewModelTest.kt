@@ -134,6 +134,15 @@ class ReaderViewModelTest {
         assertNull(viewModel(slowPhone = false).uiState.value.prepare)
     }
 
+    /** The tip about a slow phone offers it by what the phone does right now, whatever it was measured at before. */
+    @Test
+    fun `what was asked for is shown on every phone`() = runTest(dispatcher) {
+        val model = viewModel(slowPhone = false)
+        prepares.states.value = mapOf(document.id to PrepareState.WaitingForCharger)
+        advanceUntilIdle()
+        assertEquals(PrepareSummary.WaitsForCharger, model.uiState.value.prepare?.summary)
+    }
+
     @Test
     fun `listening from a file that isn't linked sentence by sentence is refused with a message`() = runTest(dispatcher) {
         val model = viewModel()

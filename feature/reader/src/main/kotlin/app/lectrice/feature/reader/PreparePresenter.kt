@@ -23,12 +23,13 @@ class PreparePresenter(
 ) {
     val states: StateFlow<Map<String, PrepareState>> get() = prepares.states
 
-    /** Null hides the row: a phone fast enough without a computer, or a book playing from its audiobook file. */
+    /** Null hides the row: a phone fast enough without a computer and nothing that was asked for, or a book playing from its audiobook file. */
     fun info(source: AudioSource): PrepareInfo? {
         val computer = helper.state.value.takeIf { it.link.makesAudio }?.active?.shownName
-        if (!models.isSlowPhone() && computer == null) return null
+        val prepared = prepares.states.value[documentId]
+        if (!models.isSlowPhone() && computer == null && prepared == null) return null
         if (source == AudioSource.Audiobook) return null
-        val summary = when (val prepared = prepares.states.value[documentId]) {
+        val summary = when (prepared) {
             null -> PrepareSummary.Off
             PrepareState.WaitingForCharger -> PrepareSummary.WaitsForCharger
             is PrepareState.Running -> PrepareSummary.Preparing(prepared.percent, computer?.takeIf { prepared.onComputer })

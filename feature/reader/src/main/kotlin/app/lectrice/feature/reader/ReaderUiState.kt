@@ -292,7 +292,7 @@ sealed interface ReaderMessage {
     /** File 24 §2, once per session: "Your computer isn't reachable. The phone carries on by itself." */
     data object ComputerLost : ReaderMessage
 
-    /** "Lectrice will prepare this chapter while the phone charges." */
+    /** "Lectrice prepares this chapter while the phone charges. ⋯ shows how far it is." */
     data object PrepareQueued : ReaderMessage
 
     data object BookGone : ReaderMessage

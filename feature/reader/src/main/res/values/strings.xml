@@ -25,7 +25,7 @@
     <string name="reader_figure_close">Close</string>
     <string name="reader_figure_zoom_hint">Pinch or double-tap to zoom</string>
     <string name="reader_snack_skipped">Couldn’t read one sentence, so it was skipped.</string>
-    <string name="reader_snack_prepare_queued">Lectrice will prepare this chapter while the phone charges.</string>
+    <string name="reader_snack_prepare_queued">Lectrice prepares this chapter while the phone charges. ⋯ shows how far it is.</string>
     <string name="reader_snack_book_gone">This book isn’t in the library any more.</string>
     <string name="reader_snack_book_damaged">This book’s saved data is damaged. Add its PDF again to repair it.</string>
 
