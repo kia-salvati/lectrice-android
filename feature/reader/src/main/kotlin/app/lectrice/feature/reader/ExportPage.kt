@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.lectrice.core.designsystem.Banner
 import app.lectrice.core.designsystem.BannerKind
 import app.lectrice.core.designsystem.BottomSheet
@@ -57,6 +59,7 @@ import app.lectrice.core.designsystem.Divider
 import app.lectrice.core.designsystem.LectriceDialog
 import app.lectrice.core.designsystem.LectriceIcon
 import app.lectrice.core.designsystem.LectriceIconButton
+import app.lectrice.core.designsystem.BesideOrStacked
 import app.lectrice.core.designsystem.LectriceIcons
 import app.lectrice.core.designsystem.LectriceSnackbar
 import app.lectrice.core.designsystem.LectriceSwitch
@@ -253,14 +256,10 @@ private fun ChooseBody(state: ExportUiState, actions: ExportActions) {
 @Composable
 private fun QualityRowView(row: QualityRow, selected: Boolean, onSelect: () -> Unit, onDownload: () -> Unit) {
     val c = LectriceTheme.colors
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = LectriceTheme.space.s),
-        horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.s),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val choice: @Composable () -> Unit = {
         Row(
             Modifier
-                .weight(1f)
+                .fillMaxWidth()
                 .heightIn(min = LectriceTheme.size.touch)
                 .selectable(selected = selected, enabled = row.installed, role = Role.RadioButton, onClick = onSelect),
             horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.l),
@@ -274,8 +273,14 @@ private fun QualityRowView(row: QualityRow, selected: Boolean, onSelect: () -> U
                 row.downloadPercent?.let { LinearProgress(it / PERCENT, Modifier.padding(top = 6.dp)) }
             }
         }
-        row.downloadLabel?.let { LectriceTextButton(it, onDownload) }
     }
+    BesideOrStacked(
+        start = choice,
+        end = { row.downloadLabel?.let { LectriceTextButton(it, onDownload) } },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = LectriceTheme.space.s),
+        gap = LectriceTheme.space.s,
+        minStart = with(LocalDensity.current) { MIN_QUALITY_TEXT.toDp() },
+    )
 }
 
 @Composable
@@ -515,4 +520,6 @@ private fun ListenFromFileButton(onClick: () -> Unit, modifier: Modifier = Modif
 private const val SNACK_MS = 4_000L
 private const val PERCENT = 100f
 private const val CENTRE_ROW_GUESS = 28
+/** The radio mark and about ten letters: with less room than this, the download button goes under the text. */
+private val MIN_QUALITY_TEXT = 140.sp
 private const val SEPARATOR = " · "
