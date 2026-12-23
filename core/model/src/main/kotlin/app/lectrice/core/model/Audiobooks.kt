@@ -71,6 +71,9 @@ interface AudiobookRepository {
     /** The book's timeline in sentence mode, or null (no link, another mode, or the file is gone: see [fileMissing]). */
     suspend fun timeline(documentId: String): AudiobookTimeline?
 
+    /** False for a file that was deleted or moved, or that this app may not read any more. */
+    suspend fun canRead(uri: String): Boolean
+
     /** The linked file can't be read any more (moved, deleted, permission lost). */
     fun fileMissing(documentId: String): Boolean
 }

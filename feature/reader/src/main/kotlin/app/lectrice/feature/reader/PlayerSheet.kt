@@ -47,7 +47,6 @@ import app.lectrice.core.designsystem.Equalizer
 import app.lectrice.core.designsystem.LectriceIcon
 import app.lectrice.core.designsystem.LectriceIconButton
 import app.lectrice.core.designsystem.LectriceIcons
-import app.lectrice.core.designsystem.LectriceSwitch
 import app.lectrice.core.designsystem.LectriceTextButton
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.ListRow
@@ -59,6 +58,7 @@ import app.lectrice.core.designsystem.SheetBottomSpacer
 import app.lectrice.core.designsystem.SheetDetent
 import app.lectrice.core.designsystem.SpeedControl
 import app.lectrice.core.designsystem.Spinner
+import app.lectrice.core.designsystem.SwitchRow
 import app.lectrice.core.designsystem.Text
 import app.lectrice.core.designsystem.motionSpring
 import app.lectrice.core.model.PlaybackSpeed
@@ -317,10 +317,8 @@ private fun ReadAloudRows(player: PlayerInfo?, actions: ReaderActions) {
     val readAloud = player?.readAloud ?: ReadAloud()
     ListRow(title, subtitle = readAloud.summary(), leadingIcon = LectriceIcons.VolumeUp, onClick = { open = !open }, trailing = { ExpandIcon(open) })
     if (!open) return
-    val readFootnotes = stringResource(R.string.sheet_read_footnotes)
-    ListRow(readFootnotes, Modifier.padding(start = SUB_ROW_INDENT), trailing = { LectriceSwitch(readAloud.footnotes, actions::setReadFootnotes, contentDescription = readFootnotes) })
-    val readCode = stringResource(R.string.sheet_read_code)
-    ListRow(readCode, Modifier.padding(start = SUB_ROW_INDENT), trailing = { LectriceSwitch(readAloud.skippedBlocks, actions::setReadSkipped, contentDescription = readCode) })
+    SwitchRow(stringResource(R.string.sheet_read_footnotes), readAloud.footnotes, actions::setReadFootnotes, Modifier.padding(start = SUB_ROW_INDENT))
+    SwitchRow(stringResource(R.string.sheet_read_code), readAloud.skippedBlocks, actions::setReadSkipped, Modifier.padding(start = SUB_ROW_INDENT))
 }
 
 @Composable

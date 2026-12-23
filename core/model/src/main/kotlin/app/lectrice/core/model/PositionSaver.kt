@@ -2,6 +2,9 @@ package app.lectrice.core.model
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -28,6 +31,10 @@ class PositionSaver(
     /** One write at a time, so an older place can never land after a newer one. Guards [saved]. */
     private val writing = Mutex()
     private val saved = mutableMapOf<String, Place>()
+
+    private val mutableProblem = MutableStateFlow<ErrorName?>(null)
+    /** Why the last place wasn't saved: the phone's storage. Null again once one is saved. */
+    val problem: StateFlow<ErrorName?> = mutableProblem.asStateFlow()
 
     /** A book was opened at the place it was saved with: nothing to write until something changes. */
     fun opened(documentId: String, sentenceId: Int, heardAtMs: Long?) {
@@ -78,8 +85,10 @@ class PositionSaver(
             try {
                 library.savePosition(documentId, place.sentenceId, listened = place.heardAtMs != null)
                 saved[documentId] = place
+                mutableProblem.value = null
             } catch (error: LectriceError) {
                 // Logged by the repository; retried at the next event (file 13 §3.2).
+                if (error.name == ErrorName.StorageFull || error.name == ErrorName.StorageFailed) mutableProblem.value = error.name
             }
         }
     }

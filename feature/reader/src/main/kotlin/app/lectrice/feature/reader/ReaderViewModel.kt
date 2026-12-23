@@ -76,6 +76,8 @@ class ReaderViewModel(
     bookmarkRepository: BookmarkRepository,
     bookSearch: BookSearch,
     pageRepository: PageRepository,
+    /** Why places can't be saved; null while they can. */
+    private val placeProblem: StateFlow<ErrorName?>,
     private val clockMs: () -> Long = System::currentTimeMillis,
     /** Where the book's lookups are built (off the main thread). */
     private val computation: CoroutineDispatcher = Dispatchers.Default,
@@ -160,6 +162,9 @@ class ReaderViewModel(
         }
         viewModelScope.launch {
             preparing.states.collect { publishPrepare() }
+        }
+        viewModelScope.launch {
+            placeProblem.collect { problem -> if (problem != null) state.update { it.copy(message = ReaderMessage.PlaceNotSaved(problem)) } }
         }
         viewModelScope.launch {
             combine(helper.state, playback.state) { h, p -> h to p }.distinctUntilChanged().collect { (h, p) ->
@@ -275,13 +280,14 @@ class ReaderViewModel(
     private var lastSkipped = 0
 
     private fun banner(current: ReaderBanner?, playing: PlaybackState, voiceState: VoiceState): ReaderBanner? {
+        if (playing.isAudiobookMissing()) return ReaderBanner.AudiobookMissing
         if (voiceState is VoiceState.Failed) return ReaderBanner.VoiceFailed(voiceState.lowMemory)
         if (playing.status == PlaybackStatus.VoiceFailed) return ReaderBanner.VoiceFailed()
-        if (helper.state.value.link.makesAudio) return current.takeUnless { it is ReaderBanner.VoiceFailed || it is ReaderBanner.SlowPhone }
+        if (helper.state.value.link.makesAudio) return null
         if (current is ReaderBanner.SlowPhone) return current
-        val rtf = playing.rtf ?: return current.takeUnless { it is ReaderBanner.VoiceFailed }
+        val rtf = playing.rtf ?: return null
         val slow = playing.status == PlaybackStatus.CatchingUp && rtf * playing.speed.rate > SLOW_LIMIT && !settings.isSlowTipShown(documentId)
-        if (!slow) return current.takeUnless { it is ReaderBanner.VoiceFailed }
+        if (!slow) return null
         val best = PlaybackSpeed.ALL.lastOrNull { rtf * it.rate <= SMOOTH_LIMIT }
         return ReaderBanner.SlowPhone(playing.speed, best, canPrepare = true)
     }
@@ -375,7 +381,7 @@ class ReaderViewModel(
         is SleepTimer.Minutes -> "Stops at " + TIME.format(Instant.ofEpochMilli(clockMs() + timer.remainingMs).atZone(ZoneId.systemDefault()))
     }
 
-    override fun playPause() = playback.togglePlayPause()
+    override fun playPause() = orSayAudiobookMissing(playback::togglePlayPause)
 
     override fun next() = playback.next()
 
@@ -399,8 +405,14 @@ class ReaderViewModel(
 
     override fun playFrom(sentenceId: Int) {
         jumpToSentence(sentenceId)
-        playback.play()
+        orSayAudiobookMissing(playback::play)
     }
+
+    private fun orSayAudiobookMissing(play: () -> Unit) {
+        if (playback.state.value.isAudiobookMissing()) state.update { it.copy(message = ReaderMessage.AudiobookMissing) } else play()
+    }
+
+    private fun PlaybackState.isAudiobookMissing(): Boolean = documentId == this@ReaderViewModel.documentId && source == AudioSource.Audiobook && audiobookMissing
 
     override fun toggleBookmark(sentenceId: Int?) {
         (sentenceId ?: state.value.currentSentenceId)?.let(bookmarks::toggle)
@@ -501,6 +513,7 @@ class ReaderViewModel(
     override fun bannerAction() {
         when (val banner = state.value.banner) {
             is ReaderBanner.VoiceFailed -> voice.retry()
+            ReaderBanner.AudiobookMissing -> setAudioSource(AudioSource.Generated)
             is ReaderBanner.SlowPhone -> {
                 banner.best?.let(playback::setSpeed)
                 settings.setSlowTipShown(documentId)

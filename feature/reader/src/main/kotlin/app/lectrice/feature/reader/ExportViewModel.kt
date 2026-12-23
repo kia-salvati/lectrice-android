@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -90,7 +91,7 @@ sealed interface ExportPage {
     data class Progress(val export: AudioExport, val kind: ProgressKind, val summary: String, val detail: String, val neededBytes: Long?, val freeBytes: Long?) : ExportPage
 
     /** E4. [made] is what the file is, not what the page has picked: "Heart · Fast · 1.1×". */
-    data class Done(val export: AudioExport, val made: String, val summary: String, val saved: Boolean) : ExportPage
+    data class Done(val export: AudioExport, val made: String, val summary: String, val saved: Boolean, /** Deleted or moved by another app. */ val isFileGone: Boolean = false) : ExportPage
 }
 
 enum class ProgressKind { Running, WaitingOtherExport, WaitingEngine, PausedByUser, PausedTimeLimit, PausedHeat, PausedBattery, OutOfSpaceParts, OutOfSpaceAssemble, Failed }
@@ -111,6 +112,8 @@ data class ExportUiState(
     val rangeTo: Int = 0,
     val confirmCancel: Boolean = false,
     val message: ExportMessage? = null,
+    /** The open book is set to play from its audiobook file. */
+    val isListeningFromFile: Boolean = false,
     val voiceSample: VoiceSampleState = VoiceSampleState(),
 )
 
@@ -155,6 +158,10 @@ interface ExportActions {
     fun messageShown()
     /** File 23 S1 (E4 done): link this file to the book and listen from it. */
     fun listenFromFile()
+    /** The file is gone: the book goes on in speech made on this phone. */
+    fun usePhoneVoice()
+    /** The page is on the screen again: what became of the file meanwhile? */
+    fun pageOpened()
 }
 
 /** What the export page needs from the platform. */
@@ -205,6 +212,9 @@ class ExportViewModel(
             state.update { it.copy(voices = list, voiceId = Voices.usable(it.voiceId, list)) }
             if (state.value.voiceId != picked) recompute()
         }
+        viewModelScope.launch {
+            playback.state.map { it.documentId == document.id && it.source == AudioSource.Audiobook }.collect { fromFile -> state.update { it.copy(isListeningFromFile = fromFile) } }
+        }
         viewModelScope.launch { platform.sampleState.collect { sample -> state.update { it.copy(voiceSample = sample) } } }
         viewModelScope.launch {
             combine(exports.exports, exports.systemPauseCause, models.statuses, models.download) { list, causes, _, _ -> list to causes }.collect { (list, causes) ->
@@ -235,7 +245,9 @@ class ExportViewModel(
             choosing = false
             val length = Progress.formatDuration(((export.fileBytes ?: 0) / ExportSpace.BYTES_PER_SECOND).toDouble())
             val summary = listOfNotNull(export.rangeLabel, length, Sizes.format(export.fileBytes ?: 0), "M4B").joinToString(" · ")
-            state.update { it.copy(page = ExportPage.Done(export, made, summary, saved = export.sharedUri != null)) }
+            val isFileGone = (state.value.page as? ExportPage.Done)?.let { it.export == export && it.isFileGone } == true
+            state.update { it.copy(page = ExportPage.Done(export, made, summary, saved = export.sharedUri != null, isFileGone)) }
+            lookForFile()
             return
         }
         val kind = kind(export, cause)
@@ -246,6 +258,18 @@ class ExportViewModel(
         }
         val (needed, free) = if (kind == ProgressKind.OutOfSpaceParts || kind == ProgressKind.OutOfSpaceAssemble) neededForResume(export, kind) else null to null
         state.update { it.copy(page = ExportPage.Progress(export, kind, summary, detail, needed, free)) }
+    }
+
+    /** Any app can delete a file in Audiobooks, and nobody tells. */
+    private fun lookForFile() {
+        val export = (state.value.page as? ExportPage.Done)?.export ?: return
+        val uri = export.file ?: return
+        viewModelScope.launch { showFileGone(export, !audiobooks.canRead(uri)) }
+    }
+
+    private fun showFileGone(export: AudioExport, isGone: Boolean) = state.update {
+        val page = it.page as? ExportPage.Done
+        if (page?.export == export) it.copy(page = page.copy(isFileGone = isGone)) else it
     }
 
     private fun kind(export: AudioExport, cause: SystemPauseCause?): ProgressKind = when {
@@ -516,8 +540,8 @@ class ExportViewModel(
     override fun messageShown() = state.update { it.copy(message = null) }
 
     override fun listenFromFile() {
-        val done = state.value.page as? ExportPage.Done ?: return
-        val uri = done.export.filePath ?: done.export.sharedUri ?: return
+        val export = (state.value.page as? ExportPage.Done)?.export ?: return
+        val uri = export.file ?: return
         viewModelScope.launch {
             try {
                 val link = audiobooks.link(document.id, uri, AudiobookKind.OwnExport)
@@ -528,10 +552,17 @@ class ExportViewModel(
                 playback.setAudioSource(AudioSource.Audiobook)
                 closings.emit(Unit)
             } catch (error: LectriceError) {
-                state.update { it.copy(message = ExportMessage.Failed(error.name)) }
+                if (error.name == ErrorName.FileUnreadable) showFileGone(export, isGone = true) else state.update { it.copy(message = ExportMessage.Failed(error.name)) }
             }
         }
     }
+
+    override fun usePhoneVoice() {
+        playback.setAudioSource(AudioSource.Generated)
+        viewModelScope.launch { closings.emit(Unit) }
+    }
+
+    override fun pageOpened() = lookForFile()
 
     private fun launchExport(block: suspend (AudioExport) -> Unit) {
         val export = (state.value.page as? ExportPage.Progress)?.export ?: return

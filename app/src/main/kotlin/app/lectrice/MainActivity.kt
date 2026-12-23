@@ -289,6 +289,7 @@ private fun ReaderRoute(screen: Screen.Reader, navigator: Navigator, container: 
         ReaderViewModel(
             screen.documentId, screen.play, container.library, container.playback, container.settings, container.voices, container.voiceSamples,
             container.engine, container.voiceModels, navigation, preparing, audiobook, container.computerHelper, container.bookmarks, container.bookSearch, container.pages,
+            container.positions.problem,
         )
     }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -414,7 +415,7 @@ fun StorageRoute(screen: Screen.Storage, navigator: Navigator?, container: AppCo
     }
     val viewModel: StorageViewModel = viewModel(key = "storage-${screen.requestedBytes}") {
         val files = AndroidExportFiles(context.applicationContext)
-        StorageViewModel(container.library, container.exports, container.voiceModels, container.removal, AndroidStoragePlatform(context.applicationContext, files), navigation, screen.requestedBytes)
+        StorageViewModel(container.library, container.exports, container.audiobooks, container.voiceModels, container.removal, AndroidStoragePlatform(context.applicationContext, files), navigation, screen.requestedBytes)
     }
     LaunchedEffect(viewModel) { viewModel.refresh() }
     val state by viewModel.uiState.collectAsStateWithLifecycle()

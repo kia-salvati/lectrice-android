@@ -40,7 +40,7 @@ internal class ReaderScreenState(
     listenOpen: MutableState<Boolean>,
     collapsed: MutableState<Boolean>,
     follow: MutableState<Boolean>,
-    voiceFailedHidden: MutableState<Boolean>,
+    bannerHidden: MutableState<Boolean>,
     hintShown: MutableState<Boolean>,
     openFigure: MutableState<Int?>,
     openPage: MutableState<Int?>,
@@ -53,7 +53,7 @@ internal class ReaderScreenState(
         private set
     var collapsed by collapsed
     var follow by follow
-    var voiceFailedHidden by voiceFailedHidden
+    var bannerHidden by bannerHidden
     var hintShown by hintShown
 
     /** The block id of the figure the viewer shows, if any. */
@@ -128,11 +128,11 @@ internal fun rememberReaderScreenState(): ReaderScreenState {
     val listenOpen = rememberSaveable { mutableStateOf(false) }
     val collapsed = rememberSaveable { mutableStateOf(false) }
     val follow = rememberSaveable { mutableStateOf(true) }
-    val voiceFailedHidden = rememberSaveable { mutableStateOf(false) }
+    val bannerHidden = rememberSaveable { mutableStateOf(false) }
     val hintShown = rememberSaveable { mutableStateOf(false) }
     val openFigure = rememberSaveable { mutableStateOf<Int?>(null) }
     val openPage = rememberSaveable { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
     val reducedMotion = rememberUpdatedState(LocalReducedMotion.current)
-    return remember { ReaderScreenState(sheet, exportOpen, listenOpen, collapsed, follow, voiceFailedHidden, hintShown, openFigure, openPage, scope, reducedMotion) }
+    return remember { ReaderScreenState(sheet, exportOpen, listenOpen, collapsed, follow, bannerHidden, hintShown, openFigure, openPage, scope, reducedMotion) }
 }

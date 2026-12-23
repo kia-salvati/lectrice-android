@@ -74,7 +74,6 @@ import app.lectrice.core.designsystem.LectriceDialog
 import app.lectrice.core.designsystem.LectriceIcon
 import app.lectrice.core.designsystem.LectriceIconButton
 import app.lectrice.core.designsystem.LectriceIcons
-import app.lectrice.core.designsystem.LectriceSwitch
 import app.lectrice.core.designsystem.LectriceTextButton
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.ListRow
@@ -83,6 +82,7 @@ import app.lectrice.core.designsystem.SectionHeader
 import app.lectrice.core.designsystem.SheetBottomSpacer
 import app.lectrice.core.designsystem.Spinner
 import app.lectrice.core.designsystem.StatusBarScrim
+import app.lectrice.core.designsystem.SwitchRow
 import app.lectrice.core.designsystem.Text
 import app.lectrice.core.designsystem.TopBar
 import app.lectrice.core.model.FoundComputer
@@ -165,13 +165,7 @@ private fun HelperPage(
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             TopBar(stringResource(R.string.helper_title), onBack, stringResource(R.string.common_back))
-            val switchLabel = stringResource(R.string.helper_switch)
-            ListRow(
-                switchLabel,
-                subtitle = if (paired) null else stringResource(R.string.helper_pair_first),
-                titleColor = if (paired) c.fg else c.fg2,
-                trailing = { LectriceSwitch(helper.enabled, onEnable, contentDescription = switchLabel, enabled = paired) },
-            )
+            SwitchRow(stringResource(R.string.helper_switch), helper.enabled, onEnable, subtitle = if (paired) null else stringResource(R.string.helper_pair_first), enabled = paired)
             Text(stringResource(R.string.helper_explain), Modifier.padding(start = LectriceTheme.space.l, top = LectriceTheme.space.xs, end = LectriceTheme.space.l, bottom = LectriceTheme.space.s), style = LectriceTheme.type.bodyS, color = c.fg2)
             if (attention != null) AttentionLine(attention, helper.active?.shownName, helper.neededModel, actions::retry, onPair, onOpenAppSettings)
 
@@ -597,8 +591,7 @@ private fun DonePage(step: PairStep.Done, enabled: Boolean, actions: ComputerHel
                 )
                 Text(stringResource(R.string.pair_done_line), style = LectriceTheme.type.body, color = c.fg2, textAlign = TextAlign.Center)
             }
-            val switchLabel = stringResource(R.string.helper_switch)
-            ListRow(switchLabel, trailing = { LectriceSwitch(enabled, actions::setEnabled, contentDescription = switchLabel) })
+            SwitchRow(stringResource(R.string.helper_switch), enabled, actions::setEnabled)
         }
         Box(Modifier.navigationBarsPadding().padding(LectriceTheme.space.l)) { PrimaryButton(stringResource(R.string.pair_done), actions::finishPairing) }
     }

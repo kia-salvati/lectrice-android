@@ -3,6 +3,7 @@ package app.lectrice.feature.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.lectrice.core.model.AudioExport
+import app.lectrice.core.model.AudiobookRepository
 import app.lectrice.core.model.Covers
 import app.lectrice.core.model.ExportRepository
 import app.lectrice.core.model.ExportStatus
@@ -107,6 +108,7 @@ interface StorageNavigation {
 class StorageViewModel(
     private val library: LibraryRepository,
     private val exports: ExportRepository,
+    private val audiobooks: AudiobookRepository,
     private val models: VoiceModelRepository,
     private val removal: RemovalController,
     private val platform: StoragePlatform,
@@ -134,7 +136,7 @@ class StorageViewModel(
                 val exportCount = exports.exports.value.count { it.documentId == book.documentId && it.status == ExportStatus.Done && it.sharedUri == null }
                 StorageBookRow(book.documentId, title, Covers.initials(title), Covers.hue(title), book.libraryBytes, book.cacheBytes, "PDF and text ${Sizes.format(book.libraryBytes)} · audio ${Sizes.format(book.cacheBytes)}", exportCount)
             }
-            val exportRows = exports.exports.value.filter { it.status == ExportStatus.Done || it.isUnfinished }.map(::exportRow)
+            val exportRows = exports.exports.value.filter { it.status == ExportStatus.Done || it.isUnfinished }.map { exportRow(it) }
             val total = suspendRunCatching { platform.totalBytes() }.getOrDefault(0)
             val free = suspendRunCatching { platform.freeBytes() }.getOrDefault(0)
             val libraryBytes = usage?.libraryBytes ?: 0
@@ -164,9 +166,15 @@ class StorageViewModel(
         }
     }
 
-    private fun exportRow(export: AudioExport): StorageExportRow {
+    private suspend fun exportRow(export: AudioExport): StorageExportRow {
         val voice = export.voiceId.substringAfter('_').replaceFirstChar(Char::uppercase)
-        val place = if (export.sharedUri != null) "In Audiobooks" else "In Lectrice"
+        val shared = export.sharedUri
+        val place = when {
+            shared == null -> "In Lectrice"
+            // Any app can delete a file in Audiobooks, and nobody tells.
+            audiobooks.canRead(shared) -> "In Audiobooks"
+            else -> "File deleted or moved"
+        }
         val meta = if (export.isUnfinished) {
             "Exporting · ${export.percent} % · ${Sizes.format(exports.partsBytes(export.id))} so far"
         } else {

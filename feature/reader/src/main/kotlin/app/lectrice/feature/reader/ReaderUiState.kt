@@ -172,6 +172,9 @@ sealed interface ReaderBanner {
     /** R9: the voice couldn't start. */
     data class VoiceFailed(val lowMemory: Boolean = false) : ReaderBanner
 
+    /** The book plays from an audiobook file that was deleted or moved. The action goes on in speech made on this phone. */
+    data object AudiobookMissing : ReaderBanner
+
     /**
      * R7 (file 12 §3.3): slower than the listening speed. [best] = the highest speed that plays smoothly (null: none,
      * no "Set" button); the text says "1× or {best}" when best > 1×, "0.75×" alone, or nothing.
@@ -294,6 +297,9 @@ sealed interface ReaderMessage {
 
     data object BookGone : ReaderMessage
 
+    /** Play, while the audiobook file can't be read ([ReaderBanner.AudiobookMissing]). */
+    data object AudiobookMissing : ReaderMessage
+
     /** Adding its PDF again repairs it. */
     data object BookDamaged : ReaderMessage
 
@@ -305,6 +311,9 @@ sealed interface ReaderMessage {
      * the text, so it can't be played here yet.", else "The audiobook couldn't be opened."
      */
     data class AudiobookFailed(val name: ErrorName) : ReaderMessage
+
+    /** The place in the book can't be saved. Said once, until it works again. */
+    data class PlaceNotSaved(val name: ErrorName) : ReaderMessage
 
     /** The last change to a bookmark didn't work and was taken back. */
     data class BookmarkFailed(val name: ErrorName) : ReaderMessage

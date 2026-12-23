@@ -13,9 +13,11 @@ class PositionSaverTest {
     private class RecordingLibrary(private val writeMs: Long = 0) : LibraryRepository by NotUsed {
         val saves = mutableListOf<Pair<String, Int>>()
         val listened = mutableListOf<Boolean>()
+        var refusal: ErrorName? = null
 
         override suspend fun savePosition(documentId: String, sentenceId: Int, listened: Boolean) {
             delay(writeMs)
+            refusal?.let { throw LectriceError(it) }
             saves += documentId to sentenceId
             this.listened += listened
         }
@@ -100,6 +102,20 @@ class PositionSaverTest {
         saver.saveNow("d", 5, HEARD_AT)
         runCurrent()
         assertEquals(listOf("d" to 5), library.saves)
+    }
+
+    @Test
+    fun aFullPhoneIsNamedUntilAPlaceIsSavedAgainAndTheRefusedOneIsTriedAgain() = runTest {
+        val library = RecordingLibrary().apply { refusal = ErrorName.StorageFull }
+        val saver = PositionSaver(library, backgroundScope)
+        saver.playingAt("d", 4, HEARD_AT)
+        runCurrent()
+        assertEquals(ErrorName.StorageFull, saver.problem.value)
+
+        library.refusal = null
+        saver.saveNow("d", 4, HEARD_AT)
+        runCurrent()
+        assertEquals(null to listOf("d" to 4), saver.problem.value to library.saves)
     }
 
     @Test

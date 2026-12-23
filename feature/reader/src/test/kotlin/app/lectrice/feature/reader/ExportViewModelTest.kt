@@ -1,10 +1,12 @@
 package app.lectrice.feature.reader
 
+import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.CopyNotSaved
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.ExportStatus
 import app.lectrice.core.model.PauseReason
 import app.lectrice.core.model.PlaybackSpeed
+import app.lectrice.core.model.PlaybackState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -26,6 +28,8 @@ class ExportViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private val document = inventedDocument()
     private val platform = FakeExportPlatform()
+    private val playback = FakePlayback()
+    private val audiobooks = FakeAudiobooks()
 
     @Before
     fun setUp() = Dispatchers.setMain(dispatcher)
@@ -34,7 +38,7 @@ class ExportViewModelTest {
     fun tearDown() = Dispatchers.resetMain()
 
     private fun TestScope.viewModel(exports: FakeExports, settings: FakeSettings = FakeSettings()): ExportViewModel {
-        val model = ExportViewModel(document, exports, FakeModels(), FakeVoices(), FakePlayback(), settings, platform, FakeAudiobooks())
+        val model = ExportViewModel(document, exports, FakeModels(), FakeVoices(), playback, settings, platform, audiobooks)
         advanceUntilIdle()
         return model
     }
@@ -156,6 +160,55 @@ class ExportViewModelTest {
         nextPage.cancel()
     }
 
+    private val savedExport = export(document.id, ExportStatus.Done, done = 100).copy(filePath = null, sharedUri = SHARED_URI)
+
+    @Test
+    fun `a saved audiobook that was deleted is not called saved, when the page opens and when it is opened again`() = runTest(dispatcher) {
+        val exports = FakeExports()
+        exports.list.value = listOf(savedExport)
+        val model = viewModel(exports)
+        val done = { model.uiState.value.page as ExportPage.Done }
+        assertEquals(true to false, done().saved to done().isFileGone)
+
+        audiobooks.gone += SHARED_URI
+        model.pageOpened()
+        advanceUntilIdle()
+        assertTrue(done().isFileGone)
+        assertTrue("another page of the same book", (viewModel(exports).uiState.value.page as ExportPage.Done).isFileGone)
+    }
+
+    @Test
+    fun `listening from a file that was deleted just now says so and leaves the source as it is`() = runTest(dispatcher) {
+        val exports = FakeExports()
+        exports.list.value = listOf(savedExport)
+        val model = viewModel(exports)
+        audiobooks.gone += SHARED_URI
+
+        model.listenFromFile()
+        advanceUntilIdle()
+
+        assertTrue((model.uiState.value.page as ExportPage.Done).isFileGone)
+        assertEquals(null to AudioSource.Generated, model.uiState.value.message to playback.state.value.source)
+    }
+
+    @Test
+    fun `a book that plays from the deleted file can go on in the phone's own voice`() = runTest(dispatcher) {
+        val exports = FakeExports()
+        exports.list.value = listOf(savedExport)
+        playback.state.value = PlaybackState(documentId = document.id, currentSentenceId = 3, source = AudioSource.Audiobook, audiobookMissing = true)
+        audiobooks.gone += SHARED_URI
+        val model = viewModel(exports)
+        var closed = 0
+        val page = launch { model.closeRequests.collect { closed++ } }
+        advanceUntilIdle()
+
+        model.usePhoneVoice()
+        advanceUntilIdle()
+
+        assertEquals(listOf(AudioSource.Generated, 3, 1), listOf(playback.state.value.source, playback.state.value.currentSentenceId, closed))
+        page.cancel()
+    }
+
     @Test
     fun `resuming a paused export runs the work service again`() = runTest(dispatcher) {
         val exports = FakeExports()
@@ -170,3 +223,5 @@ class ExportViewModelTest {
         assertEquals(1, platform.workStarts)
     }
 }
+
+private const val SHARED_URI = "content://media/external/audio/media/7"

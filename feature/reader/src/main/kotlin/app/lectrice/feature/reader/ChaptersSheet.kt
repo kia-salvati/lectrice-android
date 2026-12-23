@@ -92,14 +92,14 @@ internal class ChaptersHandlers(
 /**
  * R8 (file 07 §3.4) and "F5 A": one full-height list for finding things in the book. Bookmarks, then the outline, whose level-1 rows
  * stick while their children scroll and whose current path has the accent bar. While the field holds words, what they find takes
- * their place. [startsInField]: opened to look for something.
+ * their place. [startsInField]: opened to look for something, with the words of the last time. Opened for the chapters, it shows them.
  */
 @Composable
 internal fun ChaptersSheet(state: ReaderUiState, actions: ReaderActions, startsInField: Boolean, handlers: ChaptersHandlers) {
     val title = stringResource(R.string.chapters_title)
     val outline = (state.content as? ReaderContent.Ready)?.outline.orEmpty()
     // The field's own copy: typing must not wait for the way through the state.
-    var query by rememberSaveable { mutableStateOf(state.find.query) }
+    var query by rememberSaveable { mutableStateOf(if (startsInField) state.find.query else "") }
     LaunchedEffect(query) { actions.find(query) }
     val fieldFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (startsInField) fieldFocus.requestFocus() }

@@ -36,6 +36,9 @@ data class AudioExport(
 ) {
     val isUnfinished: Boolean get() = status == ExportStatus.Queued || status == ExportStatus.Running || status == ExportStatus.Paused
 
+    /** Where a finished one is: a path, or a URI once it was saved to Audiobooks. */
+    val file: String? get() = filePath ?: sharedUri
+
     val percent: Int get() = if (sentencesTotal == 0) 0 else (sentencesDone * PERCENT / sentencesTotal).coerceIn(0, PERCENT)
 
     private companion object {

@@ -62,7 +62,6 @@ import app.lectrice.core.designsystem.LectriceIconButton
 import app.lectrice.core.designsystem.BesideOrStacked
 import app.lectrice.core.designsystem.LectriceIcons
 import app.lectrice.core.designsystem.LectriceSnackbar
-import app.lectrice.core.designsystem.LectriceSwitch
 import app.lectrice.core.designsystem.LectriceTextButton
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.LinearProgress
@@ -73,7 +72,9 @@ import app.lectrice.core.designsystem.SpeedControl
 import app.lectrice.core.designsystem.SheetBottomSpacer
 import app.lectrice.core.designsystem.SheetHeader
 import app.lectrice.core.designsystem.Spinner
+import app.lectrice.core.designsystem.SwitchMark
 import app.lectrice.core.designsystem.Text
+import app.lectrice.core.designsystem.switchable
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.Sizes
 import kotlinx.coroutines.delay
@@ -95,6 +96,7 @@ fun ExportPage(state: ExportUiState, actions: ExportActions, onBack: () -> Unit,
             else -> onBack()
         }
     }
+    LaunchedEffect(Unit) { actions.pageOpened() }
     LaunchedEffect(state.message) {
         if (state.message != null) {
             delay(SNACK_MS)
@@ -145,7 +147,9 @@ fun ExportPage(state: ExportUiState, actions: ExportActions, onBack: () -> Unit,
                 is ExportPage.Done -> {
                     PageHeader(stringResource(R.string.export_title), onBack)
                     Text(page.made, Modifier.padding(horizontal = LectriceTheme.space.l), style = LectriceTheme.type.bodyS, color = c.fg2)
-                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = LectriceTheme.space.l, top = LectriceTheme.space.s, end = LectriceTheme.space.l)) { DoneBody(page, actions, onSaveAs) }
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = LectriceTheme.space.l, top = LectriceTheme.space.s, end = LectriceTheme.space.l)) {
+                        if (page.isFileGone) FileGoneBody(page, state.isListeningFromFile, actions) else DoneBody(page, actions, onSaveAs)
+                    }
                 }
             }
         }
@@ -233,19 +237,8 @@ private fun ChooseBody(state: ExportUiState, actions: ExportActions) {
         color = c.fg2,
     )
 
-    val readCode = stringResource(R.string.sheet_read_code)
-    Row(Modifier.fillMaxWidth().padding(top = LectriceTheme.space.s).heightIn(min = LectriceTheme.size.touch), horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.l), verticalAlignment = Alignment.CenterVertically) {
-        LectriceIcon(LectriceIcons.MenuBook, null)
-        Text(readCode, Modifier.weight(1f), style = LectriceTheme.type.rowTitle)
-        LectriceSwitch(state.readAloud.skippedBlocks, actions::setReadSkipped, contentDescription = readCode)
-    }
-
-    val readFootnotes = stringResource(R.string.sheet_read_footnotes)
-    Row(Modifier.fillMaxWidth().padding(top = LectriceTheme.space.s).heightIn(min = LectriceTheme.size.touch), horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.l), verticalAlignment = Alignment.CenterVertically) {
-        LectriceIcon(LectriceIcons.Description, null)
-        Text(readFootnotes, Modifier.weight(1f), style = LectriceTheme.type.rowTitle)
-        LectriceSwitch(state.readAloud.footnotes, actions::setReadFootnotes, contentDescription = readFootnotes)
-    }
+    ExportSwitchRow(LectriceIcons.MenuBook, stringResource(R.string.sheet_read_code), state.readAloud.skippedBlocks, actions::setReadSkipped)
+    ExportSwitchRow(LectriceIcons.Description, stringResource(R.string.sheet_read_footnotes), state.readAloud.footnotes, actions::setReadFootnotes)
 
     Row(Modifier.fillMaxWidth().padding(top = LectriceTheme.space.s, bottom = LectriceTheme.space.l).clip(RoundedCornerShape(12.dp)).background(c.bg).padding(horizontal = LectriceTheme.space.l, vertical = LectriceTheme.space.m), horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.m)) {
         LectriceIcon(LectriceIcons.Info, null, Modifier.padding(top = 2.dp), size = LectriceTheme.size.icon)
@@ -474,6 +467,14 @@ private fun StateBanner(kind: BannerKind, icon: ImageVector, text: String) {
 }
 
 @Composable
+private fun FileGoneBody(page: ExportPage.Done, isListeningFromFile: Boolean, actions: ExportActions) {
+    StateBanner(BannerKind.Warn, LectriceIcons.Info, stringResource(if (page.saved) R.string.export_gone_saved else R.string.export_gone))
+    PrimaryButton(stringResource(R.string.export_another), actions::makeAnother, Modifier.padding(top = LectriceTheme.space.xl))
+    if (isListeningFromFile) SecondaryButton(stringResource(R.string.audiobook_use_phone_voice), actions::usePhoneVoice, Modifier.padding(top = LectriceTheme.space.m))
+    Spacer(Modifier.navigationBarsPadding().height(LectriceTheme.space.xl))
+}
+
+@Composable
 private fun DoneBody(page: ExportPage.Done, actions: ExportActions, onSaveAs: () -> Unit) {
     val c = LectriceTheme.colors
     Column(Modifier.fillMaxWidth().padding(top = LectriceTheme.space.xl), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(LectriceTheme.space.l)) {
@@ -495,6 +496,20 @@ private fun DoneBody(page: ExportPage.Done, actions: ExportActions, onSaveAs: ()
     }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { LectriceTextButton(stringResource(R.string.export_another), actions::makeAnother) }
     Spacer(Modifier.navigationBarsPadding().height(LectriceTheme.space.xl))
+}
+
+/** This page's rows bring no margin of their own, so it isn't a `SwitchRow`. */
+@Composable
+private fun ExportSwitchRow(icon: ImageVector, title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = LectriceTheme.space.s).switchable(checked, onCheckedChange).heightIn(min = LectriceTheme.size.touch),
+        horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.l),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LectriceIcon(icon, null)
+        Text(title, Modifier.weight(1f), style = LectriceTheme.type.rowTitle)
+        SwitchMark(checked)
+    }
 }
 
 /** S1 (file 23): the tonal button on E4, `accentContainer` with the headphones mark. */

@@ -398,8 +398,25 @@ fun PlaceholderBlock(modifier: Modifier = Modifier, radius: Dp = 8.dp) {
 
 // ===== controls =====
 
+/** A switch with its words. Pressing anywhere on the row switches it, and TalkBack reads it as one thing. */
 @Composable
-fun LectriceSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier, contentDescription: String? = null, enabled: Boolean = true) {
+fun SwitchRow(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier, subtitle: String? = null, enabled: Boolean = true) {
+    ListRow(
+        title,
+        modifier.switchable(checked, onCheckedChange, enabled),
+        subtitle = subtitle,
+        titleColor = if (enabled) LectriceTheme.colors.fg else LectriceTheme.colors.fg2,
+        trailing = { SwitchMark(checked, enabled) },
+    )
+}
+
+/** For the row around a [SwitchMark]. */
+fun Modifier.switchable(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true): Modifier =
+    toggleable(checked, interactionSource = null, indication = ripple(), enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
+
+/** Only the drawing; the row around it carries the click and the semantics. */
+@Composable
+fun SwitchMark(checked: Boolean, enabled: Boolean = true) {
     val c = LectriceTheme.colors
     val reduced = LocalReducedMotion.current
     val thumbSize by animateDpAsState(if (checked) 24.dp else 16.dp, motionSpring(reduced), label = "thumbSize")
@@ -419,13 +436,7 @@ fun LectriceSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifie
         checked -> c.onAccent
         else -> c.fg2
     }
-    Box(
-        modifier
-            .size(52.dp, 48.dp)
-            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
-            .then(if (contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier),
-        contentAlignment = Alignment.Center,
-    ) {
+    Box(Modifier.size(52.dp, 48.dp), contentAlignment = Alignment.Center) {
         Box(Modifier.size(52.dp, 32.dp).clip(CircleShape).background(track).border(2.dp, ring, CircleShape)) {
             Box(Modifier.offset(x = thumbX, y = (32.dp - thumbSize) / 2).size(thumbSize).clip(CircleShape).background(thumb))
         }

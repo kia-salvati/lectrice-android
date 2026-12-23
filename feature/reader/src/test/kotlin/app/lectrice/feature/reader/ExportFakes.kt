@@ -15,10 +15,12 @@ import app.lectrice.core.model.BlockKind
 import app.lectrice.core.model.CopyNotSaved
 import app.lectrice.core.model.Document
 import app.lectrice.core.model.DownloadInfo
+import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.ExportEstimate
 import app.lectrice.core.model.ExportRepository
 import app.lectrice.core.model.ExportRequest
 import app.lectrice.core.model.ExportStatus
+import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.ModelImport
 import app.lectrice.core.model.ModelInstallState
 import app.lectrice.core.model.ModelStatus
@@ -39,6 +41,7 @@ import app.lectrice.core.model.VoiceRepository
 import app.lectrice.core.model.VoiceSampleState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 
 /** An invented two-paragraph book. */
 internal fun inventedDocument(id: String = "d".repeat(64)): Document {
@@ -115,7 +118,7 @@ internal class FakePlayback : PlaybackController {
     override fun setVoice(voiceId: String) = Unit
     override fun setReadAloud(readAloud: ReadAloud) = Unit
     override fun setSleepTimer(timer: SleepTimer) = Unit
-    override fun setAudioSource(source: AudioSource) = Unit
+    override fun setAudioSource(source: AudioSource) = state.update { it.copy(source = source) }
     override fun retitle(documentId: String, title: String) = Unit
     override fun stop() = Unit
 }
@@ -146,12 +149,15 @@ internal class FakeExportPlatform : ExportPlatform {
 }
 
 internal class FakeAudiobooks : AudiobookRepository {
+    /** Files that were deleted behind the app's back. */
+    val gone = mutableSetOf<String>()
     override val links = MutableStateFlow<Map<String, AudiobookLink>>(emptyMap())
     override suspend fun inspect(uri: String) = AudiobookFileInfo(null, 0, 0, null, null)
     override suspend fun link(documentId: String, uri: String, kind: AudiobookKind) =
-        AudiobookLink(documentId, uri, kind, AudiobookMode.Sentences, remapped = false, matchedPercent = 100, fileSpeedPercent = 100, durationMs = 1, voiceId = null, displayName = "e1.m4b", sizeBytes = 1, lastModified = 0, linkedAt = 0)
+        if (uri in gone) throw LectriceError(ErrorName.FileUnreadable) else AudiobookLink(documentId, uri, kind, AudiobookMode.Sentences, remapped = false, matchedPercent = 100, fileSpeedPercent = 100, durationMs = 1, voiceId = null, displayName = "e1.m4b", sizeBytes = 1, lastModified = 0, linkedAt = 0)
     override suspend fun import(uri: String, fromAnotherApp: Boolean): AudiobookImport = AudiobookImport.Foreign
     override suspend fun unlink(documentId: String) = Unit
     override suspend fun timeline(documentId: String): AudiobookTimeline? = null
+    override suspend fun canRead(uri: String) = uri !in gone
     override fun fileMissing(documentId: String) = false
 }

@@ -42,7 +42,6 @@ import app.lectrice.core.designsystem.ChevronRight
 import app.lectrice.core.designsystem.Equalizer
 import app.lectrice.core.designsystem.LectriceIcon
 import app.lectrice.core.designsystem.LectriceIcons
-import app.lectrice.core.designsystem.LectriceSwitch
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.ListRow
 import app.lectrice.core.designsystem.RadioMark
@@ -54,6 +53,7 @@ import app.lectrice.core.designsystem.StatusBarScrim
 import app.lectrice.core.designsystem.SpeedControl
 import app.lectrice.core.designsystem.Spinner
 import app.lectrice.core.designsystem.StepSlider
+import app.lectrice.core.designsystem.SwitchRow
 import app.lectrice.core.designsystem.Text
 import app.lectrice.core.designsystem.TopBar
 import app.lectrice.core.model.PlaybackSpeed
@@ -80,22 +80,17 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, onBack: () 
             SectionHeader(stringResource(R.string.settings_listening))
             ListRow(stringResource(R.string.settings_default_voice), subtitle = state.defaultVoiceSummary, onClick = { sheet = SettingsSheet.Voice }, trailing = { ChevronRight() })
             ListRow(stringResource(R.string.settings_speed), subtitle = stringResource(R.string.settings_speed_value, settings.speed.label), onClick = { sheet = SettingsSheet.Speed }, trailing = { ChevronRight() })
-            val stepBack = stringResource(R.string.settings_step_back)
-            ListRow(stepBack, subtitle = stringResource(R.string.settings_step_back_sub), trailing = { LectriceSwitch(settings.stepBack, actions::setStepBack, contentDescription = stepBack) })
-            val readCode = stringResource(R.string.settings_read_code)
-            ListRow(readCode, trailing = { LectriceSwitch(settings.readAloud.skippedBlocks, actions::setReadSkipped, contentDescription = readCode) })
-            val readFootnotes = stringResource(R.string.settings_read_footnotes)
-            ListRow(readFootnotes, trailing = { LectriceSwitch(settings.readAloud.footnotes, actions::setReadFootnotes, contentDescription = readFootnotes) })
+            SwitchRow(stringResource(R.string.settings_step_back), settings.stepBack, actions::setStepBack, subtitle = stringResource(R.string.settings_step_back_sub))
+            SwitchRow(stringResource(R.string.settings_read_code), settings.readAloud.skippedBlocks, actions::setReadSkipped)
+            SwitchRow(stringResource(R.string.settings_read_footnotes), settings.readAloud.footnotes, actions::setReadFootnotes)
             ListRow(
                 stringResource(R.string.settings_read_ahead),
                 subtitle = stringResource(R.string.settings_read_ahead_value, settings.readAhead.minutes),
                 onClick = { sheet = SettingsSheet.ReadAhead },
                 trailing = { ChevronRight() },
             )
-            val lockSentence = stringResource(R.string.settings_lock_sentence)
-            ListRow(lockSentence, subtitle = stringResource(R.string.settings_lock_sentence_sub), trailing = { LectriceSwitch(settings.sentenceOnLockScreen, actions::setSentenceOnLockScreen, contentDescription = lockSentence) })
-            val lockStage = stringResource(R.string.settings_lock_stage)
-            ListRow(lockStage, subtitle = stringResource(R.string.settings_lock_stage_sub), trailing = { LectriceSwitch(settings.listenOverLockScreen, actions::setListenOverLockScreen, contentDescription = lockStage) })
+            SwitchRow(stringResource(R.string.settings_lock_sentence), settings.sentenceOnLockScreen, actions::setSentenceOnLockScreen, subtitle = stringResource(R.string.settings_lock_sentence_sub))
+            SwitchRow(stringResource(R.string.settings_lock_stage), settings.listenOverLockScreen, actions::setListenOverLockScreen, subtitle = stringResource(R.string.settings_lock_stage_sub))
 
             SectionHeader(stringResource(R.string.settings_reading))
             TextSizeControl(settings.textSize, actions::setTextSize)

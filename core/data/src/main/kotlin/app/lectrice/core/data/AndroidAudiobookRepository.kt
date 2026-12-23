@@ -171,6 +171,8 @@ class AndroidAudiobookRepository(private val context: Context, private val core:
 
     override fun fileMissing(documentId: String): Boolean = documentId in missing
 
+    override suspend fun canRead(uri: String): Boolean = withContext(Dispatchers.IO) { suspendRunCatching { describe(uri, ForeignLimits.SMALL_FILE.openMs) }.isSuccess }
+
     // ---- Files ------------------------------------------------------------------------------------------------------
 
     /** Opens [uri] (a content URI or a path) and hands the core a path it can read. */

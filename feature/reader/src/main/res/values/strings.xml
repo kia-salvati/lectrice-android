@@ -185,6 +185,8 @@
     <string name="export_snack_copy_failed">The audiobook couldn’t be saved there. Try again, or choose another folder.</string>
     <string name="export_snack_copy_damaged">The audiobook couldn’t be saved, and the file it should have replaced is damaged now.</string>
     <string name="export_snack_voice_unknown">That voice isn’t available.</string>
+    <string name="export_gone">The audiobook file isn’t there any more. Make it again to listen from it or to share it.</string>
+    <string name="export_gone_saved">The audiobook file was deleted or moved out of Audiobooks/Lectrice. Make it again to listen from it or to share it.</string>
     <string name="export_save_caption">Audiobook players will find it there</string>
     <string name="export_save_as">Save as…</string>
     <string name="export_share">Share</string>
@@ -207,7 +209,12 @@
     <string name="audio_source_another">Use another file…</string>
     <string name="audio_source_remove">Remove link</string>
     <string name="pill_audiobook_a11y">Playing from the audiobook file</string>
-    <string name="pill_audiobook_missing">Audiobook file missing</string>
+    <string name="pill_audiobook_missing">File missing</string>
+    <string name="reader_snack_place_full">Your place isn’t being saved: your phone is out of space. Free some space, and Lectrice saves it again.</string>
+    <string name="reader_snack_place_failed">Your place isn’t being saved. Lectrice couldn’t write to the phone’s storage. It keeps trying.</string>
+    <string name="audiobook_use_phone_voice">Use this phone’s voice</string>
+    <string name="banner_audiobook_missing">This book’s audiobook file can’t be read. It may have been deleted or moved. Go on with this phone’s voice, or find the file again: ⋯, then Audio.</string>
+    <string name="reader_snack_audiobook_missing">The audiobook file can’t be read. Under ⋯, Audio, pick “Made on this phone” to go on here.</string>
     <string name="reader_snack_audiobook_unreadable">This file isn’t an audiobook Lectrice can play.</string>
     <string name="reader_snack_audiobook_other_book">This audiobook belongs to another book.</string>
     <string name="reader_snack_audiobook_not_lectrice">This audiobook can’t follow the text, so it can’t be played here yet.</string>

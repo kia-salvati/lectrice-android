@@ -63,6 +63,7 @@ class ReaderViewModelTest {
     private val playback = OpeningPlayback()
     private val navigation = RecordingNavigation()
     private val prepares = FakePrepares()
+    private val placeProblem = MutableStateFlow<ErrorName?>(null)
 
     @Before
     fun setUp() = Dispatchers.setMain(dispatcher)
@@ -79,6 +80,7 @@ class ReaderViewModelTest {
             bookmarks,
             search,
             pages,
+            placeProblem,
             clockMs = { 0L },
             computation = computation,
         )
@@ -264,6 +266,44 @@ class ReaderViewModelTest {
         val model = viewModel()
         model.playFrom(5)
         assertEquals(5 to 1, playback.jumpedTo to playback.plays)
+    }
+
+    @Test
+    fun `a place that can't be saved is said once, and again only after it worked`() = runTest(dispatcher) {
+        val model = viewModel()
+        val said = { advanceUntilIdle(); model.uiState.value.message.also { model.messageShown() } }
+        placeProblem.value = ErrorName.StorageFull
+        assertEquals(ReaderMessage.PlaceNotSaved(ErrorName.StorageFull), said())
+        placeProblem.value = ErrorName.StorageFull
+        assertNull(said())
+        placeProblem.value = null
+        assertNull(said())
+        placeProblem.value = ErrorName.StorageFull
+        assertEquals(ReaderMessage.PlaceNotSaved(ErrorName.StorageFull), said())
+    }
+
+    @Test
+    fun `an audiobook file that is gone is said, also at Play, and the phone's own voice takes over at the same place`() = runTest(dispatcher) {
+        val model = viewModel()
+        playback.state.value = PlaybackState(documentId = document.id, currentSentenceId = 3, source = AudioSource.Audiobook, audiobookMissing = true)
+        advanceUntilIdle()
+        assertEquals(ReaderBanner.AudiobookMissing, model.uiState.value.banner)
+
+        for (play in listOf({ model.playPause() }, { model.playFrom(5) })) {
+            model.messageShown()
+            play()
+            assertEquals(ReaderMessage.AudiobookMissing, model.uiState.value.message)
+        }
+
+        model.bannerAction()
+        assertEquals(AudioSource.Generated, playback.source)
+        playback.state.value = playback.state.value.copy(source = AudioSource.Generated, audiobookMissing = false)
+        advanceUntilIdle()
+        assertNull(model.uiState.value.banner)
+        assertEquals(3, model.uiState.value.currentSentenceId)
+        model.messageShown()
+        model.playPause()
+        assertNull(model.uiState.value.message)
     }
 
     @Test

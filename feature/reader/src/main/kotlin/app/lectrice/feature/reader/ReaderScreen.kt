@@ -5,6 +5,7 @@ import android.content.ComponentCallbacks2
 import android.content.res.Configuration
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -105,6 +106,7 @@ import app.lectrice.core.designsystem.Text
 import app.lectrice.core.designsystem.motionSpring
 import app.lectrice.core.model.PageView
 import app.lectrice.core.model.Pages
+import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.PrepareScope
@@ -297,7 +299,7 @@ fun ReaderScreen(
         }
     }
     LaunchedEffect(state.banner) {
-        if (state.banner == null) ui.voiceFailedHidden = false
+        if (state.banner == null) ui.bannerHidden = false
         if (state.banner !is ReaderBanner.SlowPhone) ui.tipHeight = 0.dp
     }
 
@@ -306,7 +308,7 @@ fun ReaderScreen(
     val statusTap: () -> Unit = {
         when {
             noVoice -> actions.openModelSetup()
-            voiceFailed -> ui.voiceFailedHidden = false
+            voiceFailed || state.banner == ReaderBanner.AudiobookMissing -> ui.bannerHidden = false
             else -> {
                 actions.pillHintDone()
                 ui.openListen()
@@ -432,7 +434,6 @@ fun ReaderScreen(
 /** What floats over the text: the voice-failed banner, the slow-phone tip, the two ways back, the snackbar and the pill hint. */
 @Composable
 private fun BoxScope.ReaderBanners(state: ReaderUiState, actions: ReaderActions, ui: ReaderScreenState, abovePill: Dp, chipDirection: ChipDirection?, onGoBack: () -> Unit, onBackToCurrent: () -> Unit) {
-    val c = LectriceTheme.colors
     val density = LocalDensity.current
     val context = LocalContext.current
     val playing = state.player?.isPlaying == true
@@ -440,12 +441,8 @@ private fun BoxScope.ReaderBanners(state: ReaderUiState, actions: ReaderActions,
 
     state.banner?.let { banner ->
         when (banner) {
-            is ReaderBanner.VoiceFailed -> if (!ui.voiceFailedHidden) {
-                Banner(BannerKind.Err, LectriceIcons.Error, stringResource(if (banner.lowMemory) R.string.banner_low_memory else R.string.banner_voice_failed), Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    BannerAction(stringResource(R.string.reader_try_again), BannerKind.Err, actions::bannerAction)
-                    LectriceIconButton(LectriceIcons.Close, stringResource(R.string.banner_dismiss), { ui.voiceFailedHidden = true }, tint = c.errFg, size = 40.dp)
-                }
-            }
+            is ReaderBanner.VoiceFailed -> ProblemBanner(if (banner.lowMemory) R.string.banner_low_memory else R.string.banner_voice_failed, R.string.reader_try_again, actions::bannerAction, ui)
+            ReaderBanner.AudiobookMissing -> ProblemBanner(R.string.banner_audiobook_missing, R.string.audiobook_use_phone_voice, actions::bannerAction, ui)
             is ReaderBanner.SlowPhone -> SlowPhoneTip(
                 banner,
                 actions,
@@ -480,6 +477,16 @@ private fun BoxScope.ReaderBanners(state: ReaderUiState, actions: ReaderActions,
     }
 }
 
+/** Nothing plays, why, and what helps. Once closed, it comes back when the pill's text is pressed. */
+@Composable
+private fun BoxScope.ProblemBanner(@StringRes text: Int, @StringRes action: Int, onAction: () -> Unit, ui: ReaderScreenState) {
+    if (ui.bannerHidden) return
+    Banner(BannerKind.Err, LectriceIcons.Error, stringResource(text), Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        BannerAction(stringResource(action), BannerKind.Err, onAction)
+        LectriceIconButton(LectriceIcons.Close, stringResource(R.string.banner_dismiss), { ui.bannerHidden = true }, tint = LectriceTheme.colors.errFg, size = 40.dp)
+    }
+}
+
 @Composable
 private fun MessageSnackbar(message: ReaderMessage?, modifier: Modifier) {
     val text = when (message) {
@@ -487,9 +494,11 @@ private fun MessageSnackbar(message: ReaderMessage?, modifier: Modifier) {
         ReaderMessage.ComputerLost -> stringResource(R.string.reader_snack_computer_lost)
         ReaderMessage.PrepareQueued -> stringResource(R.string.reader_snack_prepare_queued)
         ReaderMessage.BookGone -> stringResource(R.string.reader_snack_book_gone)
+        ReaderMessage.AudiobookMissing -> stringResource(R.string.reader_snack_audiobook_missing)
         ReaderMessage.BookDamaged -> stringResource(R.string.reader_snack_book_damaged)
         is ReaderMessage.SentenceSkipped -> stringResource(R.string.reader_snack_skipped)
         is ReaderMessage.AudiobookFailed -> stringResource(message.name.audiobookMessage())
+        is ReaderMessage.PlaceNotSaved -> stringResource(if (message.name == ErrorName.StorageFull) R.string.reader_snack_place_full else R.string.reader_snack_place_failed)
         is ReaderMessage.BookmarkFailed -> stringResource(message.name.bookmarkMessage())
         ReaderMessage.BookmarksNotLoaded -> stringResource(R.string.bookmark_error_not_loaded)
     }
