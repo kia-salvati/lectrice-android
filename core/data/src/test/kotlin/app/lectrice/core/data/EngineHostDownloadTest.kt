@@ -39,7 +39,7 @@ class EngineHostDownloadTest {
 
     private fun downloading(paused: Boolean = false) = ModelInstallState.Downloading(0, total, paused, waitingForNetwork = false, waitingForWifi = false)
 
-    private fun shown(percent: Int) = VoiceState.Downloading(percent, spec.info.title)
+    private fun shown(percent: Int, paused: Boolean = false) = VoiceState.Downloading(percent, spec.info.title, paused)
 
     @Test
     fun `the voice's state has the real percentage from the first report to the installation`() = runTest {
@@ -50,7 +50,7 @@ class EngineHostDownloadTest {
             assertEquals(shown(percent), host.state.value)
         }
         report(70, downloading(paused = true))
-        assertEquals(shown(70), host.state.value)
+        assertEquals(shown(70, paused = true), host.state.value)
         report(99, ModelInstallState.Installing)
         assertEquals(shown(99), host.state.value)
 
@@ -58,6 +58,21 @@ class EngineHostDownloadTest {
         models.markInstalled(spec)
         report(99, ModelInstallState.Installed)
         assertEquals(VoiceState.Installed, host.state.value)
+    }
+
+    /** Each start of the app sets up the computer helper, and that makes the engine new. */
+    @Test
+    fun `a paused download is still shown when the engine is made new or something asks for the voice`() = runTest {
+        val host = host()
+        report(38, downloading(paused = true))
+        host.modelChanged()
+        assertEquals(shown(38, paused = true), host.state.value)
+        assertEquals(null, host.ensureLoaded())
+        assertEquals(shown(38, paused = true), host.state.value)
+
+        progress.value = null
+        host.modelChanged()
+        assertEquals(VoiceState.NotInstalled, host.state.value)
     }
 
     @Test

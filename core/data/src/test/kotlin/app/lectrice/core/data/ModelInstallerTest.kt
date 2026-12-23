@@ -19,6 +19,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.io.InputStream
+import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
@@ -158,6 +159,18 @@ class ModelInstallerTest {
         val downloading = states.filterIsInstance<ModelInstallState.Downloading>()
         assertFalse(downloading.any { it.retryingSoon || it.doneBytes == it.totalBytes })
         assertEquals("checking shows after each copy", ModelInstallState.Installing, states.last())
+    }
+
+    @Test
+    fun `no speed is shown while the download is checked`() = runTest {
+        val installer = ModelInstaller(ModelStore(folder.root), Device(), Server(emptyList())::connect, unpack = { _, _, _ -> }, checksum = { spec.archiveSha256 })
+        val downloading = ModelInstallState.Downloading(1, spec.info.downloadBytes, paused = false, waitingForNetwork = false, waitingForWifi = false)
+        installer.publish(DownloadProgress(spec, 1, spec.info.downloadBytes, bytesPerSecond = 1_000, downloading, wifiOnly = false))
+        installer.partFile(spec).apply { parentFile.mkdirs() }.let { RandomAccessFile(it, "rw").use { file -> file.setLength(spec.info.downloadBytes) } }
+        installer.install(spec, wifiOnly = false)
+
+        val shown = installer.progress.value!!
+        assertEquals(ModelInstallState.Installing to null, shown.state to shown.bytesPerSecond)
     }
 
     /** Sends [size] zero bytes and then hangs until the read times out. */

@@ -408,8 +408,8 @@ private fun ColumnScope.ModelCardState(card: ModelCard, download: DownloadUi?, a
         }
         is ModelInstallState.Downloading -> {
             LinearProgress(install.let { if (it.totalBytes > 0) it.doneBytes.toFloat() / it.totalBytes else 0f }, Modifier.padding(top = LectriceTheme.space.m))
-            val line = download?.let { if (it.paused) stringResource(R.string.download_paused, it.progressLine) else it.progressLine }
-            if (line != null) Text(line, Modifier.padding(top = LectriceTheme.space.xs), style = LectriceTheme.type.bodyS, color = c.fg2)
+            val line = card.progressLine.orEmpty()
+            Text(if (install.paused) stringResource(R.string.download_paused, line) else line, Modifier.padding(top = LectriceTheme.space.xs), style = LectriceTheme.type.bodyS, color = c.fg2)
             if (download != null) DownloadBanner(download, Modifier.padding(top = LectriceTheme.space.s))
             Row(Modifier.padding(top = LectriceTheme.space.xs), horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.xs)) {
                 if (install.paused) LectriceTextButton(stringResource(R.string.download_resume), { actions.resume(card.id) }) else LectriceTextButton(stringResource(R.string.download_pause), actions::pause)

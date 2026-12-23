@@ -46,6 +46,7 @@ import app.lectrice.core.model.IncomingRules
 import app.lectrice.core.model.LibraryNotice
 import app.lectrice.core.model.ModelInstallState
 import app.lectrice.core.model.PlaybackStatus
+import app.lectrice.core.model.VoiceState
 import app.lectrice.core.model.suspendRunCatching
 import app.lectrice.feature.library.LibraryNavigation
 import app.lectrice.feature.library.LibraryScreen
@@ -281,7 +282,7 @@ private fun ReaderRoute(screen: Screen.Reader, navigator: Navigator, container: 
                 }
                 navigator.resetTo(Screen.Library)
             }
-            override fun openModelSetup() = navigator.push(Screen.ChooseModel)
+            override fun openModelSetup() = navigator.push(if (container.engine.state.value is VoiceState.Downloading) Screen.Download else Screen.ChooseModel)
             override fun openComputerHelper() = navigator.push(Screen.ComputerHelper)
         }
     }

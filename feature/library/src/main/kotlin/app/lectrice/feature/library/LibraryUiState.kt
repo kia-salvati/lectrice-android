@@ -55,7 +55,7 @@ sealed interface LibraryBanner {
     data object VoiceNotInstalled : LibraryBanner
 
     /** [modelTitle]: "Fast · Kokoro 82M v1.0". */
-    data class Downloading(val percent: Int, val modelTitle: String) : LibraryBanner
+    data class Downloading(val percent: Int, val modelTitle: String, val paused: Boolean) : LibraryBanner
 
     data class EngineFailed(val lowMemory: Boolean) : LibraryBanner
 }

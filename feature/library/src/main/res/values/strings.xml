@@ -24,6 +24,7 @@
     <string name="library_banner_voice_missing">Voice not installed. You can read now and listen after the download.</string>
     <string name="library_banner_download">Download</string>
     <string name="library_banner_downloading">Downloading the voice: %1$s · %2$d %%</string>
+    <string name="library_banner_paused">Voice download paused: %1$s · %2$d %%</string>
     <string name="library_banner_details">Details</string>
     <string name="library_banner_low_memory">There isn’t enough free memory for the voice. Close other apps, then try again, or pick a smaller voice model in Settings.</string>
     <string name="library_banner_engine_failed">The voice couldn’t start. Try again, or download it again in Settings.</string>

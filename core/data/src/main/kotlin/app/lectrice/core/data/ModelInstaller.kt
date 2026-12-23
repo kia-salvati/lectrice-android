@@ -183,7 +183,7 @@ class ModelInstaller(
                 continue
             }
             currentCoroutineContext().ensureActive()
-            progressState.update { it?.copy(state = ModelInstallState.Installing) }
+            progressState.update { it?.copy(bytesPerSecond = null, state = ModelInstallState.Installing) }
             if (storageErrors(spec) { checksum(partFile(spec)) } != spec.archiveSha256) {
                 partFile(spec).delete()
                 if (++mismatches >= MAX_MISMATCHES) throw LectriceError(ErrorName.ModelChecksumMismatch)
@@ -324,7 +324,7 @@ class ModelInstaller(
     /** Synchronized: a download and an import of the same model would share the unpacking folder. */
     @Synchronized
     private fun installArchive(spec: ModelSpec, archive: File, cancelled: () -> Boolean = { false }) {
-        progressState.update { it?.copy(state = ModelInstallState.Installing) }
+        progressState.update { it?.copy(bytesPerSecond = null, state = ModelInstallState.Installing) }
         val target = models.dir(spec)
         val staging = File(models.root, "${spec.info.id}$UNPACKING_SUFFIX")
         staging.deleteRecursively()

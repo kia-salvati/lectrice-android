@@ -37,7 +37,9 @@ class EngineHost(
 ) : VoiceAvailability {
     /** Held while the engine loads or unloads; the loaded model is also read without it ([loadedModel]), hence volatile. */
     private val mutex = Mutex()
-    private val voiceState = MutableStateFlow(initialState())
+    /** What [followDownload] saw last; the voice's state goes back to it whenever no voice is installed. */
+    @Volatile private var download: VoiceState.Downloading? = null
+    private val voiceState = MutableStateFlow(stateWithoutEngine())
     @Volatile private var loadedModelId: String? = null
     @Volatile private var loadedThreads: Int? = null
     /** The model the core still holds, also while [loadedModelId] is cleared to make the next [ensureLoaded] load again. */
@@ -61,19 +63,19 @@ class EngineHost(
      * is still under way; failed, finished or cancelled, it isn't.
      */
     suspend fun followDownload(progress: Flow<DownloadProgress?>) {
-        progress.map(::asVoiceState).distinctUntilChanged().collect { download ->
+        progress.map(::asVoiceState).distinctUntilChanged().collect { seen ->
+            download = seen
             voiceState.update { current ->
-                when {
-                    download != null && models.installed().isEmpty() -> download
-                    current is VoiceState.Downloading -> initialState()
-                    else -> current
-                }
+                if (current is VoiceState.Downloading || (seen != null && models.installed().isEmpty())) stateWithoutEngine() else current
             }
         }
     }
 
     private fun asVoiceState(progress: DownloadProgress?): VoiceState.Downloading? = when (progress?.state) {
-        is ModelInstallState.Downloading, ModelInstallState.Installing -> VoiceState.Downloading(Progress.percentDone(progress.doneBytes, progress.totalBytes), progress.spec.info.title)
+        is ModelInstallState.Downloading, ModelInstallState.Installing -> {
+            val paused = (progress.state as? ModelInstallState.Downloading)?.paused == true
+            VoiceState.Downloading(Progress.percentDone(progress.doneBytes, progress.totalBytes), progress.spec.info.title, paused)
+        }
         else -> null
     }
 
@@ -111,7 +113,7 @@ class EngineHost(
     fun ensureLoadedBlocking(): String? = kotlinx.coroutines.runBlocking { ensureLoaded() }
 
     private fun loadLocked(model: ModelSpec?, threads: Int = threads()): String? {
-        val spec = model ?: return null.also { voiceState.value = VoiceState.NotInstalled }
+        val spec = model ?: return null.also { voiceState.value = stateWithoutEngine() }
         if (loadedModelId == spec.info.id && loadedThreads == threads) return spec.info.engineId
         // The core lets the loaded engine go before it loads the new one. A refusal leaves the loaded one in place.
         val available = availableMemory()
@@ -192,7 +194,7 @@ class EngineHost(
     /** The user picked another model, or a download finished: the next [ensureLoaded] loads it. */
     suspend fun modelChanged() = mutex.withLock {
         loadedModelId = null
-        voiceState.value = initialState()
+        voiceState.value = stateWithoutEngine()
     }
 
     override fun retry() {
@@ -202,7 +204,7 @@ class EngineHost(
         }
     }
 
-    private fun initialState(): VoiceState = if (models.installed().isEmpty()) VoiceState.NotInstalled else VoiceState.Installed
+    private fun stateWithoutEngine(): VoiceState = if (models.installed().isNotEmpty()) VoiceState.Installed else download ?: VoiceState.NotInstalled
 
     private companion object {
         const val SCOPE = "Engine"

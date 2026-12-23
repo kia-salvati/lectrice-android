@@ -41,6 +41,8 @@ data class ModelCard(
     /** "Recommended" on Fast. */
     val recommended: Boolean,
     val state: ModelInstallState,
+    /** "142 MB of 370 MB · 38 %", also for a model whose download waits while another one's runs. */
+    val progressLine: String?,
     val inUse: Boolean,
     val downloadBytes: Long,
     val installedBytes: Long,
@@ -179,6 +181,7 @@ class ModelSetupViewModel(
             speedNote = speedNote,
             recommended = info.recommended,
             state = status.state,
+            progressLine = (status.state as? ModelInstallState.Downloading)?.let { progressLine(it.doneBytes, it.totalBytes) },
             inUse = status.inUse,
             downloadBytes = info.downloadBytes,
             installedBytes = info.installedBytes,
@@ -186,7 +189,6 @@ class ModelSetupViewModel(
     }
 
     private fun downloadUi(info: DownloadInfo, statuses: List<ModelStatus>): DownloadUi {
-        val percent = Progress.percentDone(info.doneBytes, info.totalBytes)
         val downloading = info.state as? ModelInstallState.Downloading
         val failed = info.state as? ModelInstallState.Failed
         val speed = info.bytesPerSecond?.takeIf { it > 0 }?.let { perSecond ->
@@ -197,8 +199,8 @@ class ModelSetupViewModel(
         return DownloadUi(
             modelId = info.modelId,
             modelTitle = statuses.firstOrNull { it.model.id == info.modelId }?.model?.title.orEmpty(),
-            progressLine = "${doneText(info)} of ${Sizes.format(info.totalBytes)} · $percent %",
-            percent = percent,
+            progressLine = progressLine(info.doneBytes, info.totalBytes),
+            percent = Progress.percentDone(info.doneBytes, info.totalBytes),
             speedLine = speed,
             paused = downloading?.paused == true,
             waitingForNetwork = downloading?.waitingForNetwork == true,
@@ -211,10 +213,11 @@ class ModelSetupViewModel(
         )
     }
 
-    /** "almost 140 MB" while the missing bytes are too few to show. */
-    private fun doneText(info: DownloadInfo): String {
-        val done = Sizes.format(info.doneBytes)
-        return if (info.doneBytes < info.totalBytes && done == Sizes.format(info.totalBytes)) "almost $done" else done
+    /** "almost 140 MB of 140 MB" while the missing bytes are too few to show. */
+    private fun progressLine(doneBytes: Long, totalBytes: Long): String {
+        val (done, total) = Sizes.format(doneBytes) to Sizes.format(totalBytes)
+        val almost = if (doneBytes < totalBytes && done == total) "almost " else ""
+        return "$almost$done of $total · ${Progress.percentDone(doneBytes, totalBytes)} %"
     }
 
     override fun skip() {
