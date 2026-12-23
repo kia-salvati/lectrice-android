@@ -142,9 +142,10 @@ pub fn max_backup_bytes() -> u32 {
 
 #[uniffi::export]
 impl LectriceCore {
-    pub fn make_backup(&self, settings: BackupSettingsRecord, app_version: String) -> CoreResult<MadeBackupRecord> {
+    /// `previous`: a backup this phone made before; then only books with a new place are read.
+    pub fn make_backup(&self, settings: BackupSettingsRecord, app_version: String, previous: Option<Vec<u8>>) -> CoreResult<MadeBackupRecord> {
         let app = BackupApp { kind: BackupDevice::Android, version: app_version };
-        Ok(self.services().library.make_backup.run(&self.context(), MakeBackupArgs { app, settings: settings.into() })?.into())
+        Ok(self.services().library.make_backup.run(&self.context(), MakeBackupArgs { app, settings: settings.into(), previous })?.into())
     }
 
     /// Changes nothing. `BackupInvalid` and `BackupTooNew` say why a file can't be used.

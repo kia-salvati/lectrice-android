@@ -223,7 +223,7 @@ fn a_backup_brings_place_name_bookmarks_and_settings_to_another_phone_once() {
     old.save_position(book_id(), 2, true).unwrap();
     old.set_bookmark(book_id(), 1, Some("Roof".into())).unwrap();
     old.rename_document(book_id(), Some("Harbour notes".into())).unwrap();
-    let made = old.make_backup(settings(), "0.2.0".into()).unwrap();
+    let made = old.make_backup(settings(), "0.2.0".into(), None).unwrap();
     assert_eq!((made.books, made.books_left_out, made.waiting_left_out), (1, 0, 0));
 
     let new = phone(true);
@@ -244,24 +244,24 @@ fn a_backup_brings_place_name_bookmarks_and_settings_to_another_phone_once() {
 fn a_book_that_is_not_here_waits_and_goes_on_into_the_next_backup() {
     let old = phone(true);
     old.save_position(book_id(), 2, true).unwrap();
-    let made = old.make_backup(settings(), "0.2.0".into()).unwrap();
+    let made = old.make_backup(settings(), "0.2.0".into(), None).unwrap();
 
     let empty = phone(false);
     assert_eq!(empty.restore_backup(made.bytes, false, None).unwrap().books_waiting, 1);
     assert_eq!((empty.count_waiting().unwrap(), old.count_waiting().unwrap()), (1, 0));
-    let passed_on = empty.make_backup(settings(), "0.2.0".into()).unwrap();
+    let passed_on = empty.make_backup(settings(), "0.2.0".into(), None).unwrap();
     assert_eq!(passed_on.books, 0, "it is not in this library");
     assert_eq!(old.inspect_backup(passed_on.bytes).unwrap().books_here, 1);
 
     assert_eq!((empty.forget_waiting().unwrap(), empty.count_waiting().unwrap()), (1, 0));
-    let after = empty.make_backup(settings(), "0.2.0".into()).unwrap();
+    let after = empty.make_backup(settings(), "0.2.0".into(), None).unwrap();
     assert_eq!(old.inspect_backup(after.bytes).unwrap().books_here, 0, "not passed on any more");
 }
 
 #[test]
 fn a_book_that_was_only_opened_is_counted_as_one_with_nothing_to_bring_back() {
     let old = phone(true);
-    let made = old.make_backup(settings(), "0.2.0".into()).unwrap();
+    let made = old.make_backup(settings(), "0.2.0".into(), None).unwrap();
     let empty = phone(false);
 
     let summary = empty.inspect_backup(made.bytes.clone()).unwrap();

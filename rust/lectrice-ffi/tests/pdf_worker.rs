@@ -215,7 +215,7 @@ fn a_restored_place_waits_for_its_pdf_also_over_a_restart() {
     };
     let Opened { core, id, _work } = opened_with(Worker::Real);
     core.rename_document(id.clone(), Some("Paper boats".into())).unwrap();
-    let backup = core.make_backup(settings, "0.2.0".into()).unwrap();
+    let backup = core.make_backup(settings, "0.2.0".into(), None).unwrap();
 
     let other = tempfile::tempdir().unwrap();
     let start = || LectriceCore::new(config(other.path()), Arc::new(NoLog), Some(Arc::new(ThreadHost { worker: Worker::Real, pdfium: pdfium() }))).unwrap();

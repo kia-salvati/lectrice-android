@@ -62,6 +62,28 @@ class TransferFilesTest {
     }
 
     @Test
+    fun `whatever else is in the folder goes`() {
+        File(carried, "more/of it").mkdirs()
+        arrive(byteArrayOf(1))
+        files().settle()
+        assertEquals(listOf("lectrice-backup.json"), carried.list().orEmpty().toList())
+
+        File(carried, "lectrice-backup.json").delete()
+        File(carried, "lectrice-backup.json/in the way").mkdirs()
+        files().write(byteArrayOf(2))
+        assertArrayEquals(byteArrayOf(2), files().written(MAX))
+    }
+
+    @Test
+    fun `only this phone's own file is one that was written`() {
+        arrive(byteArrayOf(1))
+        assertEquals(null, files().written(MAX))
+        files().write(byteArrayOf(2, 2))
+        assertArrayEquals(byteArrayOf(2, 2), files().written(MAX))
+        assertEquals(null, files().written(1))
+    }
+
+    @Test
     fun `a file larger than any backup isn't read`() {
         arrive(ByteArray(MAX.toInt() + 1))
         assertEquals(ErrorName.BackupInvalid, assertThrows(LectriceError::class.java) { files().take(MAX) }.name)

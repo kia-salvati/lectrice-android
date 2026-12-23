@@ -26,7 +26,16 @@ internal class TransferFiles(private val carried: File, private val own: File) {
         file.readBytes()
     }
 
+    /** What was written last, if it can be read. */
+    fun written(maxBytes: Long): ByteArray? = try {
+        if (settled.exists() && file.isFile && file.length() <= maxBytes) file.readBytes() else null
+    } catch (error: IOException) {
+        null
+    }
+
     fun settle() = storing {
+        // Everything in the folder goes along to the next phone, and a folder with the file's name would end the writing for good.
+        carried.listFiles().orEmpty().filterNot { it == file && it.isFile }.forEach(File::deleteRecursively)
         own.mkdirs()
         settled.createNewFile()
         tries.delete()

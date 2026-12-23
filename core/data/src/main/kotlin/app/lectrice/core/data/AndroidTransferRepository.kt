@@ -28,7 +28,7 @@ class AndroidTransferRepository(context: Context, private val core: RustCore, pr
     override suspend fun settle() = onFiles("settle") { files.settle() }
 
     override suspend fun write(settings: BackupSettings) = onFiles("write") {
-        val made = core.blocking("make_backup") { it.makeBackup(Mappers.record(settings), appVersion) }
+        val made = core.blocking("make_backup") { it.makeBackup(Mappers.record(settings), appVersion, previous = files.written(maxBackupBytes().toLong())) }
         files.write(made.bytes)
         Log.i(SCOPE, "file for a new phone written books=${made.books} bytes=${made.bytes.size}")
     }

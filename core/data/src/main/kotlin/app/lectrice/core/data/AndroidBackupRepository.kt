@@ -29,7 +29,7 @@ class AndroidBackupRepository(context: Context, private val core: RustCore, priv
     override suspend fun save(uri: String, settings: BackupSettings): SavedBackup = carry { stopped ->
         lateinit var made: MadeBackupRecord
         files.save(file(uri), stopped) {
-            made = core.blocking("make_backup") { it.makeBackup(Mappers.record(settings), appVersion) }
+            made = core.blocking("make_backup") { it.makeBackup(Mappers.record(settings), appVersion, previous = null) }
             made.bytes
         }
         files.dropKept()
