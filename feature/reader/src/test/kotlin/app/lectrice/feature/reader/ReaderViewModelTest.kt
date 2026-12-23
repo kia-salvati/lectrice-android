@@ -14,6 +14,7 @@ import app.lectrice.core.model.JumpHistory
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.LibraryRepository
 import app.lectrice.core.model.PairResult
+import app.lectrice.core.model.PageSize
 import app.lectrice.core.model.PdfInfo
 import app.lectrice.core.model.PdfSource
 import app.lectrice.core.model.PlaybackSpeed
@@ -65,7 +66,7 @@ class ReaderViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun TestScope.viewModel(library: LibraryRepository = FakeLibrary(document), slowPhone: Boolean = true, helper: FakeHelper = FakeHelper(), bookmarks: FakeBookmarks = FakeBookmarks(), search: FakeSearch = FakeSearch()): ReaderViewModel {
+    private fun TestScope.viewModel(library: LibraryRepository = FakeLibrary(document), slowPhone: Boolean = true, helper: FakeHelper = FakeHelper(), bookmarks: FakeBookmarks = FakeBookmarks(), search: FakeSearch = FakeSearch(), pages: FakePages = FakePages()): ReaderViewModel {
         val model = ReaderViewModel(
             document.id, false, library, playback, FakeSettings(), FakeVoices(), NoSamples, ReadyVoice, FakeModels(slowPhone), navigation,
             PreparePresenter(document.id, prepares, FakeModels(slowPhone), helper) { 0L },
@@ -73,6 +74,7 @@ class ReaderViewModelTest {
             helper,
             bookmarks,
             search,
+            pages,
             clockMs = { 0L },
             computation = dispatcher,
         )
@@ -206,6 +208,24 @@ class ReaderViewModelTest {
         model.goToPlace(4)
         assertEquals(4 to null, playback.jumpedTo to model.uiState.value.lookAt)
         assertEquals(follows + 1, model.uiState.value.followRequest)
+    }
+
+    @Test
+    fun `a page is drawn while it is looked at, and nothing of it stays`() = runTest(dispatcher) {
+        val pages = FakePages()
+        val model = viewModel(pages = pages)
+        assertEquals("the sentence's page", 1, model.uiState.value.currentPage)
+
+        model.showPage(2)
+        advanceUntilIdle()
+        assertEquals(2, model.uiState.value.page?.imageIndex)
+        model.sharpenPage()
+        advanceUntilIdle()
+        model.closePage()
+        advanceUntilIdle()
+        assertNull(model.uiState.value.page)
+        assertEquals(listOf(2 to PageSize.Fit, 2 to PageSize.Zoom), pages.drawn)
+        assertNull("nothing moves in the book", playback.jumpedTo)
     }
 
     @Test

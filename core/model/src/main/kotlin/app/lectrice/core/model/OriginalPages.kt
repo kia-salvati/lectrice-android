@@ -29,6 +29,8 @@ data class PageView(
     val pageIndex: Int,
     val image: PageImage? = null,
     val imageIndex: Int? = null,
+    /** [image] has all the pixels there are ([PageSize.Zoom]). */
+    val isSharp: Boolean = false,
     val isLoading: Boolean = true,
     /** Loading takes long: most likely another PDF is being read, and the page comes after it. */
     val isSlow: Boolean = false,
@@ -58,7 +60,9 @@ class PageLoader(private val pages: PageRepository, private val documentId: Stri
     }
 
     /** The shown page again with more pixels; the one that is there stays until then, also when this fails. */
-    fun sharpen() = requests.update { shown -> shown?.let { Request(it.pageIndex, PageSize.Zoom) } }
+    fun sharpen() {
+        if (state.value?.isSharp != true) requests.update { shown -> shown?.let { Request(it.pageIndex, PageSize.Zoom) } }
+    }
 
     /** Drops the picture, too. */
     fun close() {
@@ -67,14 +71,14 @@ class PageLoader(private val pages: PageRepository, private val documentId: Stri
 
     private suspend fun load(request: Request) = coroutineScope {
         val sharpens = request.size == PageSize.Zoom && state.value?.imageIndex == request.pageIndex
-        state.update { PageView(request.pageIndex, it?.image, it?.imageIndex, isLoading = !sharpens) }
+        state.update { PageView(request.pageIndex, it?.image, it?.imageIndex, isSharp = false, isLoading = !sharpens) }
         val slow = launch {
             delay(SLOW_MS)
             state.update { it?.copy(isSlow = it.isLoading) }
         }
         try {
             val image = pages.page(documentId, request.pageIndex, request.size)
-            state.value = PageView(request.pageIndex, image, request.pageIndex, isLoading = false)
+            state.value = PageView(request.pageIndex, image, request.pageIndex, isSharp = request.size == PageSize.Zoom, isLoading = false)
         } catch (error: LectriceError) {
             state.update { if (sharpens) it else PageView(request.pageIndex, isLoading = false, error = error.name) }
         } finally {

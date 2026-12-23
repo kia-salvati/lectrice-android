@@ -10,6 +10,8 @@ import app.lectrice.core.model.Document
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.LibraryRepository
+import app.lectrice.core.model.PageLoader
+import app.lectrice.core.model.PageRepository
 import app.lectrice.core.model.Pages
 import app.lectrice.core.model.PlaceLabels
 import app.lectrice.core.model.PlaybackController
@@ -71,6 +73,7 @@ class ReaderViewModel(
     private val helper: ComputerHelperRepository,
     bookmarkRepository: BookmarkRepository,
     bookSearch: BookSearch,
+    pageRepository: PageRepository,
     private val clockMs: () -> Long = System::currentTimeMillis,
     /** Where the book's lookups are built (off the main thread). */
     private val computation: CoroutineDispatcher = Dispatchers.Default,
@@ -91,6 +94,7 @@ class ReaderViewModel(
         onProblem = { problem -> state.update { it.copy(message = problem) } },
     )
     private val finder = BookFinder(documentId, bookSearch, viewModelScope)
+    private val pages = PageLoader(pageRepository, documentId, viewModelScope)
 
     init {
         viewModelScope.launch { open() }
@@ -122,12 +126,13 @@ class ReaderViewModel(
             pageLabels = prepared.labels
             chapterStarts = prepared.chapterStarts
             val start = prepared.order.startingSentenceId(opened.lastSentenceId)
-            state.update { it.copy(content = ReaderContent.Ready(opened.title, prepared.blocks, ReaderModel.outline(opened, prepared.labels, start))) }
+            state.update { it.copy(content = ReaderContent.Ready(opened.title, prepared.blocks, ReaderModel.outline(opened, prepared.labels, start), opened.pageCount, prepared.labels)) }
             if (playback.state.value.documentId != documentId) playback.open(opened, start, playOnOpen) else if (playOnOpen) playback.play()
             loadVoices()
             observePlayback()
             viewModelScope.launch { bookmarks.kept.collect(::publishBookmarks) }
             viewModelScope.launch { finder.found.collect(::publishFound) }
+            viewModelScope.launch { pages.view.collect { page -> state.update { it.copy(page = page) } } }
             publishPrepare()
         } catch (error: LectriceError) {
             if (error.name == ErrorName.DocumentNotFound) navigation.backToLibrary(ReaderMessage.BookGone)
@@ -218,6 +223,7 @@ class ReaderViewModel(
             it.copy(
                 currentSentenceId = sentenceId,
                 currentBlockIndex = blockIndex,
+                currentPage = currentOrder.sentence(sentenceId)?.pageIndex,
                 player = player,
                 listen = listenInfo(opened, currentOrder, sentenceId, labels, bookPercent, rate),
                 banner = banner(it.banner, playing, voiceState),
@@ -409,6 +415,12 @@ class ReaderViewModel(
         currentOrder.resolvePlayable(sentenceId)?.let(playback::jumpTo)
         state.update { it.copy(lookAt = LookAt(blockIndex, sentenceId)) }
     }
+
+    override fun showPage(pageIndex: Int) = pages.show(pageIndex)
+
+    override fun sharpenPage() = pages.sharpen()
+
+    override fun closePage() = pages.close()
 
     override fun looked() = state.update { it.copy(lookAt = null) }
 

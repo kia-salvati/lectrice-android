@@ -83,6 +83,11 @@ class PageLoaderTest {
         loader.sharpen()
         advanceTimeBy(1_100)
         assertEquals(1_700, loader.view.value?.image?.width)
+
+        val drawn = pages.drawn.size
+        loader.sharpen()
+        advanceTimeBy(1_100)
+        assertEquals("it is as sharp as it gets", drawn, pages.drawn.size)
     }
 
     @Test

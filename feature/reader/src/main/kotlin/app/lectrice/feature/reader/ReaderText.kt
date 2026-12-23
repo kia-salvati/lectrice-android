@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -55,12 +56,14 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -78,6 +81,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import app.lectrice.core.designsystem.HIGHLIGHT_MS
 import app.lectrice.core.designsystem.LectriceIcons
@@ -137,6 +141,8 @@ internal class ReaderTextHandlers(
     val onToggleBookmark: (Int) -> Unit,
     /** A tap on a figure, by block id. */
     val onOpenFigure: (Int) -> Unit,
+    /** The page number was pressed: that page as the PDF shows it. */
+    val onSeePage: (pdfPage: Int) -> Unit,
 )
 
 /** The reader text (file 04): one item per block, keyed by block id; only the current block reads the highlight. */
@@ -175,7 +181,7 @@ internal fun ReaderText(
                 val marked by remember(block.index) { derivedStateOf { marks.value[block.index].orEmpty() } }
                 when (block.kind) {
                     BlockKind.Code, BlockKind.Table -> BoxBlock(block, styles, readSkipped, highlighted, marked, foldedQuery, layouts, handlers)
-                    BlockKind.Figure -> FigureBlock(block, pictures, handlers.onOpenFigure)
+                    BlockKind.Figure -> FigureBlock(block, pictures, handlers.onOpenFigure, handlers.onSeePage)
                     else -> TextBlock(block, styles, highlighted, marked, held, foldedQuery, layouts, handlers)
                 }
             }
@@ -204,10 +210,13 @@ private fun rememberReaderStyles(textSize: TextSize): ReaderStyles {
     }
 }
 
+/** Where a page number stands inside a block's text. */
+private class ChipRange(val chip: PageChip, val at: IntRange)
+
 /** The text of one block with its sentence ranges and the chips drawn inline. */
-private class BlockText(val text: AnnotatedString, val ranges: List<SentenceRange>, val chips: List<IntRange>, val inline: Map<String, InlineTextContent>) {
+private class BlockText(val text: AnnotatedString, val ranges: List<SentenceRange>, val chips: List<ChipRange>, val inline: Map<String, InlineTextContent>) {
     /** The text without its page chips, at the same positions. */
-    val searched: String by lazy { StringBuilder(text.text).apply { chips.forEach { chip -> chip.forEach { setCharAt(it, Folding.SKIPPED) } } }.toString() }
+    val searched: String by lazy { StringBuilder(text.text).apply { chips.forEach { chip -> chip.at.forEach { setCharAt(it, Folding.SKIPPED) } } }.toString() }
 }
 
 @Composable
@@ -238,7 +247,7 @@ private fun TextBlock(
     val built = remember(block, style, chipStyle, density) {
         val builder = AnnotatedString.Builder()
         val ranges = ArrayList<SentenceRange>(block.sentences.size)
-        val chips = ArrayList<IntRange>()
+        val chips = ArrayList<ChipRange>()
         val inline = HashMap<String, InlineTextContent>()
         block.sentences.forEachIndexed { index, sentence ->
             if (index > 0) builder.append(' ')
@@ -251,7 +260,7 @@ private fun TextBlock(
                 }
                 val start = builder.length
                 builder.appendInlineContent(id, chip.label)
-                chips += start until builder.length
+                chips += ChipRange(chip, start until builder.length)
             }
             val start = builder.length
             builder.append(sentence.text)
@@ -278,7 +287,7 @@ private fun TextBlock(
     }
     val topPaddingPx = with(density) { topPadding.roundToPx() }
     val layoutRef = remember { arrayOfNulls<TextLayoutResult>(1) }
-    val sentenceActions = rememberSentenceActions(block.sentences, marked, handlers)
+    val sentenceActions = rememberSentenceActions(block.sentences, marked, handlers, block.chipsBeforeSentence.values)
     val markedState = stringResource(R.string.bookmark_on)
     val tapSentence: (Int) -> Unit = if (block.kind == BlockKind.Caption) ({ handlers.onTapBlock(block.index) }) else handlers.onTapSentence
     val isList = block.kind == BlockKind.ListItem
@@ -309,6 +318,7 @@ private fun TextBlock(
             onLayout = { layout -> layouts.put(block.index, BlockTextLayout(built.ranges, layout, topPaddingPx)) },
             onTapSentence = tapSentence,
             onHoldSentence = handlers.onHoldSentence,
+            onSeePage = handlers.onSeePage,
             modifier = when {
                 isNumbered -> Modifier.padding(start = LIST_BULLET_OFFSET)
                 isList || block.kind == BlockKind.Footnote -> Modifier.padding(start = LIST_INDENT)
@@ -333,13 +343,13 @@ private fun rememberFoundWords(foldedQuery: String, text: () -> String): List<Te
 private fun AnnotatedString.Builder.underline(found: List<TextSpan>) = found.forEach { addStyle(SpanStyle(textDecoration = TextDecoration.Underline), it.start, it.end) }
 
 /**
- * What holding a sentence offers, for TalkBack. A paragraph is one stop there, so each of its sentences has its own two actions,
+ * What holding a sentence offers, and the pages that start in the text, for TalkBack. A paragraph is one stop there, so each of its sentences has its own two actions,
  * told apart by its first words.
  */
 @Composable
-private fun rememberSentenceActions(sentences: List<ReaderSentence>, marked: Set<Int>, handlers: ReaderTextHandlers): () -> List<CustomAccessibilityAction> {
+private fun rememberSentenceActions(sentences: List<ReaderSentence>, marked: Set<Int>, handlers: ReaderTextHandlers, chips: Collection<PageChip> = emptyList()): () -> List<CustomAccessibilityAction> {
     val resources = LocalResources.current
-    return remember(sentences, marked, handlers, resources) {
+    return remember(sentences, marked, handlers, resources, chips) {
         {
             sentences.take(MAX_SENTENCES_WITH_ACTIONS).flatMap { sentence ->
                 val isMarked = sentence.id in marked
@@ -353,7 +363,7 @@ private fun rememberSentenceActions(sentences: List<ReaderSentence>, marked: Set
                     CustomAccessibilityAction(play) { handlers.onPlayFrom(sentence.id); true },
                     CustomAccessibilityAction(mark) { handlers.onToggleBookmark(sentence.id); true },
                 )
-            }
+            } + chips.take(MAX_PAGES_WITH_ACTIONS).map { chip -> CustomAccessibilityAction(resources.getString(R.string.see_page_a11y, chip.label)) { handlers.onSeePage(chip.pdfPage); true } }
         }
     }
 }
@@ -394,19 +404,21 @@ private fun HighlightedText(
     style: TextStyle,
     inline: Map<String, InlineTextContent>,
     ranges: List<SentenceRange>,
-    chips: List<IntRange>,
+    chips: List<ChipRange>,
     range: SentenceRange?,
     held: State<Int?>,
     layoutRef: Array<TextLayoutResult?>,
     onLayout: (TextLayoutResult) -> Unit,
     onTapSentence: (Int) -> Unit,
     onHoldSentence: (sentenceId: Int, at: Offset) -> Unit,
+    onSeePage: (pdfPage: Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val c = LectriceTheme.colors
     val haptics = LocalHapticFeedback.current
     val tap by rememberUpdatedState(onTapSentence)
     val hold by rememberUpdatedState(onHoldSentence)
+    val seePage by rememberUpdatedState(onSeePage)
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val reduced = LocalReducedMotion.current
     val progress = remember { Animatable(1f) }
@@ -437,8 +449,13 @@ private fun HighlightedText(
             .pointerInput(ranges, chips) {
                 fun sentenceAt(position: Offset): SentenceRange? {
                     val offset = layoutRef[0]?.getOffsetForPosition(position) ?: return null
-                    if (chips.any { offset in it }) return null
+                    if (chips.any { offset in it.at }) return null
                     return ranges.lastOrNull { it.start <= offset } ?: ranges.firstOrNull()
+                }
+                /** The number is small, so what is close to it counts, too. */
+                fun chipAt(position: Offset): PageChip? {
+                    val layout = layoutRef[0] ?: return null
+                    return chips.firstOrNull { layout.getBoundingBox(it.at.first).inflate(CHIP_REACH.toPx()).contains(position) }?.chip
                 }
                 detectTapGestures(
                     onLongPress = { position ->
@@ -447,7 +464,7 @@ private fun HighlightedText(
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         hold(hit.id, place)
                     },
-                    onTap = { position -> sentenceAt(position)?.let { tap(it.id) } },
+                    onTap = { position -> chipAt(position)?.let { seePage(it.pdfPage) } ?: sentenceAt(position)?.let { tap(it.id) } },
                 )
             },
         style = style,
@@ -499,7 +516,7 @@ private fun BoxBlock(block: ReaderBlock, styles: ReaderStyles, readSkipped: Bool
     val signHeight = with(LocalDensity.current) { SIGN_BOX_LINE.toPx() }
     Column(Modifier.fillMaxWidth().padding(horizontal = SIDE_PADDING)) {
         block.chipBeforeBlock?.let { chip ->
-            PageChipView(chip, standalone = true)
+            PageChipButton(chip, handlers.onSeePage)
             Spacer(Modifier.height(4.dp))
         }
         Box(
@@ -547,21 +564,37 @@ private fun BoxBlock(block: ReaderBlock, styles: ReaderStyles, readSkipped: Bool
 
 /** "p. 265": Roboto 12/16 `fg2`, 1 dp `line` border, radius 6, height 20, padding 0 6, margin-right 6. */
 @Composable
-internal fun PageChipView(chip: PageChip, standalone: Boolean = false) {
+internal fun PageChipView(chip: PageChip) {
     val c = LectriceTheme.colors
-    val description = if (chip.label == chip.pdfPage.toString()) stringResource(R.string.reader_page_a11y, chip.label) else stringResource(R.string.reader_page_pdf_a11y, chip.label, chip.pdfPage)
     val height = with(LocalDensity.current) { CHIP_HEIGHT_SP.sp.toDp() }
     Box(
         Modifier
             .padding(end = CHIP_MARGIN)
             .height(height)
             .border(1.dp, c.line, RoundedCornerShape(6.dp))
-            .padding(horizontal = CHIP_PADDING)
-            .then(if (standalone) Modifier.semantics { contentDescription = description } else Modifier),
+            .padding(horizontal = CHIP_PADDING),
         contentAlignment = Alignment.Center,
     ) {
         Text(PAGE_PREFIX + chip.label, style = LectriceTheme.type.caption, color = c.fg2, maxLines = 1)
     }
+}
+
+/** A page number on a line of its own. It takes the space of the number, and touches [CHIP_REACH] around it. */
+@Composable
+internal fun PageChipButton(chip: PageChip, onSeePage: (pdfPage: Int) -> Unit) {
+    val page = if (chip.label == chip.pdfPage.toString()) stringResource(R.string.reader_page_a11y, chip.label) else stringResource(R.string.reader_page_pdf_a11y, chip.label, chip.pdfPage)
+    Box(
+        Modifier
+            .layout { measurable, constraints ->
+                val reach = CHIP_REACH.roundToPx()
+                val placeable = measurable.measure(constraints.offset(horizontal = 2 * reach, vertical = 2 * reach))
+                layout(placeable.width - 2 * reach, placeable.height - 2 * reach) { placeable.place(-reach, -reach) }
+            }
+            .clip(RoundedCornerShape(CHIP_REACH))
+            .clickable(onClickLabel = stringResource(R.string.see_page), role = Role.Button) { onSeePage(chip.pdfPage) }
+            .semantics { contentDescription = page }
+            .padding(CHIP_REACH),
+    ) { PageChipView(chip) }
 }
 
 private fun headingTopGap(level: Int): Dp = when (level) {
@@ -581,6 +614,7 @@ private const val MAX_MARKED_CHARS = 50_000
 private const val MAX_MARKS_PER_BLOCK = 1_000
 /** Compose allows 32 actions on one node, and each sentence has two. */
 private const val MAX_SENTENCES_WITH_ACTIONS = 15
+private const val MAX_PAGES_WITH_ACTIONS = 2
 private const val SPOKEN_WORDS_CHARS = 30
 /** Enough of a sentence to know its place in a box. */
 private const val WORDS_TO_FIND = 4
@@ -605,6 +639,7 @@ private val LIST_BULLET_OFFSET = 8.dp
 private val CHIP_MARGIN = 6.dp
 private val CHIP_PADDING = 6.dp
 private val CHIP_SLACK = 1.dp
+private val CHIP_REACH = 8.dp
 private val HIGHLIGHT_PAD = 2.dp
 private val SIGN_SIZE = 14.dp
 /** The sign of a box stands beside its first line. */

@@ -70,7 +70,7 @@ import app.lectrice.core.model.Voice
 import app.lectrice.core.model.VoiceSampleState
 
 /** Where the row under the chapter line leads. */
-internal class PlaceHandlers(val onChapters: () -> Unit, val onFind: () -> Unit)
+internal class PlaceHandlers(val onChapters: () -> Unit, val onFind: () -> Unit, val onSeePage: () -> Unit)
 
 /** R4 (file 05 §3.6). Opens at the half detent; the export page is pushed over it at the full detent. */
 @Composable
@@ -186,12 +186,14 @@ private fun PlaceTools(state: ReaderUiState, actions: ReaderActions, places: Pla
     val chapters = stringResource(R.string.sheet_chapters)
     val find = stringResource(R.string.sheet_find)
     val bookmark = stringResource(R.string.bookmark)
+    val seePage = stringResource(R.string.see_page)
     val tools = listOf(
         Tool(chapters, chapters, places.onChapters) { LectriceIcon(LectriceIcons.Toc, null) },
         Tool(find, stringResource(R.string.sheet_find_a11y), places.onFind) { LectriceIcon(LectriceIcons.Search, null) },
         Tool(bookmark, stringResource(R.string.bookmark_add), { actions.toggleBookmark() }, state = bookmarkState(state.isBookmarked), isOn = state.isBookmarked) {
             LectriceIcon(bookmarkIcon(state.isBookmarked), null, tint = if (state.isBookmarked) c.accent else c.fg)
         },
+        Tool(seePage, stringResource(R.string.see_page_current_a11y), places.onSeePage) { LectriceIcon(LectriceIcons.Description, null) },
     )
     ToolRow(tools, Modifier.padding(horizontal = 8.dp))
 }

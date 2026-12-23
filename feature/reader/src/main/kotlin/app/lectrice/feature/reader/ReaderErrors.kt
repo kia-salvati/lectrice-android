@@ -24,7 +24,10 @@ internal fun ErrorName.exportMessage(): Int = when (this) {
 @StringRes
 internal fun ErrorName.pageMessage(): Int = when (this) {
     ErrorName.PageNotFound -> R.string.page_error_missing
-    ErrorName.PdfReadFailed, ErrorName.PdfTooComplex, ErrorName.PdfInvalid, ErrorName.PdfEncrypted -> R.string.page_error_not_safe
+    ErrorName.PdfReadFailed, ErrorName.PdfTooComplex -> R.string.page_error_not_safe
+    ErrorName.PdfInvalid -> R.string.page_error_damaged
+    ErrorName.PdfEncrypted -> R.string.page_error_locked
+    ErrorName.DocumentNotFound -> R.string.reader_snack_book_gone
     ErrorName.PdfReaderMissing -> R.string.page_error_reader_missing
     ErrorName.NotEnoughMemory -> R.string.page_error_memory
     else -> R.string.page_error_other

@@ -102,6 +102,8 @@ import app.lectrice.core.designsystem.Spinner
 import app.lectrice.core.designsystem.StatusBarScrim
 import app.lectrice.core.designsystem.Text
 import app.lectrice.core.designsystem.motionSpring
+import app.lectrice.core.model.PageView
+import app.lectrice.core.model.Pages
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.PrepareScope
@@ -175,6 +177,7 @@ fun ReaderScreen(
             onPlayFrom = { ui.follow = true; actions.playFrom(it) },
             onToggleBookmark = { actions.toggleBookmark(it) },
             onOpenFigure = { ui.openFigure = it },
+            onSeePage = ui::seePage,
         )
     }
     val tall = density.fontScale >= TALL_FONT_SCALE
@@ -260,7 +263,7 @@ fun ReaderScreen(
 
     // The Back button can only be used where it is seen.
     val back = state.back
-    val backHeld = ui.sheet != ReaderSheet.None || ui.openFigure != null || (back?.isOffered == true && ui.backFocused)
+    val backHeld = ui.sheet != ReaderSheet.None || ui.isViewerOpen || (back?.isOffered == true && ui.backFocused)
     LaunchedEffect(backHeld) { actions.holdBackOffer(backHeld) }
     val goBack: () -> Unit = {
         ui.follow = true
@@ -313,8 +316,8 @@ fun ReaderScreen(
         val pillHeight = if (tall) PILL_HEIGHT_TALL else PILL_HEIGHT
         val abovePill = navInset + PILL_BOTTOM + pillHeight + 12.dp
 
-        // Everything the open Listen view or the figure viewer covers stays out of the accessibility tree.
-        val covered = (state.listen != null && ui.listenFullyOpen) || ui.openFigure != null
+        // Everything the open Listen view or a viewer covers stays out of the accessibility tree.
+        val covered = (state.listen != null && ui.listenFullyOpen) || ui.isViewerOpen
         Box(Modifier.fillMaxSize().then(if (covered) Modifier.clearAndSetSemantics { } else Modifier)) {
             when (content) {
                 ReaderContent.Loading -> LoadingView()
@@ -392,6 +395,7 @@ fun ReaderScreen(
         ListenLayer(state, actions, ui, scrubber, ::whenUnlocked)
         ReaderSheets(state, actions, ui, scrubber, onPickAudiobook, goBack, exportPage)
         FigureLayer(ready?.blocks, ui, pictures)
+        PageLayer(ready, state.page, actions, ui)
         // Over whatever covers the text, else it stands above the pill with the other messages.
         if (ui.sheet != ReaderSheet.None || ui.listenOpen) {
             MessageSnackbar(state.message, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(LectriceTheme.space.l))
@@ -539,7 +543,14 @@ private fun FigureLayer(blocks: List<ReaderBlock>?, ui: ReaderScreenState, pictu
         LaunchedEffect(blockId) { ui.openFigure = null }
         return
     }
-    FigureViewer(figure, image, pictures, onClose = { ui.openFigure = null })
+    FigureViewer(figure, image, pictures, onSeePage = { ui.seePage(figure.pdfPage) }, onClose = { ui.openFigure = null })
+}
+
+@Composable
+private fun PageLayer(ready: ReaderContent.Ready?, view: PageView?, actions: PageActions, ui: ReaderScreenState) {
+    val pageIndex = ui.openPage ?: return
+    if (ready == null) return
+    PageViewer(pageIndex, ready.pageCount, Pages.printedLabel(ready.pageLabels, pageIndex), view, actions, onTurn = { ui.openPage = it }, onClose = { ui.openPage = null })
 }
 
 @Composable
@@ -556,7 +567,7 @@ private fun ReaderSheets(state: ReaderUiState, actions: ReaderActions, ui: Reade
                 exportOpen = ui.exportOpen,
                 onOpenExport = { ui.exportOpen = true },
                 onCloseExport = { ui.exportOpen = false },
-                places = PlaceHandlers(onChapters = { ui.sheet = ReaderSheet.Chapters }, onFind = { ui.sheet = ReaderSheet.Find }),
+                places = PlaceHandlers(onChapters = { ui.sheet = ReaderSheet.Chapters }, onFind = { ui.sheet = ReaderSheet.Find }, onSeePage = { state.currentPage?.let(ui::seePage) }),
                 onAudioSource = { ui.exportOpen = false; ui.sheet = ReaderSheet.AudioSource },
                 onLibrary = { ui.closeSheet(); ui.dropListen(); actions.openLibrary() },
                 onDismiss = ui::closeSheet,

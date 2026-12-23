@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import app.lectrice.core.designsystem.LectriceTextButton
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.LocalReducedMotion
 import app.lectrice.core.designsystem.Text
@@ -133,17 +134,17 @@ internal class FigurePictures(
  * opens the viewer instead of moving playback.
  */
 @Composable
-internal fun FigureBlock(block: ReaderBlock, pictures: FigurePictures, onOpen: (blockId: Int) -> Unit) {
+internal fun FigureBlock(block: ReaderBlock, pictures: FigurePictures, onOpen: (blockId: Int) -> Unit, onSeePage: (pdfPage: Int) -> Unit) {
     val figure = block.figure ?: return
     val image = remember(figure) { FigureMath.drawable(figure.image) }
     var failed by remember(image?.id) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = SIDE_PADDING)) {
         block.chipBeforeBlock?.let { chip ->
-            PageChipView(chip, standalone = true)
+            PageChipButton(chip, onSeePage)
             Spacer(Modifier.height(4.dp))
         }
         if (image == null || failed) {
-            FigureMissing(figure.pageLabel)
+            FigureMissing(figure.pageLabel, onSeePage = { onSeePage(figure.pdfPage) })
         } else {
             FigurePicture(image, figure, pictures, onFailed = { failed = true }, onOpen = { onOpen(block.id) })
         }
@@ -208,17 +209,15 @@ private fun FigurePicture(image: FigureImage, figure: ReaderFigure, pictures: Fi
     }
 }
 
-/** In place of a picture that can't be shown: where to find it in the PDF. */
+/** In place of a picture that can't be shown: where to find it in the PDF, and the way there. */
 @Composable
-internal fun FigureMissing(pageLabel: String) {
+internal fun FigureMissing(pageLabel: String, onSeePage: () -> Unit) {
     val c = LectriceTheme.colors
     val shape = RoundedCornerShape(FIGURE_RADIUS)
-    Text(
-        stringResource(R.string.reader_figure_missing, pageLabel),
-        Modifier.fillMaxWidth().clip(shape).background(c.bg2).border(1.dp, c.line, shape).padding(horizontal = 12.dp, vertical = 8.dp),
-        style = LectriceTheme.type.bodyS,
-        color = c.fg,
-    )
+    Column(Modifier.fillMaxWidth().clip(shape).background(c.bg2).border(1.dp, c.line, shape).padding(top = 8.dp)) {
+        Text(stringResource(R.string.reader_figure_missing, pageLabel), Modifier.padding(horizontal = 12.dp), style = LectriceTheme.type.bodyS, color = c.fg)
+        LectriceTextButton(stringResource(R.string.see_page), onSeePage, style = LectriceTheme.type.label)
+    }
 }
 
 internal val FIGURE_RADIUS = 6.dp

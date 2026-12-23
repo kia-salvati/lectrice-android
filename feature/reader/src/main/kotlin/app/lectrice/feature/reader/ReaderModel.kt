@@ -27,7 +27,7 @@ internal object ReaderModel {
                 boxText = if (isBox) block.text ?: block.sentences.joinToString(" ") { it.text } else null,
                 cue = block.cue?.let { ReaderSentence(it.id, it.text) },
                 chipBeforeBlock = if (block.id in plan.beforeBlock) chip(block.pageIndex) else null,
-                figure = if (block.kind == BlockKind.Figure) ReaderFigure(block.image, captionAfter(document.blocks, index), Pages.printedLabel(pageLabels, block.pageIndex)) else null,
+                figure = if (block.kind == BlockKind.Figure) ReaderFigure(block.image, captionAfter(document.blocks, index), Pages.printedLabel(pageLabels, block.pageIndex), block.pageIndex) else null,
                 chipsBeforeSentence = if (isBox) emptyMap() else block.sentences.filter { it.id in plan.beforeSentence }.associate { it.id to chip(it.pageIndex) },
             )
         }

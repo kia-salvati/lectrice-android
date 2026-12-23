@@ -43,6 +43,7 @@ internal class ReaderScreenState(
     voiceFailedHidden: MutableState<Boolean>,
     hintShown: MutableState<Boolean>,
     openFigure: MutableState<Int?>,
+    openPage: MutableState<Int?>,
     private val scope: CoroutineScope,
     private val reducedMotion: State<Boolean>,
     private val onListenViewChanged: State<(Boolean) -> Unit>,
@@ -58,6 +59,12 @@ internal class ReaderScreenState(
 
     /** The block id of the figure the viewer shows, if any. */
     var openFigure by openFigure
+
+    /** The PDF page the page viewer shows, if any. */
+    var openPage by openPage
+
+    /** A picture or a page is over everything else. */
+    val isViewerOpen: Boolean get() = this.openFigure != null || this.openPage != null
 
     // A restored screen comes back with the Listen view already open, so it starts fully open instead of at the pill.
     val listenProgress = Animatable(if (listenOpen.value) 1f else 0f)
@@ -102,6 +109,13 @@ internal class ReaderScreenState(
         onListenViewChanged.value(false)
     }
 
+    /** From the text, a sheet or the note of a missing picture. Closing it leads back to the text, or to the Listen view. */
+    fun seePage(pageIndex: Int) {
+        closeSheet()
+        openFigure = null
+        openPage = pageIndex
+    }
+
     fun closeSheet() {
         exportOpen = false
         sheet = ReaderSheet.None
@@ -118,8 +132,9 @@ internal fun rememberReaderScreenState(onListenViewChanged: (Boolean) -> Unit): 
     val voiceFailedHidden = rememberSaveable { mutableStateOf(false) }
     val hintShown = rememberSaveable { mutableStateOf(false) }
     val openFigure = rememberSaveable { mutableStateOf<Int?>(null) }
+    val openPage = rememberSaveable { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
     val reducedMotion = rememberUpdatedState(LocalReducedMotion.current)
     val listenChanged = rememberUpdatedState(onListenViewChanged)
-    return remember { ReaderScreenState(sheet, exportOpen, listenOpen, collapsed, follow, voiceFailedHidden, hintShown, openFigure, scope, reducedMotion, listenChanged) }
+    return remember { ReaderScreenState(sheet, exportOpen, listenOpen, collapsed, follow, voiceFailedHidden, hintShown, openFigure, openPage, scope, reducedMotion, listenChanged) }
 }

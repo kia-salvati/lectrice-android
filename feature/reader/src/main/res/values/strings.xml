@@ -211,6 +211,17 @@
     <string name="reader_snack_audiobook_failed">The audiobook couldn’t be opened.</string>
 
     <!-- the page of the PDF, and bookmarks -->
+    <string name="see_page">See page</string>
+    <string name="see_page_a11y">See page %1$s</string>
+    <string name="see_page_current_a11y">See this page as the PDF shows it</string>
+    <string name="page_viewer_pdf_page">PDF page %1$d of %2$d</string>
+    <string name="page_viewer_a11y">Page %1$s as printed</string>
+    <string name="page_viewer_previous">Previous page</string>
+    <string name="page_viewer_next">Next page</string>
+    <string name="page_viewer_drawing">Drawing the page…</string>
+    <string name="page_viewer_waiting">Lectrice is busy reading a PDF. This page comes right after it.</string>
+    <string name="page_error_damaged">The PDF is damaged here, so this page can’t be shown.</string>
+    <string name="page_error_locked">The PDF is locked, so its pages can’t be shown.</string>
     <string name="page_error_missing">This PDF doesn’t have that page. Go back and pick another one.</string>
     <string name="page_error_not_safe">This page couldn’t be drawn safely, so it was stopped. The text of the book is not affected.</string>
     <string name="page_error_reader_missing">A part of Lectrice that reads PDFs is missing. Reinstall Lectrice and try again.</string>

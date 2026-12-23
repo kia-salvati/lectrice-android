@@ -5,6 +5,9 @@ import app.lectrice.core.model.Bookmark
 import app.lectrice.core.model.BookmarkRepository
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
+import app.lectrice.core.model.PageImage
+import app.lectrice.core.model.PageRepository
+import app.lectrice.core.model.PageSize
 import app.lectrice.core.model.SearchMatch
 import app.lectrice.core.model.SearchPage
 import kotlinx.coroutines.delay
@@ -51,5 +54,14 @@ internal class FakeSearch(private val total: Int = 0, private val takesMs: Long 
     private companion object {
         const val PAGE = 100
         const val SENTENCES = 6
+    }
+}
+
+internal class FakePages : PageRepository {
+    val drawn = mutableListOf<Pair<Int, PageSize>>()
+
+    override suspend fun page(documentId: String, pageIndex: Int, size: PageSize): PageImage {
+        drawn += pageIndex to size
+        return PageImage(1_000, 1_440, ByteArray(1))
     }
 }

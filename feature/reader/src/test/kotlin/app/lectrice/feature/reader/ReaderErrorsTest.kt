@@ -8,7 +8,7 @@ import org.junit.Test
 class ReaderErrorsTest {
     @Test
     fun `a page that isn't shown says why`() {
-        val named = listOf(ErrorName.PageNotFound, ErrorName.PdfReadFailed, ErrorName.PdfReaderMissing, ErrorName.NotEnoughMemory, ErrorName.Internal)
+        val named = listOf(ErrorName.PageNotFound, ErrorName.DocumentNotFound, ErrorName.PdfReadFailed, ErrorName.PdfInvalid, ErrorName.PdfEncrypted, ErrorName.PdfReaderMissing, ErrorName.NotEnoughMemory, ErrorName.Internal)
         assertEquals(named.size, named.map { it.pageMessage() }.toSet().size)
         assertEquals("whatever ended the worker was the PDF", ErrorName.PdfReadFailed.pageMessage(), ErrorName.PdfTooComplex.pageMessage())
     }

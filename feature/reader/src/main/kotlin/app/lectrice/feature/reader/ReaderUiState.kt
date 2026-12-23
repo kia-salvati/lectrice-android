@@ -5,6 +5,7 @@ import app.lectrice.core.model.AudiobookKind
 import app.lectrice.core.model.AudiobookMode
 import app.lectrice.core.model.BlockKind
 import app.lectrice.core.model.FigureImage
+import app.lectrice.core.model.PageView
 import app.lectrice.core.model.PrepareScope
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.PlaybackSpeed
@@ -39,7 +40,7 @@ data class ReaderBlock(
 )
 
 /** A figure as the reader draws it. Without an [image] a short note names [pageLabel] instead. */
-data class ReaderFigure(val image: FigureImage?, val caption: String?, val pageLabel: String)
+data class ReaderFigure(val image: FigureImage?, val caption: String?, val pageLabel: String, val pdfPage: Int)
 
 /** "p. 265"; TalkBack also says "PDF page 279" when [pdfPage] differs from the label. */
 data class PageChip(val label: String, val pdfPage: Int)
@@ -190,6 +191,9 @@ sealed interface ReaderContent {
         val title: String,
         val blocks: List<ReaderBlock>,
         val outline: List<OutlineRow>,
+        val pageCount: Int,
+        /** PDF page → the number printed on it, where they differ or are known. */
+        val pageLabels: Map<Int, String>,
     ) : ReaderContent
 }
 
@@ -206,6 +210,8 @@ data class ReaderUiState(
     val currentSentenceId: Int? = null,
     /** Index of the block holding [currentSentenceId]. */
     val currentBlockIndex: Int? = null,
+    /** The PDF page of [currentSentenceId], from 1. */
+    val currentPage: Int? = null,
     /** Null when there is nowhere to go back to. */
     val back: BackUi? = null,
     /** Bumped on every jump the reader should follow (tap, chapter, section, slider, back to current): turns follow-scroll on. */
@@ -235,6 +241,8 @@ data class ReaderUiState(
     val find: FindUi = FindUi(),
     /** Once: brought into view instead of the current sentence. */
     val lookAt: LookAt? = null,
+    /** The PDF page that is looked at ([PageActions.showPage]). */
+    val page: PageView? = null,
 ) {
     /** The current sentence has a bookmark. */
     val isBookmarked: Boolean get() = currentSentenceId in marks[currentBlockIndex].orEmpty()
@@ -338,8 +346,18 @@ interface AudiobookSourceActions {
     fun removeAudiobookLink()
 }
 
+/** The pages of the PDF as pictures. */
+interface PageActions {
+    /** [pageIndex] from 1. Again after a failure: another try. */
+    fun showPage(pageIndex: Int)
+    /** The shown page with more pixels, for looking closer. */
+    fun sharpenPage()
+    /** Nobody looks any more: the picture goes, and so does a page that is being drawn. */
+    fun closePage()
+}
+
 /** What the reader, its pill, sheets and the Listen view can ask for. */
-interface ReaderActions : PrepareActions, AudiobookSourceActions, BookmarkActions, FindActions {
+interface ReaderActions : PrepareActions, AudiobookSourceActions, BookmarkActions, FindActions, PageActions {
     fun playPause()
     fun next()
     fun previous()
