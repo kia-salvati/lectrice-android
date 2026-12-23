@@ -150,4 +150,10 @@ impl LectriceCore {
         let open_book = open_book.map(|id| DocumentId::parse(&id)).transpose()?;
         Ok(self.services().library.restore_backup.run(&self.context(), RestoreBackupArgs { bytes, with_settings, open_book })?.into())
     }
+
+    /// How many books of restored backups wait for their PDF.
+    pub fn count_waiting(&self) -> CoreResult<u32> {
+        let books = self.services().library.count_waiting.run(&self.context(), ())?;
+        Ok(u32::try_from(books).unwrap_or(u32::MAX))
+    }
 }

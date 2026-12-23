@@ -82,7 +82,10 @@ data class RestoreReport(
     val openBookKeptPlace: Boolean,
     /** Null when they weren't asked for. The caller puts them to use ([BackupSettings.applyTo]). */
     val settings: BackupSettings?,
-)
+) {
+    /** Books of the [booksMissing] that nothing waits for. A failed one can be among them or not, so then nobody knows how many these are. */
+    fun booksWithNothing(booksMissing: Int): Int = if (booksFailed > 0) 0 else (booksMissing - booksWaiting - booksLeftOut).coerceAtLeast(0)
+}
 
 /** The file a backup should have gone into, after it wasn't saved. */
 enum class UnsavedFile {

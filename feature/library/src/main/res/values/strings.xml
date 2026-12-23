@@ -30,6 +30,10 @@
     <string name="library_banner_try_again">Try again</string>
     <string name="library_list_failed">Something went wrong.</string>
 
+    <plurals name="library_waiting_books">
+        <item quantity="one">%1$d book from a backup waits for its PDF. Open the PDF, and the book continues at the old place.</item>
+        <item quantity="other">%1$d books from a backup wait for their PDFs. Open the PDFs, and the books continue at the old place.</item>
+    </plurals>
     <string name="library_damaged">“%1$s” can’t be read. Add “%2$s” again to repair it.</string>
     <string name="library_damaged_no_file">“%1$s” can’t be read. Add its PDF again to repair it.</string>
     <string name="library_damaged_no_title">One book can’t be read. Add “%1$s” again to repair it.</string>
@@ -58,6 +62,11 @@
 
     <string name="library_snack_already">Already in your library. Continuing where you left off.</string>
     <string name="library_snack_removed">Removed “%1$s”.</string>
+    <plurals name="library_snack_removed_many">
+        <item quantity="one">Removed %1$d book.</item>
+        <item quantity="other">Removed %1$d books.</item>
+    </plurals>
+    <string name="library_snack_undo_all">Undo all</string>
     <string name="library_snack_undo">Undo</string>
     <string name="library_snack_storage_full">Your phone is out of space.</string>
     <string name="library_snack_audiobook_linked">Linked to “%1$s”.</string>
@@ -95,6 +104,7 @@
     <string name="rename_title">Rename this book</string>
     <string name="rename_confirm">Rename</string>
     <string name="rename_use_pdf_name">Use the PDF’s own name</string>
+    <string name="rename_error_space">The name couldn’t be saved: your phone is out of space. Free some space, then try again.</string>
     <string name="rename_error_invisible">This name has no letters that can be seen.</string>
     <string name="library_snack_renamed">Renamed to “%1$s”.</string>
 

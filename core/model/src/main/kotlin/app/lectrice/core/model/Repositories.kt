@@ -25,6 +25,9 @@ interface LibraryRepository {
     /** The books that [listRecent] leaves out. */
     suspend fun listDamaged(): List<DamagedBook>
 
+    /** Books of restored backups that wait for their PDF. */
+    suspend fun countWaiting(): Int
+
     /** The ids the player reads, in order (core `playback_order`). */
     suspend fun playbackOrder(documentId: String, readAloud: ReadAloud): List<Int>
 

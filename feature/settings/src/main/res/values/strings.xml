@@ -61,8 +61,8 @@
         <item quantity="other">%1$d books are here: place and bookmarks come back</item>
     </plurals>
     <plurals name="backup_books_missing">
-        <item quantity="one">%1$d book is missing: open its PDF, and it continues at the old place</item>
-        <item quantity="other">%1$d books are missing: open their PDF, and they continue at the old place</item>
+        <item quantity="one">%1$d book is missing: place and bookmarks come back when you open its PDF</item>
+        <item quantity="other">%1$d books are missing: place and bookmarks come back when you open their PDF</item>
     </plurals>
     <string name="backup_books_none">There are no books in it</string>
     <plurals name="backup_books_damaged">
@@ -87,6 +87,10 @@
     <plurals name="backup_report_waiting">
         <item quantity="one">%1$d book waits for its PDF: open it, and it continues at the old place</item>
         <item quantity="other">%1$d books wait for their PDF: open it, and they continue at the old place</item>
+    </plurals>
+    <plurals name="backup_report_nothing">
+        <item quantity="one">%1$d book had no place, bookmark or name to bring back</item>
+        <item quantity="other">%1$d books had no place, bookmark or name to bring back</item>
     </plurals>
     <string name="backup_report_open_book">The open book kept its place</string>
     <string name="backup_report_settings">The settings from the backup are in use</string>

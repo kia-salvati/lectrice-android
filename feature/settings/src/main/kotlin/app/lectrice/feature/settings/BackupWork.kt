@@ -42,7 +42,8 @@ sealed interface BackupStep {
     /** Nothing is changed yet. [problem]: why the last try didn't work; the question stays open for another. */
     data class Asking(val summary: BackupSummary, val isRestoring: Boolean = false, val problem: ErrorName? = null) : BackupStep
 
-    data class Restored(val report: RestoreReport) : BackupStep
+    /** [booksMissing]: as the question said. */
+    data class Restored(val report: RestoreReport, val booksMissing: Int) : BackupStep
 
     data class Failed(val task: BackupTask, val name: ErrorName) : BackupStep
 
@@ -141,7 +142,7 @@ class BackupWork(
                 val report = backups.restore(backup, withSettings && backup.summary.hasSettings, openBookId)
                 report.settings?.let(::use)
                 openBookId?.let { showName(it) }
-                BackupStep.Restored(report)
+                BackupStep.Restored(report, backup.summary.booksMissing)
             } catch (error: LectriceError) {
                 asked.copy(isRestoring = false, problem = error.name)
             }

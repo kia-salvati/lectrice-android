@@ -92,6 +92,8 @@ class CoreLibraryRepository(private val context: Context, private val core: Rust
 
     override suspend fun listDamaged(): List<DamagedBook> = core.call("list_damaged") { it.listDamaged().map(Mappers::damagedBook) }
 
+    override suspend fun countWaiting(): Int = core.call("count_waiting") { it.countWaiting().toInt() }
+
     override suspend fun playbackOrder(documentId: String, readAloud: ReadAloud): List<Int> =
         core.call("playback_order") { core -> core.playbackOrder(documentId, readAloud.toRecord()).map { it.toInt() } }
 

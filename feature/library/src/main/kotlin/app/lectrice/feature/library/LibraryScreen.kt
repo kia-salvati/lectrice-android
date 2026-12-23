@@ -42,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -103,7 +104,7 @@ fun LibraryScreen(state: LibraryUiState, actions: LibraryActions, onPickPdf: () 
         }
     }
     Box(Modifier.fillMaxSize().background(c.bg)) {
-        if (state.isEmpty) EmptyLibrary(state.damaged, actions::openSettings) else LibraryList(state, actions)
+        if (state.isEmpty) EmptyLibrary(state.damaged, state.waitingBooks, actions::openSettings) else LibraryList(state, actions)
         if (importMenuOpen) {
             Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null) { importMenuOpen = false })
             ImportMenu(
@@ -376,7 +377,7 @@ private fun DamagedText(damaged: DamagedLine, modifier: Modifier, textAlign: Tex
 }
 
 @Composable
-private fun EmptyLibrary(damaged: DamagedLine?, onSettings: () -> Unit) {
+private fun EmptyLibrary(damaged: DamagedLine?, waitingBooks: Int, onSettings: () -> Unit) {
     val c = LectriceTheme.colors
     Column(Modifier.fillMaxSize()) {
         LibraryHeader(onSettings)
@@ -389,6 +390,10 @@ private fun EmptyLibrary(damaged: DamagedLine?, onSettings: () -> Unit) {
             Text(stringResource(R.string.library_empty_body), Modifier.padding(top = LectriceTheme.space.s).width(EMPTY_TEXT_WIDTH), style = LectriceTheme.type.body, color = c.fg2, textAlign = TextAlign.Center)
             Text(stringResource(R.string.library_empty_limits), Modifier.padding(top = LectriceTheme.space.m), style = LectriceTheme.type.caption, color = c.fg2, textAlign = TextAlign.Center)
             damaged?.let { DamagedText(it, Modifier.padding(top = LectriceTheme.space.xl), TextAlign.Center) }
+            if (waitingBooks > 0) {
+                val waiting = pluralStringResource(R.plurals.library_waiting_books, waitingBooks, waitingBooks)
+                Text(waiting, Modifier.padding(top = LectriceTheme.space.xl), style = LectriceTheme.type.bodyS, color = c.fg2, textAlign = TextAlign.Center)
+            }
         }
     }
 }
@@ -439,7 +444,7 @@ private fun LibrarySnackbarHost(snackbar: LibrarySnackbar, actions: LibraryActio
     }
     val text = when (snackbar) {
         LibrarySnackbar.AlreadyInLibrary -> stringResource(R.string.library_snack_already)
-        is LibrarySnackbar.Removed -> stringResource(R.string.library_snack_removed, snackbar.title)
+        is LibrarySnackbar.Removed -> removedText(snackbar.titles)
         is LibrarySnackbar.Renamed -> stringResource(R.string.library_snack_renamed, snackbar.title)
         is LibrarySnackbar.Error -> stringResource(snackbarText(snackbar.name))
         is LibrarySnackbar.AudiobookLinked -> stringResource(R.string.library_snack_audiobook_linked, snackbar.title)
@@ -449,7 +454,7 @@ private fun LibrarySnackbarHost(snackbar: LibrarySnackbar, actions: LibraryActio
         LibrarySnackbar.BookDamaged -> stringResource(R.string.library_snack_book_damaged)
     }
     val action: Pair<String, () -> Unit>? = when (snackbar) {
-        is LibrarySnackbar.Removed -> stringResource(R.string.library_snack_undo) to actions::undoRemove
+        is LibrarySnackbar.Removed -> stringResource(if (snackbar.titles.size == 1) R.string.library_snack_undo else R.string.library_snack_undo_all) to actions::undoRemove
         is LibrarySnackbar.AudiobookLinked -> stringResource(R.string.library_snack_listen) to { actions.listenToLinked(snackbar.documentId) }
         else -> null
     }
@@ -460,6 +465,10 @@ private fun LibrarySnackbarHost(snackbar: LibrarySnackbar, actions: LibraryActio
         onAction = action?.second,
     )
 }
+
+@Composable
+private fun removedText(titles: List<String>): String =
+    titles.singleOrNull()?.let { stringResource(R.string.library_snack_removed, it) } ?: pluralStringResource(R.plurals.library_snack_removed_many, titles.size, titles.size)
 
 @StringRes
 private fun snackbarText(name: ErrorName): Int = when (name) {
@@ -573,7 +582,7 @@ private fun RenameDialog(book: RenameBook, actions: LibraryActions) {
 @StringRes
 private fun renameProblem(name: ErrorName): Int = when (name) {
     ErrorName.RequestInvalid -> R.string.rename_error_invisible
-    ErrorName.StorageFull -> R.string.library_snack_storage_full
+    ErrorName.StorageFull -> R.string.rename_error_space
     ErrorName.DocumentNotFound -> R.string.library_snack_book_gone
     ErrorName.DocumentDamaged -> R.string.library_snack_book_damaged
     else -> R.string.library_error_other

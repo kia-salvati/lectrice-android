@@ -119,8 +119,8 @@ sealed interface LibrarySnackbar {
     /** L6 */
     data object AlreadyInLibrary : LibrarySnackbar
 
-    /** L7u, with Undo. */
-    data class Removed(val title: String) : LibrarySnackbar
+    /** L7u, with Undo for all of them. */
+    data class Removed(val titles: List<String>) : LibrarySnackbar
 
     data class Renamed(val title: String) : LibrarySnackbar
 
@@ -161,6 +161,8 @@ data class LibraryUiState(
     /** Loading the list failed: inline error banner with "Try again". */
     val listFailed: Boolean = false,
     val damaged: DamagedLine? = null,
+    /** Books of a restored backup whose PDF isn't here yet. */
+    val waitingBooks: Int = 0,
     val importError: ImportError? = null,
     val bookSheet: BookSheet? = null,
     val rename: RenameBook? = null,

@@ -65,6 +65,7 @@ class LibraryViewModelTest {
     private val navigation = FakeNavigation()
     private val notices = LibraryNotices()
     private val retitled = mutableListOf<Pair<String, String>>()
+    private lateinit var removal: RemovalController
 
     @Before
     fun setUp() = Dispatchers.setMain(dispatcher)
@@ -83,8 +84,9 @@ class LibraryViewModelTest {
             override val state = MutableStateFlow<VoiceState>(VoiceState.Installed)
             override fun retry() = Unit
         }
+        removal = RemovalController(library, playback, settings, backgroundScope)
         val model = LibraryViewModel(
-            library, playback, ImportQueue(library, backgroundScope), RemovalController(library, playback, settings, backgroundScope), settings, voice,
+            library, playback, ImportQueue(library, backgroundScope), removal, settings, voice,
             navigation, FakeAudiobooks, incoming, notices, exports, now = { 0L },
         )
         advanceUntilIdle()
@@ -339,6 +341,35 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun `a removal offers Undo only as long as the book can come back`() = runTest(dispatcher) {
+        val model = viewModel()
+        fun remove() {
+            model.askRemove(BOOK)
+            advanceUntilIdle()
+            model.confirmRemove(deleteExports = false)
+            runCurrent()
+        }
+        remove()
+        assertEquals(LibrarySnackbar.Removed(listOf("Copper Lamps")), model.uiState.value.snackbar)
+        model.undoRemove()
+        advanceUntilIdle()
+        assertEquals(listOf(BOOK) to null, library.restored to model.uiState.value.snackbar)
+        assertEquals(0, library.purges)
+
+        remove()
+        // As when the app goes to the background: the snackbar's own time has not run out.
+        removal.purgeNow()
+        runCurrent()
+        assertEquals(1 to null, library.purges to model.uiState.value.snackbar)
+    }
+
+    @Test
+    fun `the library knows how many books of a backup wait for their PDF`() = runTest(dispatcher) {
+        library.waiting = 3
+        assertEquals(3, viewModel().uiState.value.waitingBooks)
+    }
+
+    @Test
     fun `one page is counted in the singular`() = runTest(dispatcher) {
         assertTrue(viewModel().uiState.value.recent.single().meta.startsWith("1 page ·"))
     }
@@ -355,6 +386,9 @@ private class FakeLibrary : LibraryRepository by unused() {
     var lastSentenceId: Int? = null
     var isOutdated = false
     var damaged = emptyList<DamagedBook>()
+    var waiting = 0
+    val restored = mutableListOf<String>()
+    var purges = 0
     var opened = 0
     /** Without it, no book can be opened. */
     var document: Document? = null
@@ -379,6 +413,12 @@ private class FakeLibrary : LibraryRepository by unused() {
     }
     override suspend fun overview(documentId: String) = DocumentOverview(book(), isOutdated)
     override suspend fun listDamaged() = damaged
+    override suspend fun countWaiting() = waiting
+    override suspend fun removeDocument(documentId: String) = Unit
+    override suspend fun restoreDocument(documentId: String) = book().also { restored += documentId }
+    override suspend fun purgeRemoved(deleteExportsFor: List<String>) {
+        purges++
+    }
     override suspend fun getDocument(documentId: String, markOpened: Boolean): Document {
         opened++
         return document ?: throw LectriceError(ErrorName.DocumentNotFound)
@@ -411,6 +451,8 @@ private class FakeSettings : SettingsStore by unused() {
     override fun update(change: (AppSettings) -> AppSettings) {
         settings.value = change(settings.value)
     }
+
+    override fun forgetBook(documentId: String) = Unit
 }
 
 /** Ten minutes at 1× after its first sentence. */

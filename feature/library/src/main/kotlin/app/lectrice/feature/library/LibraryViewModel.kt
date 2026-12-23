@@ -100,6 +100,18 @@ class LibraryViewModel(
                 state.update { current -> current.copy(continueCard = current.continueCard?.let { it.copy(playing = playing.documentId == it.documentId && playing.isPlaying) }) }
             }
         }
+        viewModelScope.launch {
+            removal.pending.collect { removed ->
+                state.update { current ->
+                    when {
+                        removed.isNotEmpty() -> current.copy(snackbar = LibrarySnackbar.Removed(removed.map { it.title }))
+                        // Nothing is left to bring back: they are deleted, or here again.
+                        current.snackbar is LibrarySnackbar.Removed -> current.copy(snackbar = null)
+                        else -> current
+                    }
+                }
+            }
+        }
         // The time left on the card is at the listening speed, which can change in Settings and in the reader.
         viewModelScope.launch { settings.settings.map { it.speed }.distinctUntilChanged().drop(1).collect { cardSummary?.let(::fillCard) } }
         reload()
@@ -112,6 +124,7 @@ class LibraryViewModel(
         loadJob = viewModelScope.launch {
             loadPage(offset = 0)
             suspendRunCatching { library.listDamaged() }.onSuccess { books -> state.update { it.copy(damaged = DamagedLine.of(books)) } }
+            suspendRunCatching { library.countWaiting() }.onSuccess { count -> state.update { it.copy(waitingBooks = count) } }
         }
     }
 
@@ -393,7 +406,6 @@ class LibraryViewModel(
                 summaries.removeAll { it.id == confirm.documentId }
                 total = (total - 1).coerceAtLeast(0)
                 publishList()
-                state.update { it.copy(snackbar = LibrarySnackbar.Removed(confirm.title)) }
             } catch (error: LectriceError) {
                 state.update { it.copy(snackbar = LibrarySnackbar.Error(error.name)) }
             }

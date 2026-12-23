@@ -248,6 +248,7 @@ fn a_book_that_is_not_here_waits_and_goes_on_into_the_next_backup() {
 
     let empty = phone(false);
     assert_eq!(empty.restore_backup(made.bytes, false, None).unwrap().books_waiting, 1);
+    assert_eq!((empty.count_waiting().unwrap(), old.count_waiting().unwrap()), (1, 0));
     let passed_on = empty.make_backup(settings(), "0.2.0".into()).unwrap();
     assert_eq!(passed_on.books, 0, "it is not in this library");
     assert_eq!(old.inspect_backup(passed_on.bytes).unwrap().books_here, 1);

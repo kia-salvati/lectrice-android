@@ -89,7 +89,7 @@ internal fun BackupDialogs(step: BackupStep, actions: BackupActions) {
         is BackupStep.Asking -> RestoreQuestion(step, actions)
         is BackupStep.Restored -> Result(
             stringResource(if (step.report.booksFailed > 0) R.string.backup_restored_partly_title else R.string.backup_restored_title),
-            reportLines(step.report).ifEmpty { listOf(stringResource(R.string.backup_restored_nothing)) },
+            reportLines(step.report, step.booksMissing).ifEmpty { listOf(stringResource(R.string.backup_restored_nothing)) },
             actions::dismiss,
         )
     }
@@ -169,11 +169,12 @@ private fun summaryLines(summary: BackupSummary): List<String> = listOfNotNull(
 
 /** What it came to. A line only where it says something. */
 @Composable
-private fun reportLines(report: RestoreReport): List<String> = listOfNotNull(
+private fun reportLines(report: RestoreReport, booksMissing: Int): List<String> = listOfNotNull(
     count(R.plurals.backup_report_failed, report.booksFailed),
     count(R.plurals.backup_report_updated, report.booksUpdated),
     count(R.plurals.backup_report_unchanged, report.booksUnchanged),
     count(R.plurals.backup_report_waiting, report.booksWaiting),
+    count(R.plurals.backup_report_nothing, report.booksWithNothing(booksMissing)),
     if (report.openBookKeptPlace) stringResource(R.string.backup_report_open_book) else null,
     if (report.settings != null) stringResource(R.string.backup_report_settings) else null,
     count(R.plurals.backup_report_bookmarks_left_out, report.bookmarksLeftOut),
