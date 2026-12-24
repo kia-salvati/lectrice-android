@@ -65,8 +65,17 @@ internal class NoteWriter(
 ) {
     data class Shown(val sheet: NoteSheetState? = null, val message: BookmarkMessage? = null)
 
-    private class Draft(val sentenceId: Int, val before: String?, var saved: String?, var text: String) {
-        val isUnsaved: Boolean get() = NoteText.toKeep(text) != saved
+    private class Draft(
+        val sentenceId: Int,
+        val before: String?,
+        /** The note that the core has, or was sent last. Compared with one that is only on its way there, a text typed back would lose. */
+        var sent: String?,
+        var text: String,
+    ) {
+        /** The answer to it, until it is there. */
+        var sending: Deferred<ErrorName?>? = null
+
+        val hasNews: Boolean get() = NoteText.toKeep(text) != sent
     }
 
     private val state = MutableStateFlow(Shown())
@@ -121,13 +130,13 @@ internal class NoteWriter(
         if (isOpen) return@whenLoaded
         val unsaved = bookmarks.unsavedAt(sentenceId)
         val note = bookmarks.kept.value.at(sentenceId)?.note
-        show(Draft(sentenceId, before = note, saved = note, text = unsaved?.text ?: note.orEmpty()), isWriting = unsaved != null || note == null)
+        show(Draft(sentenceId, before = note, sent = note, text = unsaved?.text ?: note.orEmpty()), isWriting = unsaved != null || note == null)
         if (unsaved != null) saveNow()
     }
 
     /** One that was open when the process or the screen ended. */
     fun restore(kept: NoteDraft) = whenLoaded {
-        if (!isOpen) show(Draft(kept.sentenceId, kept.before, saved = bookmarks.kept.value.at(kept.sentenceId)?.note, text = kept.text), kept.isWriting)
+        if (!isOpen) show(Draft(kept.sentenceId, kept.before, sent = bookmarks.kept.value.at(kept.sentenceId)?.note, text = kept.text), kept.isWriting)
     }
 
     /** The notes of this book that weren't saved last time. One that still can't be, or that was changed elsewhere meanwhile, opens in its sheet. */
@@ -146,7 +155,7 @@ internal class NoteWriter(
     private fun offerAgain(sentenceId: Int, text: String, problem: ErrorName) {
         if (isOpen) return
         val note = bookmarks.kept.value.at(sentenceId)?.note
-        show(Draft(sentenceId, before = note, saved = note, text = text), isWriting = true, problem)
+        show(Draft(sentenceId, before = note, sent = note, text = text), isWriting = true, problem)
     }
 
     private fun show(opened: Draft, isWriting: Boolean, problem: ErrorName? = null) {
@@ -161,7 +170,7 @@ internal class NoteWriter(
         val current = draft ?: return
         // It may have changed since the sheet was opened: a backup was restored.
         val note = bookmarks.kept.value.at(current.sentenceId)?.note
-        draft = Draft(current.sentenceId, before = note, saved = note, text = note.orEmpty())
+        draft = Draft(current.sentenceId, before = note, sent = note, text = note.orEmpty())
         state.update { it.copy(sheet = it.sheet?.with(isWriting = true)) }
     }
 
@@ -184,12 +193,25 @@ internal class NoteWriter(
         }
     }
 
-    private suspend fun save(current: Draft): ErrorName? {
-        if (!current.isUnsaved) return null
+    private fun send(current: Draft) {
         val note = NoteText.toKeep(current.text)
-        val problem = bookmarks.setNote(current.sentenceId, note).await()
-        if (problem == null) current.saved = note
-        return problem
+        current.sent = note
+        current.sending = bookmarks.setNote(current.sentenceId, note)
+    }
+
+    /** Null when the core has what is typed by now. */
+    private suspend fun save(current: Draft): ErrorName? {
+        while (true) {
+            if (current.hasNews) send(current)
+            val sending = current.sending ?: return null
+            val problem = sending.await()
+            // Something newer is on its way, or somebody else has taken this answer.
+            if (current.sending !== sending) continue
+            current.sending = null
+            if (problem == null) continue
+            current.sent = bookmarks.kept.value.at(current.sentenceId)?.note
+            return problem
+        }
     }
 
     /** Done, ✕, a press beside the sheet, Back. It comes back with its text and the reason if that can't be saved. */
@@ -198,15 +220,14 @@ internal class NoteWriter(
         if (closing?.isActive == true) return
         savingLater?.cancel()
         closing = scope.launch {
-            // A letter can still come in while the core is writing.
-            while (current.isUnsaved) {
-                val problem = save(current) ?: continue
-                if (draft === current) state.update { it.copy(sheet = it.sheet?.let { sheet -> sheet.with(problem = problem, opening = sheet.opening + 1) }) }
+            val problem = save(current)
+            if (draft !== current) return@launch
+            if (problem != null) {
+                state.update { it.copy(sheet = it.sheet?.let { sheet -> sheet.with(problem = problem, opening = sheet.opening + 1) }) }
                 return@launch
             }
-            if (draft !== current) return@launch
             gone()
-            if (current.saved == current.before) return@launch
+            if (current.sent == current.before) return@launch
             show(BookmarkMessage.NoteSaved(current.sentenceId, current.before))
             onNotice(BookmarkNotice.NoteSaved)
         }
@@ -302,11 +323,13 @@ internal class NoteWriter(
 
     /** The reader goes away with the sheet open. The answer: null when it is saved. Refused, it stays with the unsaved ones, over the end of the app. */
     fun leave(): Deferred<ErrorName?>? {
-        val current = draft?.takeIf { it.isUnsaved }
+        val current = draft ?: return null
         draft = null
-        val note = NoteText.toKeep(current?.text ?: return null)
-        if (note != null) bookmarks.keepUnsaved(current.sentenceId, note)
-        return bookmarks.setNote(current.sentenceId, note)
+        if (current.hasNews) {
+            NoteText.toKeep(current.text)?.let { bookmarks.keepUnsaved(current.sentenceId, it) }
+            send(current)
+        }
+        return current.sending
     }
 
     companion object {

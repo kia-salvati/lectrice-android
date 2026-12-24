@@ -431,6 +431,51 @@ class NoteWriterTest {
     }
 
     @Test
+    fun `the old text typed back while a slow save is running wins, too`() = runTest {
+        val book = book()
+        core.writeMs = 3_000
+        book.writer.press(9)
+        book.writer.edit()
+        book.type("Rule for errors")
+        advanceTimeBy(2_100)
+        book.type("Rule")
+        book.writer.close()
+        advanceTimeBy(20_000)
+        assertEquals("Rule" to "Rule", core.stored[9]?.note to book.keeper.kept.value.at(9)?.note)
+        assertNull(book.sheet)
+    }
+
+    @Test
+    fun `closing waits for a save that is under way, and its refusal brings the sheet back`() = runTest {
+        val book = book()
+        core.writeMs = 3_000
+        core.writeFailure = ErrorName.StorageFull
+        book.writer.press(4)
+        book.type("Ask")
+        advanceTimeBy(2_100)
+        book.writer.close()
+        advanceTimeBy(1_000)
+        assertNotNull("not closed before the answer", book.sheet)
+        assertEquals(0, closings)
+        advanceTimeBy(20_000)
+        assertEquals("Ask" to ErrorName.StorageFull, book.text to book.sheet?.problem)
+        assertEquals(0, closings)
+    }
+
+    @Test
+    fun `leaving during a save that is refused tells it`() = runTest {
+        val book = book()
+        core.writeMs = 3_000
+        core.writeFailure = ErrorName.StorageFull
+        book.writer.press(4)
+        book.type("Ask")
+        advanceTimeBy(2_100)
+        val answer = book.writer.leave()
+        advanceTimeBy(10_000)
+        assertEquals(ErrorName.StorageFull to listOf("Ask"), answer?.await() to file.notes.map { it.text })
+    }
+
+    @Test
     fun `a note left on a full phone comes back with its book after a restart`() = runTest {
         val book = book()
         book.writer.press(4)
