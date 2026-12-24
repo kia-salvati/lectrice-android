@@ -43,12 +43,14 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -83,6 +85,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import app.lectrice.core.designsystem.Banner
 import app.lectrice.core.designsystem.BannerAction
 import app.lectrice.core.designsystem.BannerKind
@@ -98,12 +101,12 @@ import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.LinearProgress
 import app.lectrice.core.designsystem.LocalReducedMotion
 import app.lectrice.core.designsystem.MenuEntry
-import app.lectrice.core.designsystem.NameDialog
 import app.lectrice.core.designsystem.ProgressLine
 import app.lectrice.core.designsystem.Spinner
 import app.lectrice.core.designsystem.StatusBarScrim
 import app.lectrice.core.designsystem.Text
 import app.lectrice.core.designsystem.motionSpring
+import app.lectrice.core.model.BookmarkState
 import app.lectrice.core.model.PageView
 import app.lectrice.core.model.Pages
 import app.lectrice.core.model.ErrorName
@@ -180,7 +183,9 @@ fun ReaderScreen(
             onTapBlock = { ui.follow = true; actions.tapBlock(it) },
             onHoldSentence = { sentenceId, at -> ui.held = HeldSentence(sentenceId, at) },
             onPlayFrom = { ui.follow = true; actions.playFrom(it) },
-            onToggleBookmark = { actions.toggleBookmark(it) },
+            onBookmark = { actions.pressBookmark(it) },
+            onNote = { actions.openNote(it) },
+            onRemoveBookmark = { actions.removeBookmark(it) },
             onOpenFigure = { ui.openFigure = it },
             onSeePage = ui::seePage,
         )
@@ -230,8 +235,7 @@ fun ReaderScreen(
         val stop = watchKeyguard(context) { unlocked -> ui.locked = !unlocked && keyguardUp() }
         onDispose { stop() }
     }
-    // Without the book there is no Listen view over the text.
-    val onlyListening = state.listen != null && ui.showsOnlyListening
+    val onlyListening = state.showsOnlyListening(ui)
     val onlyListeningChanged = rememberUpdatedState(onOnlyListening)
     DisposableEffect(onlyListening) {
         onlyListeningChanged.value(onlyListening)
@@ -291,9 +295,13 @@ fun ReaderScreen(
         actions.goBack()
     }
 
-    // Snackbar messages (shown 4 s).
-    LaunchedEffect(state.message) {
-        if (state.message != null) {
+    KeepNote(actions)
+    NoteOutOfSight(actions)
+    HoldBookmarkMessage(state.bookmarkMessage, isCovered = ui.isViewerOpen || state.note != null || ui.messageFocused, actions::holdBookmarkMessage)
+
+    // Snackbar messages (shown 4 s). Over an open note they would cover its buttons, so they wait for it.
+    LaunchedEffect(state.message, state.note == null) {
+        if (state.message != null && state.note == null) {
             delay(SNACK_MS)
             actions.messageShown()
         }
@@ -338,7 +346,7 @@ fun ReaderScreen(
         val abovePill = navInset + PILL_BOTTOM + pillHeight + 12.dp
 
         // Everything the open Listen view or a viewer covers stays out of the accessibility tree.
-        val covered = (state.listen != null && ui.listenFullyOpen) || ui.isViewerOpen
+        val covered = (state.listen != null && ui.listenFullyOpen) || ui.isViewerOpen || state.note != null
         Box(Modifier.fillMaxSize().then(if (covered) Modifier.clearAndSetSemantics { } else Modifier)) {
             when (content) {
                 ReaderContent.Loading -> LoadingView()
@@ -413,15 +421,26 @@ fun ReaderScreen(
         Spoken(offer)
         BookmarkSpoken(state.notice, actions::noticeSpoken)
 
-        ListenLayer(state, actions, ui, scrubber, ::whenUnlocked)
-        ReaderSheets(state, actions, ui, scrubber, onPickAudiobook, goBack, exportPage)
+        Box(Modifier.fillMaxSize().then(if (state.note != null) Modifier.clearAndSetSemantics { } else Modifier)) {
+            ListenLayer(state, actions, ui, scrubber, ::whenUnlocked)
+            ReaderSheets(state, actions, ui, scrubber, onPickAudiobook, goBack, exportPage)
+        }
         FigureLayer(ready?.blocks, ui, pictures)
         PageLayer(ready, state.page, actions, ui)
-        // Over whatever covers the text, else it stands above the pill with the other messages.
-        if (ui.sheet != ReaderSheet.None || ui.listenOpen) {
-            MessageSnackbar(state.message, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(LectriceTheme.space.l))
+        // Over whatever covers the text, else they stand above the pill.
+        if (state.note == null && (ui.sheet != ReaderSheet.None || ui.listenOpen)) {
+            Column(
+                Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(LectriceTheme.space.l),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(LectriceTheme.space.s),
+            ) {
+                if (ui.sheet != ReaderSheet.None) state.bookmarkMessage?.let { BookmarkMessageBar(it, rememberBookmarkMessageHandlers(state, actions, ui, ::whenUnlocked), { focused -> ui.messageFocused = focused }) }
+                MessageSnackbar(state.message, Modifier)
+            }
         }
         ui.held?.let { held -> SentenceMenu(held, state.marks, textHandlers) { ui.held = null } }
+        // Nothing of a note is drawn over the lock screen, not even for the moment until the window is behind it.
+        state.note?.takeIf { ready != null && !ui.locked }?.let { NoteSheet(it, actions) }
 
         if (scrubber.open) {
             BackHandler { scrubber.close() }
@@ -464,7 +483,16 @@ private fun BoxScope.ReaderBanners(state: ReaderUiState, actions: ReaderActions,
         gap = 8.dp,
     )
 
-    MessageSnackbar(state.message, Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = aboveTip + chipsHeight))
+    if (state.note == null && ui.sheet == ReaderSheet.None && !ui.listenOpen) {
+        Column(
+            Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = aboveTip + chipsHeight + if (chipsHeight > 0.dp) 8.dp else 0.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            state.bookmarkMessage?.let { BookmarkMessageBar(it, BookmarkMessageHandlers(actions::addNote, actions::undoBookmark), { focused -> ui.messageFocused = focused }) }
+            MessageSnackbar(state.message, Modifier)
+        }
+    }
 
     LaunchedEffect(playing, ui.collapsed, state.pillHintSeen, ui.sheet, ui.listenOpen) {
         ui.hintShown = false
@@ -522,21 +550,54 @@ private fun BookmarkSpoken(notice: BookmarkNotice?, onSpoken: () -> Unit) {
 
 /** "F8 C": holding a sentence. */
 @Composable
-private fun SentenceMenu(held: HeldSentence, marks: Map<Int, Set<Int>>, handlers: ReaderTextHandlers, onDismiss: () -> Unit) {
-    val isMarked = marks.values.any { held.sentenceId in it }
-    LectriceMenu(
+private fun SentenceMenu(held: HeldSentence, marks: Map<Int, Map<Int, BookmarkState>>, handlers: ReaderTextHandlers, onDismiss: () -> Unit) {
+    val state = marks.values.firstNotNullOfOrNull { it[held.sentenceId] } ?: BookmarkState.Empty
+    val bookmark = if (state == BookmarkState.Empty) {
+        listOf(MenuEntry(stringResource(R.string.bookmark_add), state.icon()) { handlers.onBookmark(held.sentenceId) })
+    } else {
         listOf(
-            MenuEntry(stringResource(if (isMarked) R.string.bookmark_remove else R.string.bookmark_add), bookmarkIcon(isMarked)) { handlers.onToggleBookmark(held.sentenceId) },
-            MenuEntry(stringResource(R.string.reader_play_from_here), LectriceIcons.PlayArrow) { handlers.onPlayFrom(held.sentenceId) },
-        ),
-        onDismiss,
-        at = held.at.round(),
-    )
+            MenuEntry(stringResource(R.string.note_open), LectriceIcons.BookmarkNote) { handlers.onNote(held.sentenceId) },
+            MenuEntry(stringResource(R.string.bookmark_remove), LectriceIcons.Delete) { handlers.onRemoveBookmark(held.sentenceId) },
+        )
+    }
+    val play = MenuEntry(stringResource(R.string.reader_play_from_here), LectriceIcons.PlayArrow) { handlers.onPlayFrom(held.sentenceId) }
+    LectriceMenu(bookmark + play, onDismiss, at = held.at.round())
+}
+
+/** An open note comes back after the process was ended, with what was typed. */
+@Composable
+private fun KeepNote(actions: NoteActions) {
+    val restored = rememberSaveable(saver = keptNoteSaver(actions)) { mutableStateOf(null) }
+    LaunchedEffect(Unit) { restored.value?.let(actions::restoreNote) }
+}
+
+/** Asked at the moment of saving, so that typing doesn't have to go through the screen's state. */
+private fun keptNoteSaver(actions: NoteActions) = Saver<State<NoteDraft?>, ArrayList<Any?>>(
+    save = { actions.keptNote()?.let { arrayListOf(it.sentenceId, it.isWriting, it.text, it.before) } },
+    restore = { (sentenceId, isWriting, text, before) -> mutableStateOf(NoteDraft(sentenceId as Int, isWriting as Boolean, text as String, before as String?)) },
+)
+
+/** Another app is in front, or the phone is locked: nobody knows whether this one comes back. */
+@Composable
+private fun NoteOutOfSight(actions: NoteActions) {
+    val activity = LocalActivity.current
+    LifecycleStartEffect(actions) { onStopOrDispose { if (activity?.isChangingConfigurations != true) actions.noteOutOfSight() } }
+}
+
+/** In the Listen view and in its sheets, which can be over the lock screen. */
+@Composable
+private fun rememberBookmarkMessageHandlers(state: ReaderUiState, actions: ReaderActions, ui: ReaderScreenState, whenUnlocked: (action: () -> Unit) -> Unit): BookmarkMessageHandlers {
+    val message = rememberUpdatedState(state.bookmarkMessage)
+    return remember(ui, actions) {
+        val guard = ListeningGuard(ui, whenUnlocked)
+        BookmarkMessageHandlers(onAddNote = { guard.addNote(actions::addNote) }, onUndo = { guard.undoBookmark(message.value, actions::undoBookmark) })
+    }
 }
 
 @Composable
 private fun ListenLayer(state: ReaderUiState, actions: ReaderActions, ui: ReaderScreenState, scrubber: ScrubberState, whenUnlocked: (action: () -> Unit) -> Unit) {
     if (!ui.listenOpen || state.listen == null) return
+    val bookmarkMessage = rememberBookmarkMessageHandlers(state, actions, ui, whenUnlocked)
     ListenView(
         state = state,
         actions = actions,
@@ -545,12 +606,15 @@ private fun ListenLayer(state: ReaderUiState, actions: ReaderActions, ui: Reader
         pillBounds = ui.pillBounds,
         origin = ui.origin,
         locked = ui.locked,
-        backEnabled = ui.sheet == ReaderSheet.None && !scrubber.open,
-        handlers = remember(ui, actions) {
+        isCovered = ui.sheet != ReaderSheet.None || state.note != null,
+        backEnabled = ui.sheet == ReaderSheet.None && state.note == null && !scrubber.open,
+        handlers = remember(ui, actions, bookmarkMessage) {
             val guard = ListeningGuard(ui, whenUnlocked)
             ListenHandlers(
                 onClose = guard::close,
-                onBookmark = { sentenceId, isBookmarked -> guard.toggleBookmark(sentenceId, isBookmarked) { actions.toggleBookmark(it) } },
+                onBookmark = { sentenceId, bookmark -> guard.pressBookmark(bookmark) { actions.pressBookmark(sentenceId) } },
+                bookmarkMessage = bookmarkMessage,
+                onMessageFocused = { ui.messageFocused = it },
                 onOpenSheet = guard::open,
                 onHintDone = actions::listenHintDone,
                 onBackFocused = { ui.backFocused = it },
@@ -602,7 +666,6 @@ private fun ReaderSheets(state: ReaderUiState, actions: ReaderActions, ui: Reade
             )
         }
         ReaderSheet.Chapters, ReaderSheet.Find -> {
-            var naming by rememberSaveable { mutableStateOf<Int?>(null) }
             BackHandler { ui.sheet = ReaderSheet.None }
             ChaptersSheet(
                 state,
@@ -611,24 +674,11 @@ private fun ReaderSheets(state: ReaderUiState, actions: ReaderActions, ui: Reade
                 ChaptersHandlers(
                     onPickChapter = { row -> ui.follow = true; actions.jumpToSentence(row.sentenceId); ui.sheet = ReaderSheet.None },
                     onPickPlace = { sentenceId -> actions.goToPlace(sentenceId); ui.sheet = ReaderSheet.None },
-                    onNameBookmark = { naming = it.sentenceId },
+                    onNote = actions::openNote,
                     onBack = { onGoBack(); ui.sheet = ReaderSheet.None },
                     onDismiss = { ui.sheet = ReaderSheet.None },
                 ),
             )
-            state.bookmarks.firstOrNull { it.sentenceId == naming && !it.isDeleted }?.let { row ->
-                BackHandler { naming = null }
-                NameDialog(
-                    title = stringResource(R.string.bookmark_name_title),
-                    action = stringResource(R.string.bookmark_name_save),
-                    initialName = row.note.orEmpty(),
-                    maxChars = BookmarkKeeper.MAX_NAME_CHARS,
-                    onSave = { actions.nameBookmark(row.sentenceId, it); naming = null },
-                    onDismiss = { naming = null },
-                    placeholder = row.firstWords,
-                    mayBeEmpty = true,
-                )
-            }
         }
         ReaderSheet.Speed -> {
             BackHandler { ui.sheet = ReaderSheet.None }

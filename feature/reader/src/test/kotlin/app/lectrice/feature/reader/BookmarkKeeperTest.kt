@@ -1,6 +1,7 @@
 package app.lectrice.feature.reader
 
 import app.lectrice.core.model.Bookmark
+import app.lectrice.core.model.BookmarkState
 import app.lectrice.core.model.ErrorName
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
@@ -33,7 +34,7 @@ class BookmarkKeeperTest {
         val keeper = keeper(core)
         assertEquals(listOf(9), keeper.ids)
 
-        keeper.toggle(4)
+        keeper.add(4)
         assertEquals("before the core answered", listOf(4, 9), keeper.ids)
         settle()
         assertEquals(setOf(4, 9), core.stored.keys)
@@ -41,16 +42,16 @@ class BookmarkKeeperTest {
     }
 
     @Test
-    fun `pressed again it goes, and pressed once more soon it is back with its name`() = runTest {
+    fun `deleted in the list, and marked once more soon, it is back with its note`() = runTest {
         val core = FakeBookmarks(Bookmark(4, 1, "Rule"))
         val keeper = keeper(core)
 
-        keeper.toggle(4)
+        keeper.removeInList(4)
         settle()
         assertEquals(emptyList<Int>() to "Rule", keeper.ids to keeper.kept.value.deleted?.note)
         assertEquals(0, core.stored.size)
 
-        keeper.toggle(4)
+        keeper.add(4)
         settle()
         assertEquals("Rule", core.stored[4]?.note)
         assertNull(keeper.kept.value.deleted)
@@ -62,7 +63,7 @@ class BookmarkKeeperTest {
         val core = FakeBookmarks(Bookmark(4, 1, "Rule"))
         val keeper = keeper(core)
 
-        keeper.delete(4)
+        keeper.removeInList(4)
         advanceTimeBy(BookmarkKeeper.UNDO_MS - 1)
         assertEquals(4, keeper.kept.value.deleted?.sentenceId)
         advanceTimeBy(2)
@@ -77,22 +78,56 @@ class BookmarkKeeperTest {
     fun `quick presses arrive one after the other`() = runTest {
         val core = FakeBookmarks()
         val keeper = keeper(core)
-        repeat(5) { keeper.toggle(2) }
+        repeat(3) {
+            keeper.add(2)
+            keeper.remove(2)
+        }
+        keeper.add(2)
         settle()
         assertEquals(listOf(2), keeper.ids)
         assertEquals(setOf(2), core.stored.keys)
     }
 
     @Test
-    fun `a name comes back as the core cleaned it, and an empty one takes it away`() = runTest {
+    fun `a note comes back as the core cleaned it, and can be taken away`() = runTest {
         val core = FakeBookmarks(Bookmark(4, 1, null))
         val keeper = keeper(core)
-        keeper.name(4, "  Rule   for errors ")
+        val answer = keeper.setNote(4, "Rule   for errors")
+        assertEquals("before the core answered", BookmarkState.Noted, keeper.stateAt(4))
         settle()
+        assertNull(answer.await())
         assertEquals("Rule for errors", keeper.kept.value.at(4)?.note)
-        keeper.name(4, "  ")
+        assertEquals(1, keeper.changes.value)
+        keeper.setNote(4, null)
         settle()
-        assertNull(core.stored[4]?.note)
+        assertEquals(null to BookmarkState.Saved, core.stored[4]?.note to keeper.stateAt(4))
+    }
+
+    @Test
+    fun `an answer to an older change doesn't hide a newer one`() = runTest {
+        val core = FakeBookmarks(Bookmark(4, 1, null))
+        val keeper = keeper(core)
+        keeper.setNote(4, "one")
+        keeper.setNote(4, "two")
+        advanceTimeBy(FakeBookmarks.ANSWER_MS + 1)
+        assertEquals("one" to "two", core.stored[4]?.note to keeper.kept.value.at(4)?.note)
+        keeper.remove(4)
+        settle()
+        assertEquals(emptyList<Int>() to 0, keeper.ids to core.stored.size)
+    }
+
+    @Test
+    fun `a note that is refused is the caller's to tell, and the list shows what is kept`() = runTest {
+        val core = FakeBookmarks(Bookmark(4, 1, "Rule"))
+        val keeper = keeper(core)
+        core.failure = ErrorName.StorageFull
+        val answer = keeper.setNote(4, "Another")
+        advanceTimeBy(FakeBookmarks.ANSWER_MS + 1)
+        core.failure = null
+        settle()
+        assertEquals(ErrorName.StorageFull, answer.await())
+        assertEquals("Rule" to 0, keeper.kept.value.at(4)?.note to keeper.changes.value)
+        assertEquals(emptyList<ReaderMessage>(), problems)
     }
 
     @Test
@@ -100,10 +135,11 @@ class BookmarkKeeperTest {
         val core = FakeBookmarks(Bookmark(4, 1, null))
         val keeper = keeper(core)
         core.failure = ErrorName.TooManyBookmarks
-        keeper.toggle(7)
+        val isSaved = keeper.add(7)
         advanceTimeBy(FakeBookmarks.ANSWER_MS + 1)
         core.failure = null
         settle()
+        assertEquals(false, isSaved.await())
         assertEquals(listOf(4), keeper.ids)
         assertEquals(listOf(ReaderMessage.BookmarkFailed(ErrorName.TooManyBookmarks)), problems)
     }
@@ -114,10 +150,12 @@ class BookmarkKeeperTest {
         val keeper = keeper(core)
         assertEquals(listOf(ReaderMessage.BookmarksNotLoaded), problems)
 
+        assertEquals(false, keeper.isLoaded)
+
         core.failure = null
-        keeper.toggle(4)
+        keeper.reload()
         settle()
-        assertEquals("read again instead", listOf(4), keeper.ids)
+        assertEquals(true to listOf(4), keeper.isLoaded to keeper.ids)
         assertEquals("Rule", core.stored[4]?.note)
     }
 }

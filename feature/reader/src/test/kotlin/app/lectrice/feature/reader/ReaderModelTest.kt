@@ -3,6 +3,7 @@ package app.lectrice.feature.reader
 import app.lectrice.core.model.Block
 import app.lectrice.core.model.BlockKind
 import app.lectrice.core.model.Bookmark
+import app.lectrice.core.model.BookmarkState
 import app.lectrice.core.model.Folding
 import app.lectrice.core.model.PlaybackOrder
 import app.lectrice.core.model.SearchMatch
@@ -36,7 +37,7 @@ class ReaderModelTest {
 
     @Test
     fun `marks are found by block`() {
-        assertEquals(mapOf(1 to setOf(1), 2 to setOf(3, 4)), ReaderModel.marks(order, listOf(1, 3, 4, 99).map { Bookmark(it, 0, null) }))
+        assertEquals(mapOf(1 to mapOf(1 to BookmarkState.Saved), 2 to mapOf(3 to BookmarkState.Noted, 4 to BookmarkState.Saved)), ReaderModel.marks(order, listOf(1, 3, 4, 99).map { Bookmark(it, 0, "Rule".takeIf { _ -> it == 3 }) }))
     }
 
     @Test
@@ -45,6 +46,24 @@ class ReaderModelTest {
         val match = SearchMatch(3, 2, "…far away from here he put the ", "lamp", " down…")
         assertEquals(FoundRow(3, "…here he put the ", "lamp", " down…", "2"), ReaderModel.place(match, labels))
         assertEquals("he put the ", ReaderModel.place(match.copy(before = "he put the "), labels).before)
+    }
+
+    @Test
+    fun `the sheet names the page and the words of its sentence, and its texts never say the note`() {
+        val sheet = NoteSheetState(1, isWriting = true, problem = null, opening = 2)
+        val kept = BookmarkKeeper.Kept(listOf(Bookmark(1, 0, "Ask")))
+        val note = ReaderModel.note(document, order, labels, sheet, kept, maxChars = 1_000)
+        assertEquals(listOf("ix", "light(lamp) wait()", "Ask"), note.run { listOf(pageLabel, firstWords, this.note) })
+        val row = ReaderModel.bookmarks(document, order, labels, kept).single()
+        val texts = listOf(note, row, kept, BookmarkMessage.Deleted(kept.items.single()), BookmarkMessage.NoteSaved(1, "Ask"), ReaderModel.place(SearchMatch(1, 1, "", "Ask", " gulls"), labels))
+        for (text in texts.map(Any::toString)) assertEquals(text, false, "Ask" in text || "gulls" in text)
+    }
+
+    @Test
+    fun `TalkBack gets whole sentences, as many as there is room for`() {
+        val actions = listOf(listOf("a1", "a2"), listOf("b1", "b2", "b3"), listOf("c1", "c2"), listOf("d1"))
+        assertEquals(actions.flatten(), actions.asSequence().takeWithin(8))
+        assertEquals("not d after a c that is left out", listOf("a1", "a2", "b1", "b2", "b3"), actions.asSequence().takeWithin(6))
     }
 
     @Test

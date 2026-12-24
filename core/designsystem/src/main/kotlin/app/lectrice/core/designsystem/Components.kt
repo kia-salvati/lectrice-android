@@ -124,14 +124,14 @@ fun LectriceIcon(icon: ImageVector, contentDescription: String?, modifier: Modif
 // ===== buttons =====
 
 @Composable
-fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null) {
+fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null, minHeight: Dp = 56.dp) {
     val c = LectriceTheme.colors
     val bg = if (enabled) c.accent else c.line
     val fg = if (enabled) c.onAccent else c.fg2
     Row(
         modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = minHeight)
             .clip(CircleShape)
             .background(bg)
             .clickable(interactionSource = null, indication = ripple(color = fg), enabled = enabled, role = Role.Button, onClick = onClick)

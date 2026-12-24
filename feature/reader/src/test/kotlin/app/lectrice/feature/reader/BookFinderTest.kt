@@ -1,6 +1,7 @@
 package app.lectrice.feature.reader
 
 import app.lectrice.core.model.ErrorName
+import app.lectrice.core.model.SearchMatch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -50,6 +51,27 @@ class BookFinderTest {
         advanceTimeBy(1_000)
         finder.find("")
         assertEquals(BookFinder.Found(), finder.found.value)
+    }
+
+    @Test
+    fun `a changed note is looked for at once, and the notes stay with the next hundred places`() = runTest {
+        val search = FakeSearch(total = 150)
+        val finder = BookFinder("d", search, backgroundScope)
+        finder.refresh()
+        advanceTimeBy(200)
+        assertEquals("nothing is looked for", 0, search.asked.size)
+        finder.find("lamp")
+        advanceTimeBy(500)
+        assertEquals(0, finder.found.value.page?.notes?.size)
+
+        search.notes = listOf(SearchMatch(4, 1, "Ask about the ", "lamp", ""))
+        finder.refresh()
+        assertEquals("what is shown stays", 100, finder.found.value.page?.items?.size)
+        advanceTimeBy(200)
+        assertEquals(1, finder.found.value.page?.notes?.size)
+        finder.loadMore()
+        advanceTimeBy(200)
+        assertEquals(150 to 1, finder.found.value.page?.run { items.size to notes.size })
     }
 
     @Test

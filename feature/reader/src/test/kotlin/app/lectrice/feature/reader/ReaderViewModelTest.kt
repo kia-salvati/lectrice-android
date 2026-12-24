@@ -1,6 +1,9 @@
 package app.lectrice.feature.reader
 
+import androidx.lifecycle.ViewModelStore
 import app.lectrice.core.model.AudioSource
+import app.lectrice.core.model.Bookmark
+import app.lectrice.core.model.BookmarkState
 import app.lectrice.core.model.ComputerHelperRepository
 import app.lectrice.core.model.Document
 import app.lectrice.core.model.DamagedBook
@@ -27,6 +30,7 @@ import app.lectrice.core.model.PrepareRequest
 import app.lectrice.core.model.PrepareScope
 import app.lectrice.core.model.PrepareState
 import app.lectrice.core.model.ReadAloud
+import app.lectrice.core.model.SearchMatch
 import app.lectrice.core.model.StorageUsage
 import app.lectrice.core.model.SummaryPage
 import app.lectrice.core.model.TocEntry
@@ -71,7 +75,7 @@ class ReaderViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun TestScope.viewModel(library: LibraryRepository = FakeLibrary(document), slowPhone: Boolean = true, helper: FakeHelper = FakeHelper(), bookmarks: FakeBookmarks = FakeBookmarks(), search: FakeSearch = FakeSearch(), pages: FakePages = FakePages(), computation: CoroutineDispatcher = dispatcher): ReaderViewModel {
+    private fun TestScope.viewModel(library: LibraryRepository = FakeLibrary(document), slowPhone: Boolean = true, helper: FakeHelper = FakeHelper(), bookmarks: FakeBookmarks = FakeBookmarks(), search: FakeSearch = FakeSearch(), pages: FakePages = FakePages(), leftNotes: LeftNotes = LeftNotes(bookmarks, this) {}, computation: CoroutineDispatcher = dispatcher): ReaderViewModel {
         val model = ReaderViewModel(
             document.id, false, library, playback, FakeSettings(), FakeVoices(), NoSamples, ReadyVoice, FakeModels(slowPhone), navigation,
             PreparePresenter(document.id, prepares, FakeModels(slowPhone), helper) { 0L },
@@ -80,6 +84,7 @@ class ReaderViewModelTest {
             bookmarks,
             search,
             pages,
+            leftNotes,
             placeProblem,
             clockMs = { 0L },
             computation = computation,
@@ -206,14 +211,74 @@ class ReaderViewModelTest {
     fun `the button marks the current sentence, and holding one marks that`() = runTest(dispatcher) {
         val bookmarks = FakeBookmarks()
         val model = viewModel(bookmarks = bookmarks)
-        assertEquals(false, model.uiState.value.isBookmarked)
+        assertEquals(BookmarkState.Empty, model.uiState.value.bookmark)
 
-        model.toggleBookmark()
-        model.toggleBookmark(3)
+        model.pressBookmark()
+        model.pressBookmark(3)
         advanceTimeBy(500)
         assertEquals(setOf(0, 3), bookmarks.stored.keys)
-        assertEquals(true to mapOf(0 to setOf(0), 1 to setOf(3)), model.uiState.value.isBookmarked to model.uiState.value.marks)
+        assertEquals(BookmarkState.Saved to mapOf(0 to mapOf(0 to BookmarkState.Saved), 1 to mapOf(3 to BookmarkState.Saved)), model.uiState.value.bookmark to model.uiState.value.marks)
         assertEquals(listOf("1", "2"), model.uiState.value.bookmarks.map { it.pageLabel })
+    }
+
+    @Test
+    fun `reading waits for a note and is told when it is written, and the book's search finds it`() = runTest(dispatcher) {
+        val search = FakeSearch(total = 1)
+        val bookmarks = FakeBookmarks(Bookmark(3, 1, null))
+        val model = viewModel(bookmarks = bookmarks, search = search)
+        model.find("lamp")
+        advanceUntilIdle()
+        model.pressBookmark(3)
+        model.writingNote()
+        advanceTimeBy(1)
+        assertEquals(NoteUi(3, "2", model.uiState.value.note!!.firstWords, null, isWriting = true, maxChars = 1_000, problem = null, opening = 1), model.uiState.value.note)
+        assertEquals(listOf("wait"), playback.noted)
+
+        search.notes = listOf(SearchMatch(3, 2, "Ask about the ", "lamp", ""))
+        model.writeNote("Ask about the lamp")
+        model.closeNote()
+        advanceTimeBy(500)
+        assertNull(model.uiState.value.note)
+        assertEquals(listOf("wait", "go on"), playback.noted)
+        assertEquals(BookmarkState.Noted, model.uiState.value.marks[1]?.get(3))
+        assertEquals("found without typing again", listOf(3), model.uiState.value.find.notes.map { it.sentenceId })
+    }
+
+    @Test
+    fun `an app out of sight saves what is typed and forgets that it would go on, only while a note is open`() = runTest(dispatcher) {
+        val bookmarks = FakeBookmarks(Bookmark(3, 1, null))
+        val model = viewModel(bookmarks = bookmarks)
+        model.noteOutOfSight()
+        assertEquals(emptyList<String>(), playback.noted)
+        model.openNote(3)
+        model.writeNote("Ask")
+        model.noteOutOfSight()
+        advanceTimeBy(500)
+        assertEquals("Ask" to listOf("out of sight"), bookmarks.stored[3]?.note to playback.noted)
+        assertEquals("it is still open", "Ask", model.keptNote()?.text)
+    }
+
+    @Test
+    fun `a reader that goes away with an open note hands it on, and the book stays paused`() = runTest(dispatcher) {
+        val bookmarks = FakeBookmarks(Bookmark(3, 1, null))
+        val model = viewModel(bookmarks = bookmarks)
+        model.openNote(3)
+        model.writeNote("Ask")
+        ViewModelStore().apply { put("reader", model) }.clear()
+        advanceUntilIdle()
+        assertEquals("Ask" to listOf("forget"), bookmarks.stored[3]?.note to playback.noted)
+    }
+
+    @Test
+    fun `a note that was left unsaved opens again with its book`() = runTest(dispatcher) {
+        val bookmarks = FakeBookmarks(Bookmark(3, 1, null)).apply { failure = ErrorName.StorageFull }
+        val leftNotes = LeftNotes(bookmarks, this) {}
+        leftNotes.save(document.id, NoteDraft(3, isWriting = true, text = "Ask", before = null))
+        advanceUntilIdle()
+        bookmarks.failure = null
+        val model = viewModel(bookmarks = bookmarks, leftNotes = leftNotes)
+        assertEquals(3 to ErrorName.StorageFull, model.uiState.value.note?.run { sentenceId to problem })
+        assertEquals("Ask", model.keptNote()?.text)
     }
 
     @Test
@@ -360,6 +425,24 @@ private class OpeningPlayback : PlaybackControllerFake() {
     var backs = 0
     var jumpedTo: Int? = null
     var plays = 0
+    /** What it was told about a note. */
+    val noted = mutableListOf<String>()
+
+    override fun waitForNote() {
+        noted += "wait"
+    }
+
+    override fun goOnAfterNote() {
+        noted += "go on"
+    }
+
+    override fun forgetNote() {
+        noted += "forget"
+    }
+
+    override fun noteOutOfSight() {
+        noted += "out of sight"
+    }
 
     override fun jumpTo(sentenceId: Int) {
         jumpedTo = sentenceId

@@ -10,12 +10,12 @@ Uses the core 0.5.0.
 
 ### Added
 - **Pictures and footnotes** of a book are kept, at their place. Pictures open larger; footnotes are read aloud if you want.
-- **Find** for words, bookmarks and chapters in one sheet. Hold a sentence to set a **bookmark**.
+- **Find** for words, bookmarks and chapters in one sheet. Hold a sentence to set a **bookmark**, with a note if you like.
 - **The original page** of the PDF, by a tap on a page number.
 - **Back** after a jump, and a step back of one or two sentences after a long pause, also from the lock screen.
 - Speeds in steps of 0.05. The speed and the voice picked last are used for every book.
-- **Backup** of places, bookmarks, book names and settings, also between phone and computer.
-- **A move to a new phone** takes settings, places, bookmarks and book names along. No PDFs, no audio and no pairing. Nothing goes to a cloud backup.
+- **Backup** of places, bookmarks with their notes, book names and settings, also between phone and computer. The file shows which books you read, and your notes.
+- **A move to a new phone** takes settings, places, bookmarks with their notes, and book names along. No PDFs, no audio and no pairing. Nothing goes to a cloud backup.
 - Books can be renamed. A voice model can be imported from a file. Imports and updates of a book can be cancelled.
 - The voice models say which model and build they are.
 
@@ -39,8 +39,12 @@ Uses the core 0.5.0.
 - Large letters on narrow phones: buttons and names no longer run into each other.
 
 ### From the test on a real Windows PC
-<!-- TO FILL IN before the release: the way back to the library, the Settings button, bookmarking the sentence that is read, notes on bookmarks, exports that wait
-behind other books, chapter titles cut in two. -->
+<!-- TO FILL IN before the release: exports that wait behind other books, chapter titles cut in two. -->
+- **Notes on bookmarks:** up to 1,000 characters with their line breaks. The first press on Bookmark saves the sentence and offers "Add a note"; another press opens the note, also from the menu
+  of a held sentence and in the list. A press never deletes, and what was changed or deleted can be undone for 8 seconds.
+- **Reading waits while you write a note** and then goes on, also after a phone call. What you typed stays when the phone is turned, the app is ended, or the phone is full.
+- **Find** also finds words in your notes, and a backup holds them. Where a note is different on both sides, the one changed later stays.
+- **Over the lock screen** a bookmark can be set. Notes are shown and written only after unlocking. A note is never read aloud, exported or written to a log.
 
 ### Safety
 - Stricter checks of PDFs, audiobook files, backups and files from other apps. Please update the desktop app, too.

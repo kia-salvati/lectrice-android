@@ -42,6 +42,14 @@ internal fun ErrorName.canTryPageAgain(): Boolean = when (this) {
 }
 
 @StringRes
+internal fun ErrorName.noteMessage(): Int = when (this) {
+    ErrorName.TooManyBookmarks -> R.string.bookmark_error_full
+    ErrorName.DocumentDamaged -> R.string.reader_snack_book_damaged
+    ErrorName.StorageFull -> R.string.note_error_space
+    else -> R.string.note_error_other
+}
+
+@StringRes
 internal fun ErrorName.bookmarkMessage(): Int = when (this) {
     ErrorName.TooManyBookmarks -> R.string.bookmark_error_full
     ErrorName.DocumentDamaged -> R.string.reader_snack_book_damaged

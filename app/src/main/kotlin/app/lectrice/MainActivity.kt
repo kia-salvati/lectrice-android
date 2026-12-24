@@ -291,7 +291,7 @@ private fun ReaderRoute(screen: Screen.Reader, navigator: Navigator, container: 
         val audiobook = AudiobookSourcePresenter(screen.documentId, container.audiobooks, container.playback)
         ReaderViewModel(
             screen.documentId, screen.play, container.library, container.playback, container.settings, container.voices, container.voiceSamples,
-            container.engine, container.voiceModels, navigation, preparing, audiobook, container.computerHelper, container.bookmarks, container.bookSearch, container.pages,
+            container.engine, container.voiceModels, navigation, preparing, audiobook, container.computerHelper, container.bookmarks, container.bookSearch, container.pages, container.leftNotes,
             container.positions.problem,
         )
     }

@@ -3,7 +3,6 @@ package app.lectrice.feature.reader
 import app.lectrice.core.model.BookSearch
 import app.lectrice.core.model.Folding
 import app.lectrice.core.model.LectriceError
-import app.lectrice.core.model.SearchMatch
 import app.lectrice.core.model.SearchPage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -56,6 +55,13 @@ internal class BookFinder(private val documentId: String, private val search: Bo
         running = scope.launch { load(offset = state.value.page?.items?.size ?: 0) }
     }
 
+    /** A note was changed: what is shown stays until the new answer is there. */
+    fun refresh() {
+        if (state.value.foldedQuery.isEmpty()) return
+        running?.cancel()
+        running = scope.launch { load(offset = 0) }
+    }
+
     /** The next places, when the reader comes near the end of the list. */
     fun loadMore() {
         val shown = state.value
@@ -67,8 +73,8 @@ internal class BookFinder(private val documentId: String, private val search: Bo
         try {
             val answer = search.search(documentId, state.value.query.trim(), offset)
             state.update { shown ->
-                val before: List<SearchMatch> = if (offset == 0) emptyList() else shown.page?.items.orEmpty()
-                shown.copy(page = SearchPage(answer.total, before + answer.items), isSearching = false, isFailed = false)
+                val before = shown.page.takeIf { offset > 0 }
+                shown.copy(page = if (before == null) answer else SearchPage(answer.total, before.items + answer.items, before.notes), isSearching = false, isFailed = false)
             }
         } catch (error: LectriceError) {
             state.update { it.copy(page = if (offset == 0) null else it.page, isSearching = false, isFailed = true) }

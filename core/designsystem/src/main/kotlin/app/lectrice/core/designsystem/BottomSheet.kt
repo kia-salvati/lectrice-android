@@ -15,10 +15,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -60,7 +62,8 @@ enum class SheetDetent { Hidden, Half, Full }
  * A modal bottom sheet (file 05 §3.6): `bg2`, top radius 28, a 48 dp handle area, a scrim behind it. Follows the finger
  * (AnchoredDraggable), closes past 30 % of the way down or on a downward fling, and calls [onDismiss] once hidden.
  * [fullHeight] makes it screen − 48 dp tall (lists); otherwise it wraps its content. [halfDetent] adds the half stop,
- * at [halfHeight] from the bottom when given (else half the sheet). A change of [targetDetent] moves the sheet there.
+ * at [halfHeight] from the bottom when given (else half the sheet). A change of [targetDetent] moves the sheet there. With
+ * [aboveKeyboard] it stands on the keyboard; where that leaves little room, it takes all of it.
  */
 @Composable
 fun BottomSheet(
@@ -72,6 +75,7 @@ fun BottomSheet(
     halfHeight: Dp? = null,
     initialDetent: SheetDetent = SheetDetent.Full,
     targetDetent: SheetDetent? = null,
+    aboveKeyboard: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = LectriceTheme.colors
@@ -81,8 +85,11 @@ fun BottomSheet(
     val snapSpec = remember(reduced) { motionSpring<Float>(reduced) }
 
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val containerHeight = constraints.maxHeight.toFloat()
-        val maxSheetHeight = maxHeight - SHEET_TOP_GAP
+        val keyboard = if (aboveKeyboard) WindowInsets.ime.getBottom(LocalDensity.current) else 0
+        val containerHeight = (constraints.maxHeight - keyboard).toFloat()
+        val room = with(LocalDensity.current) { containerHeight.toDp() }
+        val isLow = aboveKeyboard && room < LOW_ROOM
+        val maxSheetHeight = room - if (isLow) 0.dp else SHEET_TOP_GAP
         val offset = state.offset.takeUnless { it.isNaN() } ?: containerHeight
         val minOffset = state.anchors.takeIf { it.size > 0 }?.minPosition() ?: 0f
         val shown = ((containerHeight - offset) / (containerHeight - minOffset).coerceAtLeast(1f)).coerceIn(0f, 1f)
@@ -115,7 +122,8 @@ fun BottomSheet(
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .then(if (fullHeight) Modifier.height(maxSheetHeight) else Modifier.heightIn(max = maxSheetHeight))
-                .onSizeChanged { size -> state.updateAnchors(sheetAnchors(containerHeight, size.height.toFloat(), halfDetent, halfPx)) }
+                // The keyboard and a turned phone move every stop, and the sheet stays at its own.
+                .onSizeChanged { size -> state.updateAnchors(sheetAnchors(containerHeight, size.height.toFloat(), halfDetent, halfPx), state.targetValue) }
                 .offset { IntOffset(0, offset.roundToInt()) }
                 .nestedScroll(connection)
                 .anchoredDraggable(
@@ -127,8 +135,8 @@ fun BottomSheet(
                 .background(c.bg2)
                 .then(if (contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier),
         ) {
-            Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.TopCenter) {
-                Box(Modifier.padding(top = 12.dp).size(32.dp, 4.dp).clip(CircleShape).background(c.fg2))
+            Box(Modifier.fillMaxWidth().height(if (isLow) LOW_HANDLE_HEIGHT else 48.dp), contentAlignment = Alignment.TopCenter) {
+                Box(Modifier.padding(top = if (isLow) 6.dp else 12.dp).size(32.dp, 4.dp).clip(CircleShape).background(c.fg2))
             }
             content()
         }
@@ -211,5 +219,9 @@ private class SheetScrollConnection(private val state: AnchoredDraggableState<Sh
 }
 
 private val SHEET_TOP_GAP = 48.dp
+private val LOW_HANDLE_HEIGHT = 16.dp
+
+/** Less height than this above the keyboard (a phone on its side) has no room for more than the field and one button. */
+val LOW_ROOM = 320.dp
 private val FLING_VELOCITY = 1000.dp
 private const val CLOSE_SHARE = 0.3f

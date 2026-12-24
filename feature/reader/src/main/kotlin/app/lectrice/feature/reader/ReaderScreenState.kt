@@ -79,6 +79,9 @@ internal class ReaderScreenState(
     var lastTouchMs by mutableLongStateOf(System.currentTimeMillis())
     var locked by mutableStateOf(false)
     var backFocused by mutableStateOf(false)
+
+    /** A keyboard is on the message about a bookmark. */
+    var messageFocused by mutableStateOf(false)
     var held by mutableStateOf<HeldSentence?>(null)
 
     /** The slow-phone tip's measured height: the text list gets that much extra bottom padding so the tip never covers it. */

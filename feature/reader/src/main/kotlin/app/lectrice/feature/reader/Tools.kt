@@ -19,7 +19,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -27,10 +26,10 @@ import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.Text
 
 /**
- * One small button of a [ToolRow]: its caption, what TalkBack says, and the icon (or "1×") shown above or beside it. [state] is what
- * TalkBack says about one that switches something, and [isOn] that it is on.
+ * One small button of a [ToolRow]: its caption, what TalkBack says, and the icon (or "1×") shown above or beside it. [isOn]: its caption
+ * is in colour, too.
  */
-internal class Tool(val caption: String, val contentDescription: String, val onClick: () -> Unit, val state: String? = null, val isOn: Boolean = false, val top: @Composable () -> Unit)
+internal class Tool(val caption: String, val contentDescription: String, val onClick: () -> Unit, val isOn: Boolean = false, val top: @Composable () -> Unit)
 
 /**
  * Up to four small buttons side by side, in the Listen view and in the player sheet. Where a caption doesn't fit its share of the
@@ -55,10 +54,7 @@ internal fun ToolRow(tools: List<Tool>, modifier: Modifier = Modifier) {
     }
 }
 
-private fun Modifier.toolSemantics(tool: Tool): Modifier = semantics(mergeDescendants = true) {
-    contentDescription = tool.contentDescription
-    tool.state?.let { stateDescription = it }
-}
+private fun Modifier.toolSemantics(tool: Tool): Modifier = semantics(mergeDescendants = true) { contentDescription = tool.contentDescription }
 
 @Composable
 private fun RowScope.ToolButton(tool: Tool) {

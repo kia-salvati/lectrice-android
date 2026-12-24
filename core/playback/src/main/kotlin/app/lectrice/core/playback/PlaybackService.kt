@@ -29,14 +29,17 @@ import kotlinx.coroutines.launch
  * so it is never offered; a play from there follows the same rules as the app's own button.
  */
 @UnstableApi
-private class SentencePlayer(player: Player, private val prepareToPlay: () -> Boolean) : ForwardingPlayer(player) {
+private class SentencePlayer(player: Player, private val prepareToPlay: () -> Boolean, private val onPause: () -> Unit) : ForwardingPlayer(player) {
     override fun play() {
         if (prepareToPlay()) super.play()
     }
 
-    override fun setPlayWhenReady(playWhenReady: Boolean) {
-        if (!playWhenReady || prepareToPlay()) super.setPlayWhenReady(playWhenReady)
+    override fun pause() {
+        onPause()
+        super.pause()
     }
+
+    override fun setPlayWhenReady(playWhenReady: Boolean) = if (playWhenReady) play() else pause()
 
     override fun getAvailableCommands(): Player.Commands = super.getAvailableCommands().buildUpon().remove(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM).build()
 
@@ -65,7 +68,7 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val launch = packageManager.getLaunchIntentForPackage(packageName)?.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val builder = MediaSession.Builder(this, SentencePlayer(controller.player, controller::prepareToPlay)).setCallback(callback)
+        val builder = MediaSession.Builder(this, SentencePlayer(controller.player, controller::prepareToPlay, controller::onPausePressed)).setCallback(callback)
         if (launch != null) builder.setSessionActivity(PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         session = builder.build()
     }

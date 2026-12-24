@@ -3,12 +3,17 @@ package app.lectrice.feature.reader
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
+import app.lectrice.core.model.BlockKind
+import app.lectrice.core.model.Bookmark
+import app.lectrice.core.model.BookmarkState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+
+private val LISTENING = ListenInfo("The Lamp", "1. First", null, "The lamp.", null, BlockKind.Paragraph, null, "10 % of chapter 1", "9 min left", 0.1f, emptyList())
 
 class ListeningGuardTest {
     private fun <T> state(value: T): MutableState<T> = mutableStateOf(value)
@@ -42,12 +47,29 @@ class ListeningGuardTest {
     }
 
     @Test
-    fun `a locked phone sets a bookmark, and asks before it takes one away`() {
-        val toggled = mutableListOf<Int>()
-        locked.toggleBookmark(4, isBookmarked = false) { toggled += it }
-        assertEquals(listOf(4) to 0, toggled to waiting.size)
-        locked.toggleBookmark(5, isBookmarked = true) { toggled += it }
-        assertEquals(listOf(4) to 1, toggled to waiting.size)
+    fun `a locked phone sets a bookmark and takes that back, and shows and changes no note`() {
+        val done = mutableListOf<String>()
+        locked.pressBookmark(BookmarkState.Empty) { done += "set" }
+        locked.undoBookmark(BookmarkMessage.Added(4)) { done += "taken back" }
+        assertEquals(listOf("set", "taken back") to 0, done to waiting.size)
+
+        done.clear()
+        locked.pressBookmark(BookmarkState.Saved) { done += "written" }
+        locked.pressBookmark(BookmarkState.Noted) { done += "read" }
+        locked.addNote { done += "added" }
+        locked.undoBookmark(BookmarkMessage.NoteSaved(4, before = "Rule")) { done += "note back" }
+        locked.undoBookmark(BookmarkMessage.Deleted(Bookmark(4, 1, "Rule"))) { done += "bookmark back" }
+        assertEquals(emptyList<String>() to 5, done to waiting.size)
+        waiting.forEach { it() }
+        assertEquals("once it is unlocked", listOf("written", "read", "added", "note back", "bookmark back"), done)
+    }
+
+    @Test
+    fun `an open note keeps the window behind the lock screen`() {
+        val listening = ReaderUiState(listen = LISTENING)
+        assertTrue(listening.showsOnlyListening(ui))
+        assertFalse(listening.copy(note = NoteUi(1, "3", "The lamp", "Rule", isWriting = false, maxChars = 1_000, problem = null, opening = 1)).showsOnlyListening(ui))
+        assertFalse("no book", ReaderUiState().showsOnlyListening(ui))
     }
 
     @Test

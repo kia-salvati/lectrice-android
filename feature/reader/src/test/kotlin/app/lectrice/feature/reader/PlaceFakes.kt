@@ -39,7 +39,7 @@ internal class FakeBookmarks(vararg kept: Bookmark) : BookmarkRepository {
 }
 
 /** Finds [total] places for every query, 100 at a time. */
-internal class FakeSearch(private val total: Int = 0, private val takesMs: Long = 100) : BookSearch {
+internal class FakeSearch(private val total: Int = 0, private val takesMs: Long = 100, var notes: List<SearchMatch> = emptyList()) : BookSearch {
     val asked = mutableListOf<Pair<String, Int>>()
     val answered = mutableListOf<String>()
     var failure: ErrorName? = null
@@ -49,7 +49,7 @@ internal class FakeSearch(private val total: Int = 0, private val takesMs: Long 
         delay(takesMs)
         failure?.let { throw LectriceError(it) }
         answered += query
-        return SearchPage(total, (offset until minOf(offset + PAGE, total)).map { SearchMatch(it % SENTENCES, 1 + it % SENTENCES / 2, "the ", query, " again") })
+        return SearchPage(total, (offset until minOf(offset + PAGE, total)).map { SearchMatch(it % SENTENCES, 1 + it % SENTENCES / 2, "the ", query, " again") }, notes.takeIf { offset == 0 }.orEmpty())
     }
 
     private companion object {

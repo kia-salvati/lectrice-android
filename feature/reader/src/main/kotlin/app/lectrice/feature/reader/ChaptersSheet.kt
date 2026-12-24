@@ -54,6 +54,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -84,7 +85,8 @@ internal class ChaptersHandlers(
     val onPickChapter: (OutlineRow) -> Unit,
     /** A found place or a bookmark: any sentence of the shown text. */
     val onPickPlace: (sentenceId: Int) -> Unit,
-    val onNameBookmark: (BookmarkRow) -> Unit,
+    /** "Note…" of a bookmark. */
+    val onNote: (sentenceId: Int) -> Unit,
     val onBack: () -> Unit,
     val onDismiss: () -> Unit,
 )
@@ -176,7 +178,7 @@ private fun PlacesList(outline: List<OutlineRow>, bookmarks: List<BookmarkRow>, 
 private fun LazyListScope.bookmarkItems(all: List<BookmarkRow>, shown: List<BookmarkRow>, hasFold: Boolean, showsAll: Boolean, onFold: () -> Unit, actions: ReaderActions, handlers: ChaptersHandlers) {
     item("bookmarksHeader") { SectionHeader(stringResource(R.string.bookmarks_title, all.count { !it.isDeleted })) }
     items(shown, key = { "bookmark-${it.sentenceId}" }) { row ->
-        if (row.isDeleted) DeletedBookmarkLine(actions::undoDeleteBookmark) else BookmarkLine(row, onPick = { handlers.onPickPlace(row.sentenceId) }, onName = { handlers.onNameBookmark(row) }, onDelete = { actions.deleteBookmark(row.sentenceId) })
+        if (row.isDeleted) DeletedBookmarkLine(actions::undoDeleteBookmark) else BookmarkLine(row, onPick = { handlers.onPickPlace(row.sentenceId) }, onNote = { handlers.onNote(row.sentenceId) }, onDelete = { actions.deleteBookmark(row.sentenceId) })
     }
     if (hasFold) {
         item("bookmarksFold") {
@@ -185,13 +187,16 @@ private fun LazyListScope.bookmarkItems(all: List<BookmarkRow>, shown: List<Book
     }
 }
 
+/** A note comes first, the words of its sentence under it. */
 @Composable
-private fun BookmarkLine(row: BookmarkRow, onPick: () -> Unit, onName: () -> Unit, onDelete: () -> Unit) {
+private fun BookmarkLine(row: BookmarkRow, onPick: () -> Unit, onNote: () -> Unit, onDelete: () -> Unit) {
     val c = LectriceTheme.colors
     var menuOpen by remember { mutableStateOf(false) }
-    val label = row.note ?: row.firstWords.ifEmpty { stringResource(R.string.bookmark) }
-    val description = if (row.pageLabel == null) label else stringResource(R.string.chapters_row_a11y, label, row.pageLabel)
-    val nameLabel = stringResource(R.string.bookmark_name)
+    val words = row.firstWords.ifEmpty { stringResource(R.string.bookmark) }
+    val label = row.note?.let { ReaderModel.firstWords(it, ReaderModel.BOOKMARK_WORDS_CHARS) } ?: words
+    val spoken = if (row.note == null) words else stringResource(R.string.bookmark_row_note_a11y, label, words)
+    val description = if (row.pageLabel == null) spoken else stringResource(R.string.chapters_row_a11y, spoken, row.pageLabel)
+    val noteLabel = stringResource(R.string.note_open)
     val deleteLabel = stringResource(R.string.bookmark_delete)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(
@@ -201,19 +206,26 @@ private fun BookmarkLine(row: BookmarkRow, onPick: () -> Unit, onName: () -> Uni
                 .combinedClickable(role = Role.Button, onLongClick = { menuOpen = true }, onClick = onPick)
                 .semantics(mergeDescendants = true) {
                     contentDescription = description
-                    customActions = listOf(CustomAccessibilityAction(nameLabel) { onName(); true }, CustomAccessibilityAction(deleteLabel) { onDelete(); true })
+                    customActions = listOf(CustomAccessibilityAction(noteLabel) { onNote(); true }, CustomAccessibilityAction(deleteLabel) { onDelete(); true })
                 }
                 .padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LectriceIcon(LectriceIcons.Bookmark, null, tint = c.accent, size = LectriceTheme.size.icon)
-            Text(label, Modifier.weight(1f), style = if (row.note == null) LectriceTheme.type.body else LectriceTheme.type.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            LectriceIcon(if (row.note == null) LectriceIcons.Bookmark else LectriceIcons.BookmarkNote, null, tint = c.accent, size = LectriceTheme.size.icon)
+            Column(Modifier.weight(1f)) {
+                if (row.note == null) {
+                    Text(words, style = LectriceTheme.type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else {
+                    Text(row.note, style = LectriceTheme.type.rowTitle.copy(textDirection = TextDirection.Content), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(words, style = LectriceTheme.type.bodyS, color = c.fg2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
             row.pageLabel?.let { Text(it, style = LectriceTheme.type.caption, color = c.fg2, maxLines = 1) }
         }
         Box {
             LectriceIconButton(LectriceIcons.MoreVert, stringResource(R.string.bookmark_more_a11y, label), { menuOpen = true }, tint = c.fg2, iconSize = LectriceTheme.size.icon)
-            if (menuOpen) LectriceMenu(listOf(MenuEntry(nameLabel, LectriceIcons.Edit, onPick = onName), MenuEntry(deleteLabel, LectriceIcons.Delete, isDestructive = true, onPick = onDelete)), onDismiss = { menuOpen = false })
+            if (menuOpen) LectriceMenu(listOf(MenuEntry(noteLabel, LectriceIcons.Edit, onPick = onNote), MenuEntry(deleteLabel, LectriceIcons.Delete, isDestructive = true, onPick = onDelete)), onDismiss = { menuOpen = false })
         }
     }
 }
@@ -227,7 +239,7 @@ private fun DeletedBookmarkLine(onUndo: () -> Unit) {
     }
 }
 
-/** "F5 A": chapters by their title, then places in the text, both in the order of the book. */
+/** "F5 A": chapters by their title, bookmarks by their note, then places in the text, each in the order of the book. */
 @Composable
 private fun FoundList(find: FindUi, actions: ReaderActions, onPick: (sentenceId: Int) -> Unit) {
     val listState = rememberLazyListState()
@@ -242,13 +254,17 @@ private fun FoundList(find: FindUi, actions: ReaderActions, onPick: (sentenceId:
     val spoken = when {
         find.isSearching || total == null -> ""
         find.isEmpty -> stringResource(R.string.find_none_a11y)
-        else -> stringResource(R.string.find_result_a11y, find.chapters.size, total)
+        else -> stringResource(R.string.find_result_a11y, find.chapters.size, find.notes.size, total)
     }
     Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = spoken })
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
         if (find.chapters.isNotEmpty()) {
             item("chapters") { SectionHeader(stringResource(R.string.find_chapters, find.chapters.size)) }
             items(find.chapters) { FoundLine(it, onPick) }
+        }
+        if (find.notes.isNotEmpty()) {
+            item("notes") { SectionHeader(stringResource(R.string.find_notes, find.notes.size)) }
+            items(find.notes) { FoundLine(it, onPick) }
         }
         if (find.places.isNotEmpty() && total != null) {
             item("text") { SectionHeader(stringResource(R.string.find_text, total)) }

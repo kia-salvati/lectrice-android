@@ -32,7 +32,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /** A pasted text is cut at [maxChars]; a letter too many isn't taken. What was longer from the start can still be made shorter. */
@@ -42,7 +41,7 @@ internal fun limited(before: TextFieldValue, typed: TextFieldValue, maxChars: In
     else -> before
 }
 
-/** Asks for one name. It is selected at first, so typing replaces it. An empty one is refused unless [mayBeEmpty]. */
+/** Asks for one name. It is selected at first, so typing replaces it. An empty one is refused. */
 @Composable
 fun NameDialog(
     title: String,
@@ -52,8 +51,6 @@ fun NameDialog(
     maxChars: Int,
     onSave: (String) -> Unit,
     onDismiss: () -> Unit,
-    placeholder: String = "",
-    mayBeEmpty: Boolean = false,
     isSaving: Boolean = false,
     /** Why the last try didn't work. */
     problem: String? = null,
@@ -65,7 +62,7 @@ fun NameDialog(
     var name by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(initialName, TextRange(0, initialName.length))) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    val canSave = !isSaving && (mayBeEmpty || name.text.isNotBlank())
+    val canSave = !isSaving && name.text.isNotBlank()
     val fieldLabel = stringResource(R.string.designsystem_name)
     LectriceDialog(
         title,
@@ -86,7 +83,6 @@ fun NameDialog(
                         Modifier.heightIn(min = LectriceTheme.size.touch).background(c.bg, shape).border(1.dp, c.accent, shape).padding(LectriceTheme.space.m),
                         contentAlignment = Alignment.CenterStart,
                     ) {
-                        if (name.text.isEmpty()) Text(placeholder, color = c.fg2, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         field()
                     }
                 },

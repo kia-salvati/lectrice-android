@@ -1,5 +1,7 @@
 package app.lectrice.feature.reader
 
+import android.content.res.Resources
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -90,6 +92,7 @@ import app.lectrice.core.designsystem.LocalReducedMotion
 import app.lectrice.core.designsystem.Text
 import app.lectrice.core.designsystem.endFade
 import app.lectrice.core.model.BlockKind
+import app.lectrice.core.model.BookmarkState
 import app.lectrice.core.model.Folding
 import app.lectrice.core.model.ListItems
 import app.lectrice.core.model.TextSize
@@ -136,9 +139,11 @@ internal class ReaderTextHandlers(
     val onTapBlock: (Int) -> Unit,
     /** Held at a place in the window. */
     val onHoldSentence: (sentenceId: Int, at: Offset) -> Unit,
-    /** The same two things for TalkBack, without the menu. */
+    /** What the menu of a held sentence offers; TalkBack has the same without the menu. */
     val onPlayFrom: (Int) -> Unit,
-    val onToggleBookmark: (Int) -> Unit,
+    val onBookmark: (Int) -> Unit,
+    val onNote: (Int) -> Unit,
+    val onRemoveBookmark: (Int) -> Unit,
     /** A tap on a figure, by block id. */
     val onOpenFigure: (Int) -> Unit,
     /** The page number was pressed: that page as the PDF shows it. */
@@ -159,7 +164,7 @@ internal fun ReaderText(
     scrollConnection: NestedScrollConnection,
     handlers: ReaderTextHandlers,
     /** Block index → its bookmarked sentences. */
-    marks: State<Map<Int, Set<Int>>>,
+    marks: State<Map<Int, Map<Int, BookmarkState>>>,
     /** The sentence whose menu is open. */
     held: State<Int?>,
     /** The words that are looked for ([Folding.query]) are underlined; empty: none. */
@@ -224,7 +229,7 @@ private fun TextBlock(
     block: ReaderBlock,
     styles: ReaderStyles,
     highlighted: Int?,
-    marked: Set<Int>,
+    marked: Map<Int, BookmarkState>,
     held: State<Int?>,
     foldedQuery: String,
     layouts: ReaderLayouts,
@@ -288,7 +293,7 @@ private fun TextBlock(
     val topPaddingPx = with(density) { topPadding.roundToPx() }
     val layoutRef = remember { arrayOfNulls<TextLayoutResult>(1) }
     val sentenceActions = rememberSentenceActions(block.sentences, marked, handlers, block.chipsBeforeSentence.values)
-    val markedState = stringResource(R.string.bookmark_on)
+    val markedState = marked.spokenState()
     val tapSentence: (Int) -> Unit = if (block.kind == BlockKind.Caption) ({ handlers.onTapBlock(block.index) }) else handlers.onTapSentence
     val isList = block.kind == BlockKind.ListItem
     val isQuiet = block.kind == BlockKind.Caption || block.kind == BlockKind.Footnote
@@ -299,10 +304,15 @@ private fun TextBlock(
         Modifier
             .fillMaxWidth()
             .padding(start = SIDE_PADDING, end = SIDE_PADDING, top = topPadding, bottom = bottomPadding)
-            .bookmarkSigns(marked) { layoutRef[0]?.let { layout -> built.ranges.filter { it.id in marked }.map { layout.getLineForOffset(it.start) }.distinct().map { line -> layout.getLineTop(line) to layout.getLineBottom(line) } }.orEmpty() }
+            .bookmarkSigns(marked) {
+                layoutRef[0]?.let { layout ->
+                    built.ranges.filter { it.id in marked }.groupBy { layout.getLineForOffset(it.start) }
+                        .map { (line, sentences) -> SignLine(layout.getLineTop(line), layout.getLineBottom(line), sentences.any { marked[it.id] == BookmarkState.Noted }) }
+                }.orEmpty()
+            }
             .semantics(mergeDescendants = true) {
                 customActions = sentenceActions()
-                if (marked.isNotEmpty()) stateDescription = markedState
+                if (markedState != null) stateDescription = markedState
             },
     ) {
         if (isList && !isNumbered) Text(BULLET, Modifier.padding(start = LIST_BULLET_OFFSET), style = style, color = c.fg)
@@ -344,28 +354,36 @@ private fun AnnotatedString.Builder.underline(found: List<TextSpan>) = found.for
 
 /**
  * What holding a sentence offers, and the pages that start in the text, for TalkBack. A paragraph is one stop there, so each of its
- * sentences has its own two actions, told apart by its first words.
+ * sentences has its own actions, told apart by its first words.
  */
 @Composable
-private fun rememberSentenceActions(sentences: List<ReaderSentence>, marked: Set<Int>, handlers: ReaderTextHandlers, chips: Collection<PageChip> = emptyList()): () -> List<CustomAccessibilityAction> {
+private fun rememberSentenceActions(sentences: List<ReaderSentence>, marked: Map<Int, BookmarkState>, handlers: ReaderTextHandlers, chips: Collection<PageChip> = emptyList()): () -> List<CustomAccessibilityAction> {
     val resources = LocalResources.current
     return remember(sentences, marked, handlers, resources, chips) {
         {
-            sentences.take(MAX_SENTENCES_WITH_ACTIONS).flatMap { sentence ->
-                val isMarked = sentence.id in marked
-                val (play, mark) = if (sentences.size == 1) {
-                    resources.getString(R.string.reader_play_from_here) to resources.getString(if (isMarked) R.string.bookmark_remove else R.string.bookmark_add)
-                } else {
-                    val words = ReaderModel.firstWords(sentence.text, SPOKEN_WORDS_CHARS)
-                    resources.getString(R.string.reader_play_from_a11y, words) to resources.getString(if (isMarked) R.string.bookmark_remove_a11y else R.string.bookmark_add_a11y, words)
-                }
-                listOf(
-                    CustomAccessibilityAction(play) { handlers.onPlayFrom(sentence.id); true },
-                    CustomAccessibilityAction(mark) { handlers.onToggleBookmark(sentence.id); true },
-                )
-            } + chips.take(MAX_PAGES_WITH_ACTIONS).map { chip -> CustomAccessibilityAction(resources.getString(R.string.see_page_a11y, chip.label)) { handlers.onSeePage(chip.pdfPage); true } }
+            sentences.asSequence().map { sentenceActions(it, isAlone = sentences.size == 1, it.id in marked, handlers, resources) }.takeWithin(MAX_SENTENCE_ACTIONS) +
+                chips.take(MAX_PAGES_WITH_ACTIONS).map { chip -> CustomAccessibilityAction(resources.getString(R.string.see_page_a11y, chip.label)) { handlers.onSeePage(chip.pdfPage); true } }
         }
     }
+}
+
+private fun sentenceActions(sentence: ReaderSentence, isAlone: Boolean, isMarked: Boolean, handlers: ReaderTextHandlers, resources: Resources): List<CustomAccessibilityAction> {
+    val words = if (isAlone) null else ReaderModel.firstWords(sentence.text, SPOKEN_WORDS_CHARS)
+    fun action(@StringRes alone: Int, @StringRes named: Int, run: (Int) -> Unit) =
+        CustomAccessibilityAction(if (words == null) resources.getString(alone) else resources.getString(named, words)) { run(sentence.id); true }
+    val play = action(R.string.reader_play_from_here, R.string.reader_play_from_a11y, handlers.onPlayFrom)
+    if (!isMarked) return listOf(play, action(R.string.bookmark_add, R.string.bookmark_add_a11y, handlers.onBookmark))
+    return listOf(
+        play,
+        action(R.string.note, R.string.note_a11y, handlers.onNote),
+        action(R.string.bookmark_remove, R.string.bookmark_remove_a11y, handlers.onRemoveBookmark),
+    )
+}
+
+/** Whole sentences only, as many as Android has room for. */
+internal fun <T> Sequence<List<T>>.takeWithin(max: Int): List<T> {
+    var used = 0
+    return takeWhile { group -> (used + group.size <= max).also { used += group.size } }.flatten().toList()
 }
 
 /** What is read for a code or table block: its cue, or its own first sentence. */
@@ -383,16 +401,20 @@ internal fun placesIn(boxText: String, sentences: List<ReaderSentence>): List<Se
     }
 }
 
-/** A small bookmark in the margin, level with each of the lines ([lines]: top and bottom, in this node's own space). */
+/** A line with a sign beside it, in the text's own space. Two bookmarks can start in it; [hasNote] is for any of them. */
+private class SignLine(val top: Float, val bottom: Float, val hasNote: Boolean)
+
+/** A small bookmark in the margin, level with each of the lines. */
 @Composable
-private fun Modifier.bookmarkSigns(marked: Set<Int>, lines: () -> List<Pair<Float, Float>>): Modifier {
+private fun Modifier.bookmarkSigns(marked: Map<Int, BookmarkState>, lines: () -> List<SignLine>): Modifier {
     if (marked.isEmpty()) return this
     val c = LectriceTheme.colors
-    val sign = rememberVectorPainter(LectriceIcons.Bookmark)
+    val saved = rememberVectorPainter(LectriceIcons.Bookmark)
+    val noted = rememberVectorPainter(LectriceIcons.BookmarkNote)
     return drawBehind {
         val side = SIGN_SIZE.toPx()
-        lines().forEach { (top, bottom) ->
-            translate(-SIDE_PADDING.toPx() / 2 - side / 2, (top + bottom - side) / 2) { with(sign) { draw(Size(side, side), colorFilter = ColorFilter.tint(c.accent)) } }
+        lines().forEach { line ->
+            translate(-SIDE_PADDING.toPx() / 2 - side / 2, (line.top + line.bottom - side) / 2) { with(if (line.hasNote) noted else saved) { draw(Size(side, side), colorFilter = ColorFilter.tint(c.accent)) } }
         }
     }
 }
@@ -491,7 +513,7 @@ private fun DrawScope.drawHighlight(layout: TextLayoutResult, range: SentenceRan
 
 /** Code and table blocks: a `bg2` box that scrolls sideways with the right fade, then the "Read as …" cue line. */
 @Composable
-private fun BoxBlock(block: ReaderBlock, styles: ReaderStyles, readSkipped: Boolean, highlighted: Int?, marked: Set<Int>, foldedQuery: String, layouts: ReaderLayouts, handlers: ReaderTextHandlers) {
+private fun BoxBlock(block: ReaderBlock, styles: ReaderStyles, readSkipped: Boolean, highlighted: Int?, marked: Map<Int, BookmarkState>, foldedQuery: String, layouts: ReaderLayouts, handlers: ReaderTextHandlers) {
     val c = LectriceTheme.colors
     val scroll = rememberScrollState()
     val boxText = block.boxText.orEmpty()
@@ -510,7 +532,7 @@ private fun BoxBlock(block: ReaderBlock, styles: ReaderStyles, readSkipped: Bool
     val places = remember(block) { placesIn(boxText, block.sentences) }
     val spokenId = block.idInBox(readSkipped)
     val boxActions = rememberSentenceActions(listOfNotNull(spokenId?.let { ReaderSentence(it, description) }), marked, handlers)
-    val markedState = stringResource(R.string.bookmark_on)
+    val markedState = marked.spokenState()
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var pressedAt by remember { mutableStateOf(Offset.Zero) }
     val signHeight = with(LocalDensity.current) { SIGN_BOX_LINE.toPx() }
@@ -522,7 +544,7 @@ private fun BoxBlock(block: ReaderBlock, styles: ReaderStyles, readSkipped: Bool
         Box(
             Modifier
                 .fillMaxWidth()
-                .bookmarkSigns(marked) { listOf(0f to signHeight) }
+                .bookmarkSigns(marked) { listOf(SignLine(0f, signHeight, BookmarkState.Noted in marked.values)) }
                 .onGloballyPositioned { coordinates = it }
                 .pointerInput(Unit) { awaitEachGesture { pressedAt = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position } }
                 .clip(RoundedCornerShape(8.dp))
@@ -534,7 +556,7 @@ private fun BoxBlock(block: ReaderBlock, styles: ReaderStyles, readSkipped: Bool
                 .semantics {
                     contentDescription = description
                     customActions = boxActions()
-                    if (marked.isNotEmpty()) stateDescription = markedState
+                    if (markedState != null) stateDescription = markedState
                 }
                 .endFade(scroll, c.bg2),
         ) {
@@ -612,8 +634,8 @@ private fun headingBottomGap(level: Int): Dp = when (level) {
 /** As on the page: a block this long gets no marks, and nobody looks at more of them. */
 private const val MAX_MARKED_CHARS = 50_000
 private const val MAX_MARKS_PER_BLOCK = 1_000
-/** Compose allows 32 actions on one node, and each sentence has two. */
-private const val MAX_SENTENCES_WITH_ACTIONS = 15
+/** Compose allows 32 actions on one node. A sentence has two, or three with a bookmark. */
+private const val MAX_SENTENCE_ACTIONS = 30
 private const val MAX_PAGES_WITH_ACTIONS = 2
 private const val SPOKEN_WORDS_CHARS = 30
 /** Enough of a sentence to know its place in a box. */

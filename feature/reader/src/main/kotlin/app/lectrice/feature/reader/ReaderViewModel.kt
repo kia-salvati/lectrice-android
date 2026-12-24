@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -74,9 +75,10 @@ class ReaderViewModel(
     private val preparing: PreparePresenter,
     private val audiobook: AudiobookSourcePresenter,
     private val helper: ComputerHelperRepository,
-    bookmarkRepository: BookmarkRepository,
+    private val bookmarkRepository: BookmarkRepository,
     bookSearch: BookSearch,
     pageRepository: PageRepository,
+    private val leftNotes: LeftNotes,
     /** Why places can't be saved; null while they can. */
     private val placeProblem: StateFlow<ErrorName?>,
     private val clockMs: () -> Long = System::currentTimeMillis,
@@ -97,6 +99,13 @@ class ReaderViewModel(
         viewModelScope,
         onNotice = { notice -> state.update { it.copy(notice = notice) } },
         onProblem = { problem -> state.update { it.copy(message = problem) } },
+    )
+    private val notes = NoteWriter(
+        bookmarks,
+        viewModelScope,
+        onNotice = { notice -> state.update { it.copy(notice = notice) } },
+        onProblem = { problem -> state.update { it.copy(message = problem) } },
+        onClosed = playback::goOnAfterNote,
     )
     private val finder = BookFinder(documentId, bookSearch, viewModelScope)
     private val pages = PageLoader(pageRepository, documentId, viewModelScope)
@@ -135,6 +144,9 @@ class ReaderViewModel(
             loadVoices()
             observePlayback()
             viewModelScope.launch { bookmarks.kept.collect(::publishBookmarks) }
+            viewModelScope.launch { combine(notes.shown, bookmarks.kept) { shown, kept -> shown to kept }.collect { (shown, kept) -> publishNote(shown, kept) } }
+            viewModelScope.launch { bookmarks.changes.drop(1).collect { finder.refresh() } }
+            viewModelScope.launch { leftNotes.take(documentId)?.let { notes.restore(it.draft, it.problem) } }
             viewModelScope.launch { finder.found.collectLatest(::publishFound) }
             viewModelScope.launch { pages.view.collect { page -> state.update { it.copy(page = page) } } }
             publishPrepare()
@@ -256,6 +268,12 @@ class ReaderViewModel(
         state.update { it.copy(bookmarks = ReaderModel.bookmarks(opened, currentOrder, pageLabels, kept), marks = ReaderModel.marks(currentOrder, kept.items)) }
     }
 
+    private fun publishNote(shown: NoteWriter.Shown, kept: BookmarkKeeper.Kept) {
+        val opened = document ?: return
+        val currentOrder = order ?: return
+        state.update { it.copy(note = shown.sheet?.let { sheet -> ReaderModel.note(opened, currentOrder, pageLabels, sheet, kept, bookmarkRepository.maxNoteChars) }, bookmarkMessage = shown.message) }
+    }
+
     /** The chapters the words in the field are in, with those words. */
     private var foundChapters: Pair<String, List<FoundRow>> = "" to emptyList()
 
@@ -269,6 +287,7 @@ class ReaderViewModel(
             query = found.query,
             foldedQuery = found.foldedQuery,
             chapters = foundChapters.second,
+            notes = found.page?.notes.orEmpty().map { ReaderModel.place(it, pageLabels) },
             places = found.page?.items.orEmpty().map { ReaderModel.place(it, pageLabels) },
             total = found.page?.total,
             isCountCut = found.page?.isCountCut == true,
@@ -415,17 +434,53 @@ class ReaderViewModel(
 
     private fun PlaybackState.isAudiobookMissing(): Boolean = documentId == this@ReaderViewModel.documentId && source == AudioSource.Audiobook && audiobookMissing
 
-    override fun toggleBookmark(sentenceId: Int?) {
-        (sentenceId ?: state.value.currentSentenceId)?.let(bookmarks::toggle)
+    override fun pressBookmark(sentenceId: Int?) {
+        (sentenceId ?: state.value.currentSentenceId)?.let(notes::press)
     }
 
-    override fun nameBookmark(sentenceId: Int, name: String) = bookmarks.name(sentenceId, name)
+    override fun removeBookmark(sentenceId: Int) = notes.remove(sentenceId)
 
-    override fun deleteBookmark(sentenceId: Int) = bookmarks.delete(sentenceId)
+    override fun deleteBookmark(sentenceId: Int) = bookmarks.removeInList(sentenceId)
 
-    override fun undoDeleteBookmark() = bookmarks.undoDelete()
+    override fun undoDeleteBookmark() {
+        bookmarks.undoDelete()
+    }
 
     override fun noticeSpoken() = state.update { it.copy(notice = null) }
+
+    override fun addNote() = notes.addNote()
+
+    override fun undoBookmark() = notes.undo()
+
+    override fun holdBookmarkMessage(isHeld: Boolean) = notes.holdMessage(isHeld)
+
+    override fun openNote(sentenceId: Int) = notes.open(sentenceId)
+
+    override fun editNote() = notes.edit()
+
+    override fun writingNote() = playback.waitForNote()
+
+    override fun writeNote(text: String) = notes.write(text)
+
+    override fun closeNote() = notes.close()
+
+    override fun removeNotedBookmark() = notes.removeOpen()
+
+    override fun noteOutOfSight() {
+        if (!notes.isOpen) return
+        notes.saveNow()
+        playback.noteOutOfSight()
+    }
+
+    override fun keptNote(): NoteDraft? = notes.kept()
+
+    override fun restoreNote(kept: NoteDraft) = notes.restore(kept)
+
+    override fun onCleared() {
+        if (!notes.isOpen) return
+        notes.leave()?.let { leftNotes.save(documentId, it) }
+        playback.forgetNote()
+    }
 
     override fun find(query: String) = finder.find(query)
 

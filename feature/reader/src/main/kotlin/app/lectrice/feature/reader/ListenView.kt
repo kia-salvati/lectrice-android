@@ -81,7 +81,6 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -105,6 +104,7 @@ import app.lectrice.core.designsystem.Text
 import app.lectrice.core.designsystem.endFade
 import app.lectrice.core.designsystem.motionSpring
 import app.lectrice.core.model.BlockKind
+import app.lectrice.core.model.BookmarkState
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.SleepTimer
@@ -117,7 +117,9 @@ import kotlin.math.roundToInt
 /** What the Listen view asks of its host besides playback. The host asks to unlock first where that is needed ([ListeningGuard]). */
 internal class ListenHandlers(
     val onClose: () -> Unit,
-    val onBookmark: (sentenceId: Int, isBookmarked: Boolean) -> Unit,
+    val onBookmark: (sentenceId: Int, state: BookmarkState) -> Unit,
+    val bookmarkMessage: BookmarkMessageHandlers,
+    val onMessageFocused: (Boolean) -> Unit,
     val onOpenSheet: (ReaderSheet) -> Unit,
     val onHintDone: () -> Unit,
     /** The Back button got the keyboard's focus, or lost it. */
@@ -138,6 +140,8 @@ internal fun ListenView(
     pillBounds: Rect?,
     origin: Offset,
     locked: Boolean,
+    /** A sheet is open over it. */
+    isCovered: Boolean,
     backEnabled: Boolean,
     handlers: ListenHandlers,
 ) {
@@ -198,9 +202,9 @@ internal fun ListenView(
                     ListenTopBar(
                         bookTitle = listen.bookTitle,
                         title = listen.title,
-                        isBookmarked = state.isBookmarked,
+                        bookmark = state.bookmark,
                         alpha = contentAlpha,
-                        onBookmark = { state.currentSentenceId?.let { handlers.onBookmark(it, state.isBookmarked) } },
+                        onBookmark = { state.currentSentenceId?.let { handlers.onBookmark(it, state.bookmark) } },
                         onBack = handlers.onClose,
                         onDrag = { delta -> scope.launch { dragY.snapTo((dragY.value + delta).coerceAtLeast(0f)) } },
                         onRelease = { velocity ->
@@ -211,11 +215,14 @@ internal fun ListenView(
                 }
                 val prompter: @Composable ColumnScope.() -> Unit = {
                     val back = state.back?.takeIf { it.isOffered }
+                    // Over a sheet it is drawn there.
+                    val message = state.bookmarkMessage?.takeIf { !isCovered }
                     Box(Modifier.weight(1f).alpha(contentAlpha)) {
-                        // The hint has the same place and comes back when the button is gone.
-                        Teleprompter(state, actions, Modifier.fillMaxSize(), hint = !state.listenHintSeen && back == null, onHintDone = handlers.onHintDone)
-                        if (back != null) {
-                            BackToPageChip(back.pageLabel, Modifier.align(Alignment.BottomStart).padding(start = LectriceTheme.space.l, bottom = LectriceTheme.space.s), onFocused = handlers.onBackFocused, onClick = actions::goBack)
+                        // The hint has the same place and comes back when the buttons are gone.
+                        Teleprompter(state, actions, Modifier.fillMaxSize(), hint = !state.listenHintSeen && back == null && message == null, onHintDone = handlers.onHintDone)
+                        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = LectriceTheme.space.l).padding(bottom = LectriceTheme.space.s), verticalArrangement = Arrangement.spacedBy(LectriceTheme.space.s)) {
+                            if (message != null) BookmarkMessageBar(message, handlers.bookmarkMessage, handlers.onMessageFocused, Modifier.align(Alignment.CenterHorizontally))
+                            if (back != null) BackToPageChip(back.pageLabel, Modifier, onFocused = handlers.onBackFocused, onClick = actions::goBack)
                         }
                     }
                 }
@@ -252,7 +259,7 @@ internal fun ListenView(
 }
 
 @Composable
-private fun ListenTopBar(bookTitle: String, title: String, isBookmarked: Boolean, alpha: Float, onBookmark: () -> Unit, onBack: () -> Unit, onDrag: (Float) -> Unit, onRelease: (velocity: Float) -> Unit) {
+private fun ListenTopBar(bookTitle: String, title: String, bookmark: BookmarkState, alpha: Float, onBookmark: () -> Unit, onBack: () -> Unit, onDrag: (Float) -> Unit, onRelease: (velocity: Float) -> Unit) {
     val c = LectriceTheme.colors
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -288,8 +295,7 @@ private fun ListenTopBar(bookTitle: String, title: String, isBookmarked: Boolean
             Text(bookTitle, style = LectriceTheme.type.bodyS, color = c.fg2, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(title, style = LectriceTheme.type.labelL.copy(lineHeight = 22.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        val bookmarkState = bookmarkState(isBookmarked)
-        LectriceIconButton(bookmarkIcon(isBookmarked), stringResource(R.string.bookmark_add), onBookmark, Modifier.semantics { stateDescription = bookmarkState }, tint = if (isBookmarked) c.accent else c.fg)
+        LectriceIconButton(bookmark.icon(), bookmark.buttonLabel(), onBookmark, tint = if (bookmark == BookmarkState.Empty) c.fg else c.accent)
     }
 }
 

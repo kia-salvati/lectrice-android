@@ -23,6 +23,7 @@ import app.lectrice.core.model.BookSearch
 import app.lectrice.core.model.BookmarkRepository
 import app.lectrice.core.model.ImportQueue
 import app.lectrice.core.model.IncomingFiles
+import app.lectrice.core.model.LibraryNotice
 import app.lectrice.core.model.LibraryNotices
 import app.lectrice.core.playback.CoreVoiceSamplePlayer
 import app.lectrice.core.playback.DeviceConditions
@@ -50,6 +51,7 @@ import app.lectrice.core.link.ComputerHelperHub
 import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.suspendRunCatching
 import app.lectrice.core.playback.ReadAheadGovernor
+import app.lectrice.feature.reader.LeftNotes
 import app.lectrice.feature.settings.BackupWork
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -84,6 +86,7 @@ class AppContainer(context: Context, debug: Boolean) {
     /** Files from "Open with" / "Share", waiting for the user's yes on the library screen. */
     val incoming = IncomingFiles()
     val libraryNotices = LibraryNotices()
+    val leftNotes = LeftNotes(bookmarks, scope) { libraryNotices.post(LibraryNotice.NoteNotSaved) }
     val media3 = Media3PlaybackController(appContext, core, engine, library, voices, settings, positions, scope, PlaybackService::class.java, audiobooks)
     val playback: PlaybackController = media3
     val voiceSamples: VoiceSamplePlayer = CoreVoiceSamplePlayer(appContext, core, engine, media3, scope)

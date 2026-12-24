@@ -466,3 +466,42 @@ the part file, but the other answer wasn't, so nobody could tell "yes" from "not
 - Both answers are kept now (`<model>.wifi-only`, `<model>.any-network`), and `needsNetworkChoice` is the one question for all: the first start, Resume, Try again, and the export page. A download from 0.1.0 has no answer, so it asks.
 - **Without an answer a download uses Wi-Fi only.** One that began on Wi-Fi used to go on over mobile data when the Wi-Fi ended; now it says "Waiting for Wi-Fi". To use mobile data all the same: Pause, Resume, "Download now".
 - Untouched: an import from a file and the model that is in use need no network; the link to the computer is Wi-Fi by itself.
+
+## N5 and N6: notes on bookmarks (2026-12-24)
+Spec: main repo, `docs/2026-12-24-reader-buttons-and-notes-spec.md`, option A everywhere. The core's contract is in its `quality-of-life-core.md`, the page's rules in `quality-of-life-page.md`.
+
+| Part | Where |
+|---|---|
+| What a press does (`shared-cases/bookmark-press.json`), the note's text and its limit | `core:model`, `Notes.kt` |
+| Reading waits and goes on (`shared-cases/note-resume.json`) | `core:model`, `NotePause`; the player tells it what happens |
+| Which sheet is open, when it is saved, what Undo brings back | `NoteWriter` |
+| Notes whose reader went away before they were saved | `LeftNotes`, lives as long as the app |
+| The sheet, the message | `NoteSheet`, `BookmarkMessageBar` |
+| What a locked phone may do | `ListeningGuard`, `ReaderUiState.showsOnlyListening` |
+
+- **A note replaces the name** in the bindings, the repository, the list, the menus and the texts about backups. The core reads a `name` of the older test builds as the note, also from their backups.
+  The limit comes from the core (`max_note_chars`).
+- **One rule for every Bookmark button** (player sheet, Listen view, menu of a held sentence): the first press saves, the next one opens the sheet. "Remove bookmark" is in the sheet and the menu; the list keeps "Delete" with its line.
+- **Saving:** 2 s after the last letter, when the app goes out of sight, and with every way of closing. When that isn't possible, the sheet comes back up with the text and the reason. "Remove bookmark" always leads out.
+- **The field keeps its text itself.** `NoteWriter` knows it, too; the screen's state doesn't, so a letter doesn't draw the reader again. At the moment Android saves the screen, the text is asked for (`KeepNote`).
+- **A file from another app** can take the reader away with the sheet open. `LeftNotes` saves the note then; on a full phone the library says that it isn't saved, and its book opens with the sheet.
+
+**Reading waits.** The player does it, not the screen, because Play and Pause also come from the lock screen, the notification, headsets and cars.
+- Whatever somebody else decides ends the waiting: play, pause (also one that arrives while nothing plays), next, a jump, another app that takes the sound for good, a headset that is pulled out.
+- **A phone call** doesn't end it, also when its screen hides the app. A note that is closed during the call goes on when the call is over; started at once, it would speak into the call.
+- Out of sight for any other reason: it stays paused, as on the page.
+- An ordinary pause otherwise: the sleep timer stands still, and after 5 minutes the step back applies.
+
+**Over the lock screen** a bookmark can be set and that taken back. Everything that reads or writes a note asks to unlock first, "Add a note" and the other Undos as well. With the sheet open the window goes behind the lock screen, and the sheet isn't
+drawn while the phone is locked.
+
+**Never seen elsewhere:** notes go into no notification, no media title and no log. `Bookmark`, its rows, found places and the sheet's state leave the words out of `toString`. In the recent-apps picture a sheet that is open is seen as the
+book's own text is.
+
+**Changed with it**
+- `BottomSheet` keeps its stop when its room changes. It went to the stop nearest to its old place, so a sheet that isn't of full height closed when the keyboard came up. The speed and sleep sheets have the same rule when the phone is turned.
+- `Countdown` came out of `BackOffer`: the time of the bookmark's message stands still, too, while it is covered.
+- An answer of the core to an older change of a bookmark no longer hides a newer one.
+- TalkBack: a sentence with a bookmark has three actions, so whole sentences are counted now, up to Android's limit for one paragraph.
+
+**N6:** the core finds the words in the notes. They stand between the chapters and the text, and a saved change searches again.

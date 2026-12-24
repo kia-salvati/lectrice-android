@@ -456,6 +456,7 @@ private fun LibrarySnackbarHost(snackbar: LibrarySnackbar, actions: LibraryActio
         LibrarySnackbar.ImportsFull -> stringResource(R.string.library_snack_imports_full)
         LibrarySnackbar.BookGone -> stringResource(R.string.library_snack_book_gone)
         LibrarySnackbar.BookDamaged -> stringResource(R.string.library_snack_book_damaged)
+        LibrarySnackbar.NoteNotSaved -> stringResource(R.string.library_snack_note_not_saved)
     }
     val action: Pair<String, () -> Unit>? = when (snackbar) {
         is LibrarySnackbar.Removed -> stringResource(if (snackbar.titles.size == 1) R.string.library_snack_undo else R.string.library_snack_undo_all) to actions::undoRemove

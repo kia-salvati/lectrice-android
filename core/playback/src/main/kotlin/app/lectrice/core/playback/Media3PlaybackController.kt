@@ -29,7 +29,9 @@ import app.lectrice.core.model.Document
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.LibraryRepository
+import app.lectrice.core.model.NotePause
 import app.lectrice.core.model.Pages
+import app.lectrice.core.model.PausingPlayer
 import app.lectrice.core.model.PlaceChange
 import app.lectrice.core.model.PlaceLabels
 import app.lectrice.core.model.PlaceMemory
@@ -111,6 +113,7 @@ class Media3PlaybackController(
     private var audiobookMissing = false
     private var fileSpeedPercent = PERCENT
     private val sleep = SleepWatch(SentenceAtPlayer(), scope + Dispatchers.Main, SystemClock::elapsedRealtime) { timer -> mutable.update { it.copy(sleep = timer) } }
+    private val notePause = NotePause(ReadingPlayer())
     private var statsJob: Job? = null
     private var controllerFuture: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
 
@@ -154,6 +157,7 @@ class Media3PlaybackController(
     override fun open(document: Document, sentenceId: Int?, play: Boolean) = onMain {
         val previous = this.document
         if (previous != null && previous.id != document.id) {
+            notePause.forget()
             saveNow()
             player.pause()
             player.clearMediaItems()
@@ -256,6 +260,7 @@ class Media3PlaybackController(
      */
     internal fun prepareToPlay(): Boolean {
         val built = order ?: return false
+        notePause.forget()
         if (audiobookMissing) {
             publish()
             return false
@@ -288,9 +293,33 @@ class Media3PlaybackController(
     }
 
     override fun pause() = onMain {
+        notePause.forget()
+        pauseNow()
+    }
+
+    private fun pauseNow() {
         player.playWhenReady = false
         saveNow()
         publish()
+    }
+
+    /** The pause button of the lock screen, the notification, a headset or a car, also while nothing plays ([SentencePlayer]). Main thread. */
+    internal fun onPausePressed() = notePause.forget()
+
+    override fun waitForNote() = onMain { notePause.onWriting() }
+
+    override fun goOnAfterNote() = onMain { notePause.onWritten() }
+
+    override fun noteOutOfSight() = onMain { notePause.onOutOfSight() }
+
+    override fun forgetNote() = onMain { notePause.forget() }
+
+    /** Waiting for a note is an ordinary pause: the sleep timer stands still, and a long one steps back. */
+    private inner class ReadingPlayer : PausingPlayer {
+        override val isPlaying: Boolean get() = player.playWhenReady
+        override val isSoundAway: Boolean get() = player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS
+        override fun pause() = pauseNow()
+        override fun play() = this@Media3PlaybackController.play()
     }
 
     override fun next() = onMain { step(1) }
@@ -333,6 +362,7 @@ class Media3PlaybackController(
     }
 
     private fun onMoved(change: PlaceChange, from: Int, to: Int) {
+        notePause.forget()
         remember(change, from, to)
         if (!player.playWhenReady) saveNow()
         publish()
@@ -424,6 +454,7 @@ class Media3PlaybackController(
     }
 
     override fun stop() = onMain {
+        notePause.forget()
         saveNow()
         player.stop()
         player.clearMediaItems()
@@ -574,14 +605,19 @@ class Media3PlaybackController(
             if (!playWhenReady) {
                 memory.onSound(false)
                 saveNow()
-                if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) sleepStopped()
+                when (reason) {
+                    Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM -> sleepStopped()
+                    // Another app has the sound now, or the headset was pulled out. It is told in a pause, too.
+                    Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> notePause.forget()
+                }
             }
             publish()
         }
 
         /** A phone call is over, and the player goes on by itself. */
         override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
-            if (playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE && player.playWhenReady) stepBackAfterPause()
+            if (playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) return
+            if (player.playWhenReady) stepBackAfterPause() else notePause.onSoundBack()
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {

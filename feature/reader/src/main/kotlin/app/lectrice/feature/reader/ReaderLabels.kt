@@ -6,6 +6,7 @@ import androidx.compose.ui.res.stringResource
 import app.lectrice.core.designsystem.LectriceIcons
 import app.lectrice.core.model.AudiobookKind
 import app.lectrice.core.model.AudiobookMode
+import app.lectrice.core.model.BookmarkState
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.ReadAloud
 
@@ -55,11 +56,29 @@ internal fun ExportMessage.text(): String = stringResource(
 @Composable
 internal fun BackUi.spokenLabel(): String = stringResource(R.string.reader_back_to_page_a11y, pageLabel)
 
-internal fun bookmarkIcon(isBookmarked: Boolean): ImageVector = if (isBookmarked) LectriceIcons.Bookmark else LectriceIcons.BookmarkBorder
+internal fun BookmarkState.icon(): ImageVector = when (this) {
+    BookmarkState.Empty -> LectriceIcons.BookmarkBorder
+    BookmarkState.Saved -> LectriceIcons.Bookmark
+    BookmarkState.Noted -> LectriceIcons.BookmarkNote
+}
 
-/** For TalkBack, after "Bookmark this sentence". */
+/** What a Bookmark button does, for TalkBack. */
 @Composable
-internal fun bookmarkState(isBookmarked: Boolean): String = stringResource(if (isBookmarked) R.string.bookmark_on else R.string.bookmark_off)
+internal fun BookmarkState.buttonLabel(): String = stringResource(
+    when (this) {
+        BookmarkState.Empty -> R.string.bookmark_add
+        BookmarkState.Saved -> R.string.bookmark_open_a11y
+        BookmarkState.Noted -> R.string.bookmark_open_note_a11y
+    },
+)
+
+/** That a paragraph has bookmarks, for TalkBack; null without one. */
+@Composable
+internal fun Map<Int, BookmarkState>.spokenState(): String? = when {
+    isEmpty() -> null
+    BookmarkState.Noted in values -> stringResource(R.string.bookmark_on_with_note)
+    else -> stringResource(R.string.bookmark_on)
+}
 
 @Composable
 internal fun BookmarkNotice.text(): String = stringResource(
@@ -67,6 +86,8 @@ internal fun BookmarkNotice.text(): String = stringResource(
         BookmarkNotice.Added -> R.string.bookmark_on
         BookmarkNotice.Deleted -> R.string.bookmark_deleted
         BookmarkNotice.Restored -> R.string.bookmark_restored
+        BookmarkNotice.NoteSaved -> R.string.note_saved
+        BookmarkNotice.NoteRestored -> R.string.note_restored
     },
 )
 

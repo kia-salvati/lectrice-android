@@ -61,6 +61,7 @@ import app.lectrice.core.designsystem.Spinner
 import app.lectrice.core.designsystem.SwitchRow
 import app.lectrice.core.designsystem.Text
 import app.lectrice.core.designsystem.motionSpring
+import app.lectrice.core.model.BookmarkState
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.PrepareScope
@@ -191,8 +192,8 @@ private fun PlaceTools(state: ReaderUiState, actions: ReaderActions, places: Pla
     val tools = listOf(
         Tool(chapters, chapters, places.onChapters) { LectriceIcon(LectriceIcons.Toc, null) },
         Tool(find, stringResource(R.string.sheet_find_a11y), places.onFind) { LectriceIcon(LectriceIcons.Search, null) },
-        Tool(bookmark, stringResource(R.string.bookmark_add), { actions.toggleBookmark() }, state = bookmarkState(state.isBookmarked), isOn = state.isBookmarked) {
-            LectriceIcon(bookmarkIcon(state.isBookmarked), null, tint = if (state.isBookmarked) c.accent else c.fg)
+        Tool(bookmark, state.bookmark.buttonLabel(), { actions.pressBookmark() }, isOn = state.bookmark != BookmarkState.Empty) {
+            LectriceIcon(state.bookmark.icon(), null, tint = if (state.bookmark == BookmarkState.Empty) c.fg else c.accent)
         },
         Tool(seePage, stringResource(R.string.see_page_current_a11y), places.onSeePage) { LectriceIcon(LectriceIcons.Description, null) },
     )

@@ -15,7 +15,7 @@ class ReaderErrorsTest {
 
     @Test
     fun `whatever meets damaged data says how to repair it`() {
-        assertEquals(setOf(R.string.reader_snack_book_damaged), ErrorName.DocumentDamaged.run { setOf(pageMessage(), bookmarkMessage(), exportMessage()) })
+        assertEquals(setOf(R.string.reader_snack_book_damaged), ErrorName.DocumentDamaged.run { setOf(pageMessage(), bookmarkMessage(), noteMessage(), exportMessage()) })
     }
 
     @Test
@@ -26,6 +26,12 @@ class ReaderErrorsTest {
 
     @Test
     fun `a bookmark on a full phone says that it wasn't saved`() = assertEquals(R.string.bookmark_error_space, ErrorName.StorageFull.bookmarkMessage())
+
+    @Test
+    fun `a note that isn't saved says why`() {
+        val named = listOf(ErrorName.StorageFull, ErrorName.TooManyBookmarks, ErrorName.DocumentDamaged, ErrorName.StorageFailed)
+        assertEquals(named.size, named.map { it.noteMessage() }.toSet().size)
+    }
 
     @Test
     fun `a full list of bookmarks has a text of its own`() = assertNotEquals(ErrorName.Internal.bookmarkMessage(), ErrorName.TooManyBookmarks.bookmarkMessage())

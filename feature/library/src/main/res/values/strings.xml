@@ -81,6 +81,7 @@
     <string name="library_snack_file_too_large">This file is too large. Lectrice takes audiobooks of up to 2 GB.</string>
     <string name="library_snack_book_gone">That book isn’t in the library any more.</string>
     <string name="library_snack_book_damaged">This book’s saved data is damaged. Add its PDF again to repair it.</string>
+    <string name="library_snack_note_not_saved">The note you were writing isn’t saved yet. Open its book again to go on with it.</string>
     <string name="library_snack_imports_full">Too many files are waiting. Try again when these are done.</string>
 
     <string name="incoming_title_pdf">Import “%1$s”?</string>

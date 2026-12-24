@@ -9,10 +9,10 @@ Status: beta (v0.2.0, core v0.5.0). The signed APK is on the [releases page](htt
 ## What it does
 - **Clean reading view:** page headers, page numbers and reference lists go; text, headings, pictures, tables, code and footnotes stay, in reading order.
 - **Reads aloud** in 28 English voices from 0.75× to 2×, also with the screen off, with lock screen and headset buttons and a sleep timer.
-- **Chapters, search, bookmarks,** and any page as the PDF shows it.
+- **Chapters, search, bookmarks with notes,** and any page as the PDF shows it.
 - **Audiobooks:** a whole book as one M4B file with chapters. A book can also be played from such a file.
 - **For slower phones:** chapters are prepared while the phone charges, or a paired [computer](https://github.com/kia-salvati/lectrice-desktop) makes the speech, inside your own Wi-Fi.
-- **Backup** of places, bookmarks and settings, also to and from the desktop app.
+- **Backup** of places, bookmarks with their notes, and settings, also to and from the desktop app. The file shows which books you read, and your notes.
 
 ## Which phones
 Android 10 or newer, 64-bit ARM (arm64-v8a). Tested phones: a Galaxy S26 Ultra makes speech more than twice as fast as it is heard. A Galaxy S10+ (2019) is about as

@@ -140,6 +140,9 @@ sealed interface LibrarySnackbar {
 
     /** The reader couldn't read the book's saved data. */
     data object BookDamaged : LibrarySnackbar
+
+    /** It waits for its book to be opened again. */
+    data object NoteNotSaved : LibrarySnackbar
 }
 
 /**

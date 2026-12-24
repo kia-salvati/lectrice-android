@@ -107,6 +107,18 @@ interface PlaybackController {
 
     fun previous()
 
+    /** A note is being written: reading waits if it plays ([NotePause]). */
+    fun waitForNote()
+
+    /** The note is written: reading goes on if it had to wait, unless somebody pressed play or pause meanwhile or moved in the book. */
+    fun goOnAfterNote()
+
+    /** The app is out of sight with the note open: reading doesn't go on by itself any more, except after a phone call. */
+    fun noteOutOfSight()
+
+    /** The book was left with the note open: reading doesn't go on by itself any more. */
+    fun forgetNote()
+
     /** Moves to [sentenceId] (resolved to a playable one); play/pause is kept. A far jump can be taken back ([goBack]). */
     fun jumpTo(sentenceId: Int)
 

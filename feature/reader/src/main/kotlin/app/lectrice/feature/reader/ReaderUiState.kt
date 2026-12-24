@@ -4,6 +4,7 @@ import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.AudiobookKind
 import app.lectrice.core.model.AudiobookMode
 import app.lectrice.core.model.BlockKind
+import app.lectrice.core.model.BookmarkState
 import app.lectrice.core.model.FigureImage
 import app.lectrice.core.model.PageView
 import app.lectrice.core.model.PrepareScope
@@ -71,8 +72,31 @@ data class BookmarkRow(
     override fun toString() = "BookmarkRow(sentenceId=$sentenceId, hasNote=${note != null}, isDeleted=$isDeleted)"
 }
 
-/** One place the search found: a chapter's title, or some words around the match. */
-data class FoundRow(val sentenceId: Int, val before: String, val matched: String, val after: String, val pageLabel: String)
+/** The open sheet of one bookmark. */
+data class NoteUi(
+    val sentenceId: Int,
+    val pageLabel: String,
+    /** Of the sentence. */
+    val firstWords: String,
+    /** As it is kept; null without one. */
+    val note: String?,
+    val isWriting: Boolean,
+    /** In code points ([app.lectrice.core.model.NoteText]). */
+    val maxChars: Int,
+    /** Why what is typed isn't saved. */
+    val problem: ErrorName?,
+    /** Another number: the sheet comes up again. */
+    val opening: Int,
+) {
+    /** Without the note, which is private. */
+    override fun toString() = "NoteUi(sentenceId=$sentenceId, isWriting=$isWriting, problem=$problem)"
+}
+
+/** One place the search found: a chapter's title, or some words around the match, in the text or in a note. */
+data class FoundRow(val sentenceId: Int, val before: String, val matched: String, val after: String, val pageLabel: String) {
+    /** Without the words, which can be from a note. */
+    override fun toString() = "FoundRow(sentenceId=$sentenceId)"
+}
 
 /** What the Chapters sheet's field finds. */
 data class FindUi(
@@ -80,6 +104,8 @@ data class FindUi(
     /** As the text is compared with it, to mark the words on the page. Empty: nothing is looked for. */
     val foldedQuery: String = "",
     val chapters: List<FoundRow> = emptyList(),
+    /** Bookmarks, by their note. */
+    val notes: List<FoundRow> = emptyList(),
     val places: List<FoundRow> = emptyList(),
     /** How many places there are in the text; null until the first answer. */
     val total: Int? = null,
@@ -88,7 +114,7 @@ data class FindUi(
     val isSearching: Boolean = false,
     val isFailed: Boolean = false,
 ) {
-    val isEmpty: Boolean get() = total == 0 && chapters.isEmpty() && !isSearching
+    val isEmpty: Boolean get() = total == 0 && chapters.isEmpty() && notes.isEmpty() && !isSearching
 }
 
 /** A sentence that isn't read aloud (a caption, a line of code) to bring into view; the reading place is elsewhere. */
@@ -240,8 +266,12 @@ data class ReaderUiState(
     val helper: HelperLineUi? = null,
     /** In the order of the book. */
     val bookmarks: List<BookmarkRow> = emptyList(),
-    /** Block index → its bookmarked sentences. */
-    val marks: Map<Int, Set<Int>> = emptyMap(),
+    /** Block index → its bookmarked sentences, and whether they have a note. */
+    val marks: Map<Int, Map<Int, BookmarkState>> = emptyMap(),
+    /** The sheet of a bookmark, over everything else. */
+    val note: NoteUi? = null,
+    /** What was just done to a bookmark, with its way back. */
+    val bookmarkMessage: BookmarkMessage? = null,
     /** Said once by TalkBack. */
     val notice: BookmarkNotice? = null,
     val find: FindUi = FindUi(),
@@ -250,8 +280,8 @@ data class ReaderUiState(
     /** The PDF page that is looked at ([PageActions.showPage]). */
     val page: PageView? = null,
 ) {
-    /** The current sentence has a bookmark. */
-    val isBookmarked: Boolean get() = currentSentenceId in marks[currentBlockIndex].orEmpty()
+    /** The current sentence's. */
+    val bookmark: BookmarkState get() = marks[currentBlockIndex]?.get(currentSentenceId) ?: BookmarkState.Empty
 }
 
 /** The player sheet's computer-helper row and the pill's `computer` mark (file 24 §11.2, design option A). */
@@ -331,13 +361,37 @@ sealed interface ReaderMessage {
 }
 
 interface BookmarkActions {
-    /** Marks the sentence, or takes its mark away; null: the current one. */
-    fun toggleBookmark(sentenceId: Int? = null)
-    /** Empty: the first words are shown again. */
-    fun nameBookmark(sentenceId: Int, name: String)
+    /** Marks the sentence, or opens the sheet of its bookmark; null: the current one. */
+    fun pressBookmark(sentenceId: Int? = null)
+    /** A message offers it back. */
+    fun removeBookmark(sentenceId: Int)
+    /** In the list, whose line offers it back. */
     fun deleteBookmark(sentenceId: Int)
     fun undoDeleteBookmark()
     fun noticeSpoken()
+    /** The two buttons of [ReaderUiState.bookmarkMessage]. */
+    fun addNote()
+    fun undoBookmark()
+    /** Nobody can see the message, or it has the focus: its time stands still meanwhile. */
+    fun holdBookmarkMessage(isHeld: Boolean)
+}
+
+/** The sheet of one bookmark. */
+interface NoteActions {
+    fun openNote(sentenceId: Int)
+    fun editNote()
+    /** The cursor is in the field: reading waits. */
+    fun writingNote()
+    fun writeNote(text: String)
+    /** Saves what is typed; the sheet stays open if that isn't possible. */
+    fun closeNote()
+    /** "Remove bookmark", with its note. */
+    fun removeNotedBookmark()
+    /** The app is out of sight with the sheet open. */
+    fun noteOutOfSight()
+    /** What is open, with what is typed by now: for the field as it comes up, and to outlive the process. */
+    fun keptNote(): NoteDraft?
+    fun restoreNote(kept: NoteDraft)
 }
 
 interface FindActions {
@@ -378,7 +432,7 @@ interface PageActions {
 }
 
 /** What the reader, its pill, sheets and the Listen view can ask for. */
-interface ReaderActions : PrepareActions, AudiobookSourceActions, BookmarkActions, FindActions, PageActions {
+interface ReaderActions : PrepareActions, AudiobookSourceActions, BookmarkActions, NoteActions, FindActions, PageActions {
     fun playPause()
     fun next()
     fun previous()

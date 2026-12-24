@@ -3,6 +3,7 @@ package app.lectrice.feature.reader
 import app.lectrice.core.model.Block
 import app.lectrice.core.model.BlockKind
 import app.lectrice.core.model.Bookmark
+import app.lectrice.core.model.BookmarkState
 import app.lectrice.core.model.Document
 import app.lectrice.core.model.Pages
 import app.lectrice.core.model.PlaybackOrder
@@ -57,9 +58,21 @@ internal object ReaderModel {
             )
         }
 
-    /** Block index → its bookmarked sentences. */
-    fun marks(order: PlaybackOrder, bookmarks: List<Bookmark>): Map<Int, Set<Int>> =
-        bookmarks.mapNotNull { bookmark -> order.blockIndexOf(bookmark.sentenceId)?.let { it to bookmark.sentenceId } }.groupBy({ it.first }, { it.second }).mapValues { it.value.toSet() }
+    /** Block index → its bookmarked sentences, and whether they have a note. */
+    fun marks(order: PlaybackOrder, bookmarks: List<Bookmark>): Map<Int, Map<Int, BookmarkState>> =
+        bookmarks.mapNotNull { bookmark -> order.blockIndexOf(bookmark.sentenceId)?.let { it to bookmark } }.groupBy({ it.first }, { it.second.sentenceId to BookmarkState.of(it.second) }).mapValues { it.value.toMap() }
+
+    /** What the sheet shows around the note. */
+    fun note(document: Document, order: PlaybackOrder, pageLabels: Map<Int, String>, sheet: NoteSheetState, kept: BookmarkKeeper.Kept, maxChars: Int) = NoteUi(
+        sentenceId = sheet.sentenceId,
+        pageLabel = order.sentence(sheet.sentenceId)?.let { Pages.printedLabel(pageLabels, it.pageIndex) }.orEmpty(),
+        firstWords = firstWords(wordsAt(document, order, sheet.sentenceId), BOOKMARK_WORDS_CHARS),
+        note = kept.at(sheet.sentenceId)?.note,
+        isWriting = sheet.isWriting,
+        maxChars = maxChars,
+        problem = sheet.problem,
+        opening = sheet.opening,
+    )
 
     /** A cue ("Code example.") says nothing, so its block's own words stand for it. */
     private fun wordsAt(document: Document, order: PlaybackOrder, sentenceId: Int): String {
@@ -90,7 +103,7 @@ internal object ReaderModel {
         return "…" + tail.substring(tail.indexOf(' ').coerceAtLeast(0)).trimStart()
     }
 
-    private const val BOOKMARK_WORDS_CHARS = 90
+    const val BOOKMARK_WORDS_CHARS = 90
     private const val WORDS_BEFORE_CHARS = 20
     private val WHITESPACE = Regex("\\s+")
 }

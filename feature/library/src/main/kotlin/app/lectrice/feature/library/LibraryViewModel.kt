@@ -90,6 +90,7 @@ class LibraryViewModel(
                     null -> return@collect
                     LibraryNotice.BookGone -> LibrarySnackbar.BookGone
                     LibraryNotice.BookDamaged -> LibrarySnackbar.BookDamaged
+                    LibraryNotice.NoteNotSaved -> LibrarySnackbar.NoteNotSaved
                 }
                 state.update { it.copy(snackbar = snackbar) }
                 notices.consume(notice)

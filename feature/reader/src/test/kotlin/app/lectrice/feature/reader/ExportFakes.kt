@@ -116,6 +116,10 @@ internal class FakePlayback : PlaybackController {
     override fun open(document: Document, sentenceId: Int?, play: Boolean) = Unit
     override fun play() = Unit
     override fun pause() = Unit
+    override fun waitForNote() = Unit
+    override fun goOnAfterNote() = Unit
+    override fun noteOutOfSight() = Unit
+    override fun forgetNote() = Unit
     override fun next() = Unit
     override fun previous() = Unit
     override fun goBack() = Unit
