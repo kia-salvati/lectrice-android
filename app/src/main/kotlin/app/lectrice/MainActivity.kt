@@ -196,6 +196,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         container.transfer.onForeground()
         container.work.onAppForeground()
+        container.unsavedNotes.retry()
     }
 
     override fun onStop() {
@@ -263,7 +264,10 @@ private fun LibraryRoute(navigator: Navigator, container: AppContainer) {
     val viewModel: LibraryViewModel = viewModel {
         LibraryViewModel(container.library, container.playback, container.imports, container.removal, container.settings, container.engine, navigation, container.audiobooks, container.incoming, container.libraryNotices, container.exports)
     }
-    LaunchedEffect(viewModel) { viewModel.reload() }
+    LaunchedEffect(viewModel) {
+        viewModel.reload()
+        container.unsavedNotes.retry()
+    }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { viewModel.pickedPdf(it.toString()) } }
     val audiobookPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { viewModel.pickedAudiobook(it.toString()) } }
@@ -291,7 +295,7 @@ private fun ReaderRoute(screen: Screen.Reader, navigator: Navigator, container: 
         val audiobook = AudiobookSourcePresenter(screen.documentId, container.audiobooks, container.playback)
         ReaderViewModel(
             screen.documentId, screen.play, container.library, container.playback, container.settings, container.voices, container.voiceSamples,
-            container.engine, container.voiceModels, navigation, preparing, audiobook, container.computerHelper, container.bookmarks, container.bookSearch, container.pages, container.leftNotes,
+            container.engine, container.voiceModels, navigation, preparing, audiobook, container.computerHelper, container.bookmarks, container.bookSearch, container.pages, container.unsavedNotes, container.mainScope,
             container.positions.problem,
         )
     }

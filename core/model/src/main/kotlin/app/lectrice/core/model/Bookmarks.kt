@@ -14,8 +14,11 @@ interface BookmarkRepository {
     /** In the order of the book. */
     suspend fun bookmarks(documentId: String): List<Bookmark>
 
-    /** Marks a sentence, or gives its bookmark another note (null takes it away). The answer is what was kept. `TooManyBookmarks` over 500 in a book. */
-    suspend fun setBookmark(documentId: String, sentenceId: Int, note: String?): Bookmark
+    /** Marks a sentence. One that has a bookmark keeps it, with its note, and that is the answer. `TooManyBookmarks` over 500 in a book. */
+    suspend fun addBookmark(documentId: String, sentenceId: Int): Bookmark
+
+    /** Gives the sentence's bookmark this note, or takes it away (null); without a bookmark there is one then. The answer is what was kept. */
+    suspend fun setNote(documentId: String, sentenceId: Int, note: String?): Bookmark
 
     /** One that isn't there is fine. Its note goes along. */
     suspend fun deleteBookmark(documentId: String, sentenceId: Int)

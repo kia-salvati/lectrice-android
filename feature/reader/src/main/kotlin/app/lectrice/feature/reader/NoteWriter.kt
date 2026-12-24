@@ -5,6 +5,7 @@ import app.lectrice.core.model.BookmarkPress
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.NoteText
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,7 +14,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** A note on its way: what is typed, and what it would replace. It outlives the screen and the process. */
+/** The open sheet: what is typed, and what it would replace. It outlives the screen and the process. */
 class NoteDraft(
     val sentenceId: Int,
     val isWriting: Boolean,
@@ -77,11 +78,17 @@ internal class NoteWriter(
 
     val isOpen: Boolean get() = draft != null
 
+    /** What the core has must be known, or a press could mean the wrong thing. */
+    private fun whenLoaded(action: () -> Unit) {
+        if (bookmarks.isLoaded) return action()
+        scope.launch { if (bookmarks.awaitLoaded()) action() }
+    }
+
     /** Any Bookmark button. */
-    fun press(sentenceId: Int) {
-        if (!bookmarks.isLoaded) return bookmarks.reload()
+    fun press(sentenceId: Int) = whenLoaded {
         when (BookmarkPress.on(bookmarks.stateAt(sentenceId), isSheetOpen = draft?.sentenceId == sentenceId)) {
-            BookmarkPress.Save -> add(sentenceId)
+            // Its note was refused together with it.
+            BookmarkPress.Save -> if (bookmarks.unsavedAt(sentenceId) == null) add(sentenceId) else open(sentenceId)
             BookmarkPress.Read, BookmarkPress.Write -> open(sentenceId)
             BookmarkPress.Close -> close()
         }
@@ -97,20 +104,37 @@ internal class NoteWriter(
         scope.launch { if (!isSaved.await()) drop(message) }
     }
 
-    /** With its note to read, or with the cursor in the field where there is none yet. */
-    fun open(sentenceId: Int) {
-        if (isOpen) return
+    /** With its note to read; with the cursor in the field where there is none yet, or one that isn't saved. */
+    fun open(sentenceId: Int) = whenLoaded {
+        if (isOpen) return@whenLoaded
+        val unsaved = bookmarks.unsavedAt(sentenceId)
         val note = bookmarks.kept.value.at(sentenceId)?.note
-        show(Draft(sentenceId, before = note, saved = note, text = note.orEmpty()), isWriting = note == null)
+        show(Draft(sentenceId, before = note, saved = note, text = unsaved?.text ?: note.orEmpty()), isWriting = unsaved != null || note == null)
+        if (unsaved != null) saveNow()
     }
 
-    /** One that was open when the process or the screen ended. [problem]: why it couldn't be saved then. */
-    fun restore(kept: NoteDraft, problem: ErrorName? = null) {
+    /** One that was open when the process or the screen ended. */
+    fun restore(kept: NoteDraft) = whenLoaded {
+        if (!isOpen) show(Draft(kept.sentenceId, kept.before, saved = bookmarks.kept.value.at(kept.sentenceId)?.note, text = kept.text), kept.isWriting)
+    }
+
+    /** The notes of this book that weren't saved last time. One that still can't be, or that was changed elsewhere meanwhile, opens in its sheet. */
+    fun saveEarlier() = whenLoaded {
         scope.launch {
-            bookmarks.awaitFirstLoad()
-            if (draft != null) return@launch
-            show(Draft(kept.sentenceId, kept.before, saved = bookmarks.kept.value.at(kept.sentenceId)?.note, text = kept.text), kept.isWriting, problem)
+            for (note in bookmarks.allUnsaved()) {
+                if (draft?.sentenceId == note.sentenceId) continue
+                val here = bookmarks.kept.value.at(note.sentenceId)?.note
+                val problem = if (here == note.base || here == note.text) bookmarks.setNote(note.sentenceId, note.text).await() else ErrorName.StorageFailed
+                if (problem != null) offerAgain(note.sentenceId, note.text, problem)
+            }
         }
+    }
+
+    /** A note that is nowhere else. It is among the unsaved ones already; its sheet shows it, unless another one is open. */
+    private fun offerAgain(sentenceId: Int, text: String, problem: ErrorName) {
+        if (isOpen) return
+        val note = bookmarks.kept.value.at(sentenceId)?.note
+        show(Draft(sentenceId, before = note, saved = note, text = text), isWriting = true, problem)
     }
 
     private fun show(opened: Draft, isWriting: Boolean, problem: ErrorName? = null) {
@@ -187,9 +211,11 @@ internal class NoteWriter(
     fun removeOpen() {
         val current = draft ?: return
         gone()
-        // One that the core refused isn't there.
-        val bookmark = bookmarks.kept.value.at(current.sentenceId) ?: return
-        remove(bookmark.copy(note = NoteText.toKeep(current.text)))
+        val note = NoteText.toKeep(current.text)
+        val bookmark = bookmarks.kept.value.at(current.sentenceId)
+        // One that the core refused isn't there; only what was typed could come back.
+        if (bookmark == null && note == null) return
+        remove(bookmark?.copy(note = note) ?: Bookmark(current.sentenceId, createdAtEpochS = 0, note = note))
     }
 
     fun remove(sentenceId: Int) {
@@ -211,7 +237,7 @@ internal class NoteWriter(
         drop(message)
         when (message) {
             is BookmarkMessage.Added -> bookmarks.remove(message.sentenceId)
-            is BookmarkMessage.Deleted -> bookmarks.bringBack(message.bookmark)
+            is BookmarkMessage.Deleted -> bringBack(message.bookmark) { show(message) }
             is BookmarkMessage.NoteSaved -> undoNote(message)
         }
     }
@@ -220,12 +246,24 @@ internal class NoteWriter(
         onNotice(BookmarkNotice.NoteRestored)
         scope.launch {
             val problem = bookmarks.setNote(message.sentenceId, message.before).await() ?: return@launch
-            // The old text is nowhere else any more.
-            if (draft == null && message.before != null) {
-                restore(NoteDraft(message.sentenceId, isWriting = true, message.before, before = bookmarks.kept.value.at(message.sentenceId)?.note), problem)
-            } else {
-                onProblem(ReaderMessage.BookmarkFailed(problem))
-            }
+            if (message.before == null) onProblem(ReaderMessage.BookmarkFailed(problem)) else offerAgain(message.sentenceId, message.before, problem)
+        }
+    }
+
+    /** Undo in the list. */
+    fun undoInList() {
+        bookmarks.kept.value.deleted?.let { bookmark -> bringBack(bookmark) { bookmarks.offerInList(bookmark) } }
+    }
+
+    /** If the core refuses it, it is offered once more: a note in its sheet, a bookmark without one by [again]. */
+    private fun bringBack(bookmark: Bookmark, again: () -> Unit) {
+        val answer = bookmarks.bringBack(bookmark)
+        scope.launch {
+            val problem = answer.await() ?: return@launch
+            val note = bookmark.note
+            if (note != null) return@launch offerAgain(bookmark.sentenceId, note, problem)
+            onProblem(ReaderMessage.BookmarkFailed(problem))
+            again()
         }
     }
 
@@ -245,11 +283,13 @@ internal class NoteWriter(
     /** What is open, with what is typed by now. */
     fun kept(): NoteDraft? = draft?.let { NoteDraft(it.sentenceId, state.value.sheet?.isWriting == true, it.text, it.before) }
 
-    /** The reader goes away with the sheet open: what isn't saved, for somebody who lives longer. */
-    fun leave(): NoteDraft? {
-        val unsaved = kept()?.takeIf { draft?.isUnsaved == true }
+    /** The reader goes away with the sheet open. The answer: null when it is saved. Refused, it stays with the unsaved ones, over the end of the app. */
+    fun leave(): Deferred<ErrorName?>? {
+        val current = draft?.takeIf { it.isUnsaved }
         draft = null
-        return unsaved
+        val note = NoteText.toKeep(current?.text ?: return null)
+        if (note != null) bookmarks.keepUnsaved(current.sentenceId, note)
+        return bookmarks.setNote(current.sentenceId, note)
     }
 
     companion object {

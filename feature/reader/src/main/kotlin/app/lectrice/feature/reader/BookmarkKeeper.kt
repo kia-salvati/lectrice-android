@@ -5,6 +5,8 @@ import app.lectrice.core.model.BookmarkRepository
 import app.lectrice.core.model.BookmarkState
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
+import app.lectrice.core.model.UnsavedNote
+import app.lectrice.core.model.UnsavedNotes
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -22,11 +24,13 @@ enum class BookmarkNotice { Added, Deleted, Restored, NoteSaved, NoteRestored }
 
 /**
  * One book's bookmarks, with the page's rules (`frontend/src/hooks/useBookmarks.ts`): a change shows at once and is taken back if
- * the core refuses it, and one that was deleted in the list can be brought back, with its note, for [UNDO_MS].
+ * the core refuses it, and one that was deleted in the list can be brought back, with its note, for [UNDO_MS]. A note that is refused
+ * goes to [unsaved] and stays there until it is saved. [scope] outlives the reader, so what was asked for is still done ([close]).
  */
 internal class BookmarkKeeper(
     private val documentId: String,
     private val repository: BookmarkRepository,
+    private val unsaved: UnsavedNotes,
     private val scope: CoroutineScope,
     private val onNotice: (BookmarkNotice) -> Unit,
     private val onProblem: (ReaderMessage) -> Unit,
@@ -46,50 +50,71 @@ internal class BookmarkKeeper(
 
     /** One after the other, so a slow change can't arrive after a newer one. */
     private val lane = Channel<suspend () -> Unit>(Channel.UNLIMITED)
-    private val firstLoad = CompletableDeferred<Unit>()
     private var undoWindow: Job? = null
 
     /** Sentence → its newest change. The answer to an older one says nothing about how it is now. */
     private val newest = mutableMapOf<Int, Int>()
 
-    /** False: they couldn't be read. Nothing may be changed then, or it could write over a note. */
+    /** False: what the core has isn't known, or not any more. Whoever wants to change something reads it first ([awaitLoaded]). */
     var isLoaded = false
         private set
 
-    init {
-        scope.launch {
-            load()
-            firstLoad.complete(Unit)
-            for (change in lane) change()
-        }
+    private val work = scope.launch {
+        unsaved.openBook(documentId)
+        load()
+        for (change in lane) change()
     }
 
-    suspend fun awaitFirstLoad() = firstLoad.await()
+    /** The reader is gone. What it asked for is still done. */
+    fun close() {
+        lane.close()
+        unsaved.closeBook(documentId, work)
+    }
 
-    /** Tries again after they couldn't be read. */
-    fun reload() {
-        lane.trySend { if (!isLoaded) load() }
+    /** Reads them again if that didn't work before. False: it still doesn't, which was told. */
+    suspend fun awaitLoaded(): Boolean {
+        if (isLoaded) return true
+        val answer = CompletableDeferred<Boolean>()
+        lane.trySend { answer.complete(isLoaded || load()) }
+        return answer.await()
     }
 
     fun stateAt(sentenceId: Int): BookmarkState = BookmarkState.of(state.value.at(sentenceId))
 
-    /** Marks the sentence. One that was deleted in the list a moment ago comes back with its note. False: it couldn't be saved, and that was told. */
+    /** Before it is saved, for the case that the app ends meanwhile. */
+    fun keepUnsaved(sentenceId: Int, note: String) = unsaved.keep(UnsavedNote(documentId, sentenceId, note, base = state.value.at(sentenceId)?.note))
+
+    /** A note of this sentence that isn't saved yet. */
+    fun unsavedAt(sentenceId: Int): UnsavedNote? = unsaved.at(documentId, sentenceId)
+
+    fun allUnsaved(): List<UnsavedNote> = unsaved.of(documentId)
+
+    /** Marks the sentence; a note that the core has there stays. False: it couldn't be saved, and that was told. */
     fun add(sentenceId: Int): Deferred<Boolean> {
-        if (state.value.deleted?.sentenceId == sentenceId) return undoDelete()
         onNotice(BookmarkNotice.Added)
-        return tell(set(sentenceId, note = null))
+        return tell(mark(sentenceId))
+    }
+
+    private fun mark(sentenceId: Int): Deferred<ErrorName?> {
+        val bookmark = state.value.at(sentenceId) ?: Bookmark(sentenceId, createdAtEpochS = 0, note = null)
+        return change(bookmark) { repository.addBookmark(documentId, sentenceId) }
     }
 
     /** Null: no note. The answer is null too, or why it wasn't saved, which is the caller's to tell. */
-    fun setNote(sentenceId: Int, note: String?): Deferred<ErrorName?> = set(sentenceId, note)
+    fun setNote(sentenceId: Int, note: String?): Deferred<ErrorName?> {
+        val bookmark = state.value.at(sentenceId)?.copy(note = note) ?: Bookmark(sentenceId, createdAtEpochS = 0, note = note)
+        return change(bookmark) { repository.setNote(documentId, sentenceId, note) }
+    }
 
-    /** With its note. */
-    fun bringBack(bookmark: Bookmark): Deferred<Boolean> {
+    /** With its note. The answer is as that of [setNote]. */
+    fun bringBack(bookmark: Bookmark): Deferred<ErrorName?> {
+        if (state.value.deleted?.sentenceId == bookmark.sentenceId) dropDeleted()
         onNotice(BookmarkNotice.Restored)
-        return tell(set(bookmark.sentenceId, bookmark.note))
+        return if (bookmark.note == null) mark(bookmark.sentenceId) else setNote(bookmark.sentenceId, bookmark.note)
     }
 
     fun remove(sentenceId: Int) {
+        unsaved.settled(documentId, sentenceId)
         val bookmark = state.value.at(sentenceId) ?: return
         state.update { it.copy(items = it.items - bookmark) }
         newest.merge(sentenceId, 1, Int::plus)
@@ -100,45 +125,59 @@ internal class BookmarkKeeper(
     fun removeInList(sentenceId: Int) {
         val bookmark = state.value.at(sentenceId) ?: return
         remove(sentenceId)
-        state.update { it.copy(deleted = bookmark) }
+        offerInList(bookmark)
+    }
+
+    /** Its line offers it back, for as long as any other that was just deleted. */
+    fun offerInList(bookmark: Bookmark) {
         undoWindow?.cancel()
+        state.update { it.copy(deleted = bookmark) }
         undoWindow = scope.launch {
             delay(UNDO_MS)
             state.update { it.copy(deleted = null) }
         }
     }
 
-    fun undoDelete(): Deferred<Boolean> {
-        val bookmark = state.value.deleted ?: return CompletableDeferred(false)
+    private fun dropDeleted() {
         undoWindow?.cancel()
         state.update { it.copy(deleted = null) }
-        return bringBack(bookmark)
     }
 
-    private fun set(sentenceId: Int, note: String?): Deferred<ErrorName?> {
-        val bookmark = state.value.at(sentenceId)?.copy(note = note) ?: Bookmark(sentenceId, createdAtEpochS = 0, note = note)
+    /** Shows [bookmark] at once, and then what the core has made of it. */
+    private fun change(bookmark: Bookmark, save: suspend () -> Bookmark): Deferred<ErrorName?> {
+        val sentenceId = bookmark.sentenceId
+        val before = state.value.at(sentenceId)?.note
         state.update { it.copy(items = it.items.with(bookmark)) }
         val change = newest.merge(sentenceId, 1, Int::plus)
-        return send {
-            // As the core cleaned its note.
-            val kept = repository.setBookmark(documentId, sentenceId, note)
-            if (newest[sentenceId] == change) state.update { it.copy(items = it.items.with(kept)) }
+        val keepNote = {
+            val note = bookmark.note
+            if (note != null && newest[sentenceId] == change) unsaved.keep(UnsavedNote(documentId, sentenceId, note, base = if (isLoaded) state.value.at(sentenceId)?.note else before))
+        }
+        return send(onRefused = keepNote) {
+            val kept = save()
+            if (newest[sentenceId] == change) {
+                state.update { it.copy(items = it.items.with(kept)) }
+                unsaved.settled(documentId, sentenceId)
+            }
         }
     }
 
-    private fun send(change: suspend () -> Unit): Deferred<ErrorName?> {
+    private fun send(onRefused: () -> Unit = {}, change: suspend () -> Unit): Deferred<ErrorName?> {
         val answer = CompletableDeferred<ErrorName?>()
-        lane.trySend {
+        val isTaken = lane.trySend {
             try {
                 change()
                 taken.update { it + 1 }
                 answer.complete(null)
             } catch (error: LectriceError) {
-                // What the core has is what counts.
+                // What the core has is what counts, and nothing is known until it can be read.
+                isLoaded = false
                 load()
+                onRefused()
                 answer.complete(error.name)
             }
-        }
+        }.isSuccess
+        if (!isTaken) answer.complete(ErrorName.Internal)
         return answer
     }
 
@@ -152,12 +191,15 @@ internal class BookmarkKeeper(
         return isSaved
     }
 
-    private suspend fun load() = try {
-        val items = repository.bookmarks(documentId)
-        isLoaded = true
-        state.update { it.copy(items = items) }
-    } catch (error: LectriceError) {
-        onProblem(ReaderMessage.BookmarksNotLoaded)
+    private suspend fun load(): Boolean {
+        try {
+            val items = repository.bookmarks(documentId)
+            isLoaded = true
+            state.update { it.copy(items = items) }
+        } catch (error: LectriceError) {
+            onProblem(ReaderMessage.BookmarksNotLoaded)
+        }
+        return isLoaded
     }
 
     private fun List<Bookmark>.with(bookmark: Bookmark): List<Bookmark> = (filterNot { it.sentenceId == bookmark.sentenceId } + bookmark).sortedBy { it.sentenceId }

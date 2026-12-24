@@ -17,6 +17,7 @@ import app.lectrice.core.data.EngineHost
 import app.lectrice.core.data.ModelInstaller
 import app.lectrice.core.data.ModelStore
 import app.lectrice.core.data.PreferencesSettingsStore
+import app.lectrice.core.data.ReservedNotesFile
 import app.lectrice.core.data.RustCore
 import app.lectrice.core.model.AudiobookRepository
 import app.lectrice.core.model.BookSearch
@@ -36,6 +37,7 @@ import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.PositionSaver
 import app.lectrice.core.model.RemovalController
 import app.lectrice.core.model.SettingsStore
+import app.lectrice.core.model.UnsavedNotes
 import app.lectrice.core.model.VoiceRepository
 import app.lectrice.core.model.SystemPauseCause
 import app.lectrice.core.model.VoiceSamplePlayer
@@ -51,7 +53,6 @@ import app.lectrice.core.link.ComputerHelperHub
 import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.suspendRunCatching
 import app.lectrice.core.playback.ReadAheadGovernor
-import app.lectrice.feature.reader.LeftNotes
 import app.lectrice.feature.settings.BackupWork
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +69,9 @@ class AppContainer(context: Context, debug: Boolean) {
 
     /** Lives as long as the process: imports, purges and position saves outlive any screen. */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** The same on the main thread. */
+    val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     val core = RustCore(appContext, debug)
     val settings: SettingsStore = PreferencesSettingsStore(appContext)
@@ -86,7 +90,8 @@ class AppContainer(context: Context, debug: Boolean) {
     /** Files from "Open with" / "Share", waiting for the user's yes on the library screen. */
     val incoming = IncomingFiles()
     val libraryNotices = LibraryNotices()
-    val leftNotes = LeftNotes(bookmarks, scope) { libraryNotices.post(LibraryNotice.NoteNotSaved) }
+    private val unsavedNotesFile = ReservedNotesFile(appContext.noBackupFilesDir)
+    val unsavedNotes = UnsavedNotes(bookmarks, unsavedNotesFile, scope, Dispatchers.IO) { libraryNotices.post(LibraryNotice.NoteNotSaved) }
     val media3 = Media3PlaybackController(appContext, core, engine, library, voices, settings, positions, scope, PlaybackService::class.java, audiobooks)
     val playback: PlaybackController = media3
     val voiceSamples: VoiceSamplePlayer = CoreVoiceSamplePlayer(appContext, core, engine, media3, scope)
@@ -109,6 +114,8 @@ class AppContainer(context: Context, debug: Boolean) {
     fun start() {
         transfer.start()
         scope.launch(Dispatchers.IO) { installer.removeLeftovers() }
+        // Taken while there is room, for the day when there is none.
+        scope.launch(Dispatchers.IO) { suspendRunCatching { unsavedNotesFile.reserve() } }
         scope.launch { coreLibrary.removeLeftovers() }
         conditions.start()
         scope.launch { suspendRunCatching { core.call("set_encoder_sink") { it.setEncoderSink(AacEncoderSink()) } } }

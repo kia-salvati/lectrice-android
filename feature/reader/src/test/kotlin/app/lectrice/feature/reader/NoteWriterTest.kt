@@ -1,8 +1,12 @@
 package app.lectrice.feature.reader
 
 import app.lectrice.core.model.Bookmark
+import app.lectrice.core.model.BookmarkState
 import app.lectrice.core.model.ErrorName
+import app.lectrice.core.model.UnsavedNote
+import app.lectrice.core.model.UnsavedNotes
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -30,8 +34,12 @@ class NoteWriterTest {
         fun type(text: String) = writer.write(text)
     }
 
-    private fun TestScope.book(): Book {
-        val keeper = BookmarkKeeper("d", core, backgroundScope, { notices += it }, { problems += it })
+    private val file = FakeNotesFile()
+
+    private fun TestScope.unsaved() = UnsavedNotes(core, file, backgroundScope, StandardTestDispatcher(testScheduler)) {}
+
+    private fun TestScope.book(unsaved: UnsavedNotes = unsaved()): Book {
+        val keeper = BookmarkKeeper("d", core, unsaved, backgroundScope, { notices += it }, { problems += it })
         val writer = NoteWriter(keeper, backgroundScope, { notices += it }, { problems += it }, { closings++ }, elapsedMs = { testScheduler.currentTime })
         return Book(writer, keeper).also { settle() }
     }
@@ -165,7 +173,7 @@ class NoteWriterTest {
         val book = book()
         book.writer.press(4)
         book.type("Ask")
-        core.failure = ErrorName.StorageFull
+        core.writeFailure = ErrorName.StorageFull
         val opening = book.sheet?.opening
         repeat(2) {
             book.writer.close()
@@ -175,7 +183,7 @@ class NoteWriterTest {
         assertTrue("the sheet had slid down, so it comes up again", book.sheet!!.opening > opening!!)
         assertEquals("reading still waits", 0, closings)
 
-        core.failure = null
+        core.writeFailure = null
         book.type("Ask them")
         book.writer.close()
         settle()
@@ -187,12 +195,12 @@ class NoteWriterTest {
     fun `a problem while typing is told without touching the field, and goes when it is over`() = runTest {
         val book = book()
         book.writer.press(4)
-        core.failure = ErrorName.StorageFull
+        core.writeFailure = ErrorName.StorageFull
         book.type("Ask")
         advanceTimeBy(2_500)
         val opening = book.sheet?.opening
         assertEquals(ErrorName.StorageFull, book.sheet?.problem)
-        core.failure = null
+        core.writeFailure = null
         book.type("Ask them")
         advanceTimeBy(2_500)
         assertNull(book.sheet?.problem)
@@ -230,11 +238,9 @@ class NoteWriterTest {
     @Test
     fun `a bookmark that was refused is not offered, and its sheet can be closed`() = runTest {
         val book = book()
-        core.failure = ErrorName.TooManyBookmarks
+        core.writeFailure = ErrorName.TooManyBookmarks
         book.writer.press(2)
         book.writer.addNote()
-        advanceTimeBy(FakeBookmarks.ANSWER_MS + 1)
-        core.failure = null
         settle()
         assertEquals(listOf(ReaderMessage.BookmarkFailed(ErrorName.TooManyBookmarks)), problems)
         book.writer.removeOpen()
@@ -272,7 +278,7 @@ class NoteWriterTest {
         book.type("New")
         book.writer.close()
         settle()
-        core.failure = ErrorName.StorageFull
+        core.writeFailure = ErrorName.StorageFull
         book.writer.undo()
         settle()
         assertEquals("Rule" to ErrorName.StorageFull, book.text to book.sheet?.problem)
@@ -297,9 +303,147 @@ class NoteWriterTest {
         core.failure = null
         book.writer.press(9)
         settle()
-        assertEquals(null to "Rule", book.sheet to core.stored[9]?.note)
-        book.writer.press(9)
-        assertEquals(false, book.sheet?.isWriting)
+        assertEquals("then it does what was asked", false to "Rule", book.sheet?.isWriting to core.stored[9]?.note)
+    }
+
+    @Test
+    fun `a press before the bookmarks are read waits for them`() = runTest {
+        val keeper = BookmarkKeeper("d", core, unsaved(), backgroundScope, {}, {})
+        val writer = NoteWriter(keeper, backgroundScope, {}, {}, {})
+        writer.press(9)
+        writer.press(2)
+        settle()
+        assertEquals(9 to false, writer.shown.value.sheet?.run { sentenceId to isWriting })
+        assertEquals("Rule" to true, core.stored[9]?.note to (2 in core.stored))
+    }
+
+    @Test
+    fun `a press while a note is being saved, or after it was refused, opens that note`() = runTest {
+        val book = book()
+        core.writeMs = 5_000
+        book.writer.press(4)
+        book.type("Ask")
+        book.writer.close()
+        book.keeper.setNote(4, "Ask")
+        assertEquals(BookmarkState.Noted, book.keeper.stateAt(4))
+
+        core.writeMs = FakeBookmarks.ANSWER_MS
+        val other = book()
+        core.writeFailure = ErrorName.TooManyBookmarks
+        other.keeper.setNote(2, "Lamp")
+        settle()
+        assertEquals("the core has no bookmark there", BookmarkState.Empty, other.keeper.stateAt(2))
+        core.writeFailure = null
+        other.writer.press(2)
+        assertEquals("Lamp" to true, other.text to other.sheet?.isWriting)
+    }
+
+    @Test
+    fun `an Undo that is refused offers the note again, and the bookmark without one, too`() = runTest {
+        val book = book()
+        book.writer.remove(9)
+        settle()
+        core.writeFailure = ErrorName.StorageFull
+        book.writer.undo()
+        settle()
+        assertEquals("Rule" to ErrorName.StorageFull, book.text to book.sheet?.problem)
+        assertEquals("also over the end of the app", listOf("Rule"), file.notes.map { it.text })
+        core.writeFailure = null
+        book.writer.close()
+        settle()
+        assertEquals("Rule" to 0, core.stored[9]?.note to file.notes.size)
+
+        book.writer.remove(4)
+        settle()
+        core.writeFailure = ErrorName.StorageFull
+        book.writer.undo()
+        settle()
+        assertTrue(book.message is BookmarkMessage.Deleted)
+        assertEquals(listOf(ReaderMessage.BookmarkFailed(ErrorName.StorageFull)), problems)
+        core.writeFailure = null
+        book.writer.undo()
+        settle()
+        assertTrue(4 in core.stored)
+    }
+
+    @Test
+    fun `an Undo in the list that is refused does the same`() = runTest {
+        val book = book()
+        book.keeper.removeInList(9)
+        book.keeper.removeInList(4)
+        settle()
+        core.writeFailure = ErrorName.StorageFull
+        book.writer.undoInList()
+        settle()
+        assertEquals("its line is there again", 4, book.keeper.kept.value.deleted?.sentenceId)
+        core.writeFailure = null
+        book.writer.undoInList()
+        settle()
+        assertTrue(4 in core.stored)
+
+        book.keeper.removeInList(4)
+        core.stored[9] = Bookmark(9, 1, "Rule")
+        val again = book()
+        again.keeper.removeInList(9)
+        settle()
+        core.writeFailure = ErrorName.StorageFull
+        again.writer.undoInList()
+        settle()
+        assertEquals("Rule", again.text)
+    }
+
+    @Test
+    fun `the last text wins over slow saves`() = runTest {
+        val book = book()
+        core.writeMs = 3_000
+        book.writer.press(4)
+        book.type("one")
+        advanceTimeBy(2_100)
+        book.type("one two")
+        advanceTimeBy(2_100)
+        book.type("one two three")
+        book.writer.close()
+        advanceTimeBy(20_000)
+        assertEquals("one two three" to null, core.stored[4]?.note to book.sheet)
+        assertEquals("one two three", book.keeper.kept.value.at(4)?.note)
+    }
+
+    @Test
+    fun `a note left on a full phone comes back with its book after a restart`() = runTest {
+        val book = book()
+        book.writer.press(4)
+        book.type("Ask")
+        core.writeFailure = ErrorName.StorageFull
+        assertEquals(ErrorName.StorageFull, book.writer.leave()?.await())
+        book.keeper.close()
+        settle()
+        assertEquals(listOf("Ask"), file.notes.map { it.text })
+
+        val stillFull = book()
+        stillFull.writer.saveEarlier()
+        settle()
+        assertEquals("Ask" to ErrorName.StorageFull, stillFull.text to stillFull.sheet?.problem)
+
+        core.writeFailure = null
+        val withRoom = book()
+        withRoom.writer.saveEarlier()
+        settle()
+        assertEquals("saved without a word", null to "Ask", withRoom.sheet to core.stored[4]?.note)
+        assertEquals(0, file.notes.size)
+    }
+
+    @Test
+    fun `a note that was changed elsewhere meanwhile is the reader's to choose`() = runTest {
+        file.notes = listOf(UnsavedNote("d", 9, "Mine", base = "Older"))
+        val book = book()
+        book.writer.saveEarlier()
+        settle()
+        assertEquals("Mine" to "Rule", book.text to core.stored[9]?.note)
+        book.writer.close()
+        settle()
+        book.writer.undo()
+        settle()
+        assertEquals("Rule", core.stored[9]?.note)
     }
 
     @Test
@@ -309,42 +453,10 @@ class NoteWriterTest {
         assertNull(book.writer.leave())
         book.writer.press(4)
         book.type("Ask")
-        assertEquals("Ask", book.writer.leave()?.text)
+        val answer = book.writer.leave()
+        settle()
+        assertEquals(null to "Ask", answer?.await() to core.stored[4]?.note)
         assertFalse(book.writer.isOpen)
-    }
-}
-
-@OptIn(ExperimentalCoroutinesApi::class)
-class LeftNotesTest {
-    private val core = FakeBookmarks(Bookmark(4, 1, null))
-    private val draft = NoteDraft(4, isWriting = true, text = "Ask", before = null)
-    private var told = 0
-
-    @Test
-    fun `a note is saved after its reader is gone`() = runTest {
-        val left = LeftNotes(core, backgroundScope) { told++ }
-        left.save("d", draft)
-        assertNull("whoever opens the book waits for it", left.take("d"))
-        assertEquals("Ask" to 0, core.stored[4]?.note to told)
-    }
-
-    @Test
-    fun `one that can't be saved is told, and waits for its book`() = runTest {
-        val left = LeftNotes(core, backgroundScope) { told++ }
-        core.failure = ErrorName.StorageFull
-        left.save("d", draft)
-        assertNull("another book", left.take("e"))
-        assertEquals("Ask" to ErrorName.StorageFull, left.take("d")?.run { this.draft.text to problem })
-        assertEquals(1, told)
-        assertNull("the open sheet has it now", left.take("d"))
-    }
-
-    @Test
-    fun `the note of a removed book goes with it`() = runTest {
-        core.failure = ErrorName.DocumentNotFound
-        val left = LeftNotes(core, backgroundScope) { told++ }
-        left.save("d", draft)
-        assertNull(left.take("d"))
-        assertEquals(0, told)
+        assertEquals(0, file.notes.size)
     }
 }

@@ -34,11 +34,13 @@ import app.lectrice.core.model.SearchMatch
 import app.lectrice.core.model.StorageUsage
 import app.lectrice.core.model.SummaryPage
 import app.lectrice.core.model.TocEntry
+import app.lectrice.core.model.UnsavedNotes
 import app.lectrice.core.model.VoiceAvailability
 import app.lectrice.core.model.VoiceSamplePlayer
 import app.lectrice.core.model.VoiceSampleState
 import app.lectrice.core.model.VoiceState
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -67,6 +69,10 @@ class ReaderViewModelTest {
     private val playback = OpeningPlayback()
     private val navigation = RecordingNavigation()
     private val prepares = FakePrepares()
+    private var left = 0
+
+    /** Outlives every reader. */
+    private val appScope = CoroutineScope(dispatcher)
     private val placeProblem = MutableStateFlow<ErrorName?>(null)
 
     @Before
@@ -75,7 +81,7 @@ class ReaderViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun TestScope.viewModel(library: LibraryRepository = FakeLibrary(document), slowPhone: Boolean = true, helper: FakeHelper = FakeHelper(), bookmarks: FakeBookmarks = FakeBookmarks(), search: FakeSearch = FakeSearch(), pages: FakePages = FakePages(), leftNotes: LeftNotes = LeftNotes(bookmarks, this) {}, computation: CoroutineDispatcher = dispatcher): ReaderViewModel {
+    private fun TestScope.viewModel(library: LibraryRepository = FakeLibrary(document), slowPhone: Boolean = true, helper: FakeHelper = FakeHelper(), bookmarks: FakeBookmarks = FakeBookmarks(), search: FakeSearch = FakeSearch(), pages: FakePages = FakePages(), notesFile: FakeNotesFile = FakeNotesFile(), computation: CoroutineDispatcher = dispatcher): ReaderViewModel {
         val model = ReaderViewModel(
             document.id, false, library, playback, FakeSettings(), FakeVoices(), NoSamples, ReadyVoice, FakeModels(slowPhone), navigation,
             PreparePresenter(document.id, prepares, FakeModels(slowPhone), helper) { 0L },
@@ -84,7 +90,8 @@ class ReaderViewModelTest {
             bookmarks,
             search,
             pages,
-            leftNotes,
+            UnsavedNotes(bookmarks, notesFile, appScope, dispatcher) { left++ },
+            appScope,
             placeProblem,
             clockMs = { 0L },
             computation = computation,
@@ -271,12 +278,16 @@ class ReaderViewModelTest {
 
     @Test
     fun `a note that was left unsaved opens again with its book`() = runTest(dispatcher) {
-        val bookmarks = FakeBookmarks(Bookmark(3, 1, null)).apply { failure = ErrorName.StorageFull }
-        val leftNotes = LeftNotes(bookmarks, this) {}
-        leftNotes.save(document.id, NoteDraft(3, isWriting = true, text = "Ask", before = null))
+        val bookmarks = FakeBookmarks(Bookmark(3, 1, null)).apply { writeFailure = ErrorName.StorageFull }
+        val file = FakeNotesFile()
+        val first = viewModel(bookmarks = bookmarks, notesFile = file)
+        first.openNote(3)
+        first.writeNote("Ask")
+        ViewModelStore().apply { put("reader", first) }.clear()
         advanceUntilIdle()
-        bookmarks.failure = null
-        val model = viewModel(bookmarks = bookmarks, leftNotes = leftNotes)
+        assertEquals("the library is told", 1, left)
+
+        val model = viewModel(bookmarks = bookmarks, notesFile = file)
         assertEquals(3 to ErrorName.StorageFull, model.uiState.value.note?.run { sentenceId to problem })
         assertEquals("Ask", model.keptNote()?.text)
     }

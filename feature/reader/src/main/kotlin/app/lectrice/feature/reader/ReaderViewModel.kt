@@ -29,6 +29,7 @@ import app.lectrice.core.model.SleepRules
 import app.lectrice.core.model.SleepTimer
 import app.lectrice.core.model.SpeechPace
 import app.lectrice.core.model.Toc
+import app.lectrice.core.model.UnsavedNotes
 import app.lectrice.core.model.Voice
 import app.lectrice.core.model.VoiceAvailability
 import app.lectrice.core.model.VoiceModelRepository
@@ -37,6 +38,7 @@ import app.lectrice.core.model.VoiceSamplePlayer
 import app.lectrice.core.model.VoiceState
 import app.lectrice.core.model.suspendRunCatching
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -78,7 +80,9 @@ class ReaderViewModel(
     private val bookmarkRepository: BookmarkRepository,
     bookSearch: BookSearch,
     pageRepository: PageRepository,
-    private val leftNotes: LeftNotes,
+    private val unsavedNotes: UnsavedNotes,
+    /** On the main thread, and longer than any screen: what was asked for is still done when the reader is left. */
+    appScope: CoroutineScope,
     /** Why places can't be saved; null while they can. */
     private val placeProblem: StateFlow<ErrorName?>,
     private val clockMs: () -> Long = System::currentTimeMillis,
@@ -96,7 +100,8 @@ class ReaderViewModel(
     private val bookmarks = BookmarkKeeper(
         documentId,
         bookmarkRepository,
-        viewModelScope,
+        unsavedNotes,
+        appScope,
         onNotice = { notice -> state.update { it.copy(notice = notice) } },
         onProblem = { problem -> state.update { it.copy(message = problem) } },
     )
@@ -146,7 +151,7 @@ class ReaderViewModel(
             viewModelScope.launch { bookmarks.kept.collect(::publishBookmarks) }
             viewModelScope.launch { combine(notes.shown, bookmarks.kept) { shown, kept -> shown to kept }.collect { (shown, kept) -> publishNote(shown, kept) } }
             viewModelScope.launch { bookmarks.changes.drop(1).collect { finder.refresh() } }
-            viewModelScope.launch { leftNotes.take(documentId)?.let { notes.restore(it.draft, it.problem) } }
+            notes.saveEarlier()
             viewModelScope.launch { finder.found.collectLatest(::publishFound) }
             viewModelScope.launch { pages.view.collect { page -> state.update { it.copy(page = page) } } }
             publishPrepare()
@@ -442,9 +447,7 @@ class ReaderViewModel(
 
     override fun deleteBookmark(sentenceId: Int) = bookmarks.removeInList(sentenceId)
 
-    override fun undoDeleteBookmark() {
-        bookmarks.undoDelete()
-    }
+    override fun undoDeleteBookmark() = notes.undoInList()
 
     override fun noticeSpoken() = state.update { it.copy(notice = null) }
 
@@ -477,9 +480,9 @@ class ReaderViewModel(
     override fun restoreNote(kept: NoteDraft) = notes.restore(kept)
 
     override fun onCleared() {
-        if (!notes.isOpen) return
-        notes.leave()?.let { leftNotes.save(documentId, it) }
-        playback.forgetNote()
+        if (notes.isOpen) playback.forgetNote()
+        notes.leave()?.let(unsavedNotes::watch)
+        bookmarks.close()
     }
 
     override fun find(query: String) = finder.find(query)
