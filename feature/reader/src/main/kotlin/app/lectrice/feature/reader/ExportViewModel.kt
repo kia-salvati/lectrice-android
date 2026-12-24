@@ -281,7 +281,7 @@ class ExportViewModel(
 
     private fun kind(export: AudioExport, cause: SystemPauseCause?): ProgressKind = when {
         export.status == ExportStatus.Failed -> ProgressKind.Failed
-        export.waitingForEngine || export.pausedBy == PauseReason.EngineSwitch -> ProgressKind.WaitingEngine
+        export.isWaiting || export.pausedBy == PauseReason.EngineSwitch -> ProgressKind.WaitingEngine
         export.status == ExportStatus.Queued && exports.exports.value.any { it.status == ExportStatus.Running && it.id != export.id } -> ProgressKind.WaitingOtherExport
         export.status == ExportStatus.Paused && export.pausedBy == PauseReason.User -> ProgressKind.PausedByUser
         export.status == ExportStatus.Paused && export.pausedBy == PauseReason.StorageFull -> if (export.assembling) ProgressKind.OutOfSpaceAssemble else ProgressKind.OutOfSpaceParts

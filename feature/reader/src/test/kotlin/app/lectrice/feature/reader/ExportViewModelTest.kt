@@ -70,6 +70,18 @@ class ExportViewModelTest {
     }
 
     @Test
+    fun `an export behind other speech says that it waits, and goes on by itself`() = runTest(dispatcher) {
+        val exports = FakeExports()
+        val running = export(document.id, ExportStatus.Running, done = 40)
+        exports.list.value = listOf(running.copy(waitingForOtherSpeech = true))
+        val model = viewModel(exports)
+        assertEquals(ProgressKind.WaitingEngine, (model.uiState.value.page as ExportPage.Progress).kind)
+        exports.list.value = listOf(running)
+        advanceUntilIdle()
+        assertEquals(ProgressKind.Running, (model.uiState.value.page as ExportPage.Progress).kind)
+    }
+
+    @Test
     fun `a copy that failed says what became of the file`() = runTest(dispatcher) {
         val exports = FakeExports()
         exports.list.value = listOf(export(document.id, ExportStatus.Done, done = 100))

@@ -57,7 +57,7 @@ internal fun export(documentId: String, status: ExportStatus, done: Int, total: 
     id = "e1", documentId = documentId, voiceId = "af_heart", speed = PlaybackSpeed.X1, engineId = "engine-a", range = null, rangeLabel = null,
     title = "The Invented Book", status = status, pausedBy = null, assembling = false, error = null, sentencesDone = done, sentencesTotal = total,
     partsDone = 0, partsTotal = 2, secondsLeft = null, fileBytes = if (status == ExportStatus.Done) 8_000_000 else null,
-    filePath = if (status == ExportStatus.Done) "/exports/e1.m4b" else null, sharedUri = null, waitingForEngine = false,
+    filePath = if (status == ExportStatus.Done) "/exports/e1.m4b" else null, sharedUri = null, waitingForEngine = false, waitingForOtherSpeech = false,
 )
 
 internal class FakeExports(private val free: Long = 10_000_000_000) : ExportRepository {

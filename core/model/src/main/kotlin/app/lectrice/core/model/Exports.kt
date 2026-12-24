@@ -33,7 +33,12 @@ data class AudioExport(
     /** The MediaStore URI once saved to Audiobooks. */
     val sharedUri: String?,
     val waitingForEngine: Boolean,
+    /** Running, but other speech goes first for the moment. */
+    val waitingForOtherSpeech: Boolean,
 ) {
+    /** Nothing of it is made while somebody listens. It goes on by itself. */
+    val isWaiting: Boolean get() = waitingForEngine || waitingForOtherSpeech
+
     val isUnfinished: Boolean get() = status == ExportStatus.Queued || status == ExportStatus.Running || status == ExportStatus.Paused
 
     /** Where a finished one is: a path, or a URI once it was saved to Audiobooks. */

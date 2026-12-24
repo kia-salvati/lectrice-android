@@ -476,5 +476,5 @@ private class FakeExports : ExportRepository by unused() {
 private fun export(id: String, documentId: String, status: ExportStatus, sharedUri: String? = null) = AudioExport(
     id = id, documentId = documentId, voiceId = "af_heart", speed = PlaybackSpeed.X1, engineId = "engine", range = null, rangeLabel = null, title = "Copper Lamps",
     status = status, pausedBy = null, assembling = false, error = null, sentencesDone = 0, sentencesTotal = 1, partsDone = 0, partsTotal = 1, secondsLeft = null,
-    fileBytes = EXPORT_BYTES, filePath = null, sharedUri = sharedUri, waitingForEngine = false,
+    fileBytes = EXPORT_BYTES, filePath = null, sharedUri = sharedUri, waitingForEngine = false, waitingForOtherSpeech = false,
 )
