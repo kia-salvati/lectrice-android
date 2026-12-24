@@ -75,7 +75,7 @@ class OpenedBackup(val summary: BackupSummary, val bytes: ByteArray)
 data class RestoreReport(
     val booksUpdated: Int,
     val booksUnchanged: Int,
-    /** They get their place, bookmarks and name when their PDF is added. */
+    /** They get their place, bookmarks, notes and name when their PDF is added. */
     val booksWaiting: Int,
     /** There was no room for them to wait. */
     val booksLeftOut: Int,
@@ -84,6 +84,8 @@ data class RestoreReport(
     val booksSkipped: Int,
     val booksFailed: Int,
     val bookmarksLeftOut: Int,
+    /** There was no room for these notes of waiting books. Their bookmarks are kept. */
+    val notesLeftOut: Int,
     val openBookKeptPlace: Boolean,
     /** Null when they weren't asked for. The caller puts them to use ([BackupSettings.applyTo]). */
     val settings: BackupSettings?,

@@ -38,6 +38,7 @@ import uniffi.lectrice_ffi.DocumentSummaryRecord
 import uniffi.lectrice_ffi.MadeBackupRecord
 import uniffi.lectrice_ffi.PageImageRecord
 import uniffi.lectrice_ffi.RestoreReportRecord
+import uniffi.lectrice_ffi.SearchMatchRecord
 import uniffi.lectrice_ffi.SearchPageRecord
 import uniffi.lectrice_ffi.SentenceRecord
 import uniffi.lectrice_ffi.StorageUsageRecord
@@ -125,12 +126,15 @@ internal object Mappers {
         gender = if (record.gender == RecordGender.FEMALE) VoiceGender.Female else VoiceGender.Male,
     )
 
-    fun bookmark(record: BookmarkRecord) = Bookmark(record.sentenceId.toInt(), record.createdAtEpochS, record.name)
+    fun bookmark(record: BookmarkRecord) = Bookmark(record.sentenceId.toInt(), record.createdAtEpochS, record.note)
 
     fun searchPage(record: SearchPageRecord) = SearchPage(
         total = record.total.toInt(),
-        items = record.items.map { SearchMatch(it.sentenceId.toInt(), it.pageIndex.toInt(), it.before, it.matched, it.after) },
+        items = record.items.map(::searchMatch),
+        notes = record.notes.map(::searchMatch),
     )
+
+    private fun searchMatch(record: SearchMatchRecord) = SearchMatch(record.sentenceId.toInt(), record.pageIndex.toInt(), record.before, record.matched, record.after)
 
     fun pageImage(record: PageImageRecord) = PageImage(record.width.toInt(), record.height.toInt(), record.bytes)
 
@@ -159,6 +163,7 @@ internal object Mappers {
         booksSkipped = record.booksSkipped.toInt(),
         booksFailed = record.booksFailed.toInt(),
         bookmarksLeftOut = record.bookmarksLeftOut.toInt(),
+        notesLeftOut = record.notesLeftOut.toInt(),
         openBookKeptPlace = record.openBookKeptPlace,
         settings = record.settings?.let(::backupSettings),
     )

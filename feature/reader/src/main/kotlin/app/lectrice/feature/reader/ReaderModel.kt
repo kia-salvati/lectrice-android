@@ -50,7 +50,7 @@ internal object ReaderModel {
             val sentence = order.sentence(bookmark.sentenceId)
             BookmarkRow(
                 sentenceId = bookmark.sentenceId,
-                name = bookmark.name,
+                note = bookmark.note,
                 firstWords = firstWords(wordsAt(document, order, bookmark.sentenceId), BOOKMARK_WORDS_CHARS),
                 pageLabel = sentence?.let { Pages.printedLabel(pageLabels, it.pageIndex) },
                 isDeleted = bookmark === kept.deleted,

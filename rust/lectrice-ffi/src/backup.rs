@@ -1,4 +1,4 @@
-//! A backup of places, bookmarks, book names and settings. Kotlin reads and writes the file and owns the settings; the file can come from
+//! A backup of places, bookmarks with their notes, book names and settings. Kotlin reads and writes the file and owns the settings; the file can come from
 //! anywhere, and only the core believes or refuses what is in it.
 
 use lectrice_app::UseCase;
@@ -112,6 +112,8 @@ pub struct RestoreReportRecord {
     pub books_skipped: u32,
     pub books_failed: u32,
     pub bookmarks_left_out: u32,
+    /// Notes of books that wait, for which there was no room. Their bookmarks are kept.
+    pub notes_left_out: u32,
     pub open_book_kept_place: bool,
     /// For Kotlin to use; `None` when they weren't asked for.
     pub settings: Option<BackupSettingsRecord>,
@@ -128,6 +130,7 @@ impl From<RestoreReport> for RestoreReportRecord {
             books_skipped: to_u32(report.books_skipped),
             books_failed: to_u32(report.books_failed),
             bookmarks_left_out: to_u32(report.bookmarks_left_out),
+            notes_left_out: to_u32(report.notes_left_out),
             open_book_kept_place: report.open_book_kept_place,
             settings: report.settings.map(BackupSettingsRecord::from),
         }

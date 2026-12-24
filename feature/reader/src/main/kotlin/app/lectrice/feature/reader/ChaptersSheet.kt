@@ -189,7 +189,7 @@ private fun LazyListScope.bookmarkItems(all: List<BookmarkRow>, shown: List<Book
 private fun BookmarkLine(row: BookmarkRow, onPick: () -> Unit, onName: () -> Unit, onDelete: () -> Unit) {
     val c = LectriceTheme.colors
     var menuOpen by remember { mutableStateOf(false) }
-    val label = row.name ?: row.firstWords.ifEmpty { stringResource(R.string.bookmark) }
+    val label = row.note ?: row.firstWords.ifEmpty { stringResource(R.string.bookmark) }
     val description = if (row.pageLabel == null) label else stringResource(R.string.chapters_row_a11y, label, row.pageLabel)
     val nameLabel = stringResource(R.string.bookmark_name)
     val deleteLabel = stringResource(R.string.bookmark_delete)
@@ -208,7 +208,7 @@ private fun BookmarkLine(row: BookmarkRow, onPick: () -> Unit, onName: () -> Uni
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LectriceIcon(LectriceIcons.Bookmark, null, tint = c.accent, size = LectriceTheme.size.icon)
-            Text(label, Modifier.weight(1f), style = if (row.name == null) LectriceTheme.type.body else LectriceTheme.type.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, Modifier.weight(1f), style = if (row.note == null) LectriceTheme.type.body else LectriceTheme.type.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             row.pageLabel?.let { Text(it, style = LectriceTheme.type.caption, color = c.fg2, maxLines = 1) }
         }
         Box {

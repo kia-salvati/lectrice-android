@@ -115,7 +115,7 @@
     <string name="library_snack_renamed">Renamed to “%1$s”.</string>
 
     <string name="remove_title">Remove “%1$s”?</string>
-    <string name="remove_body">This removes the book with its reading place, its bookmarks, any name you gave it and its audio from this phone, and frees about %1$s. You can open the PDF again later.</string>
+    <string name="remove_body">This removes the book with its reading place, its bookmarks and notes, any name you gave it and its audio from this phone, and frees about %1$s. You can open the PDF again later.</string>
     <string name="remove_export_cancelled">Its export in progress is cancelled.</string>
     <string name="remove_playback_stops">Playback stops.</string>
     <string name="remove_also_one">Also delete its exported audiobook (%1$s)</string>

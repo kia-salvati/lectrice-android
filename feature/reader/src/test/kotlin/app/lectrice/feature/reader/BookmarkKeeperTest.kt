@@ -47,12 +47,12 @@ class BookmarkKeeperTest {
 
         keeper.toggle(4)
         settle()
-        assertEquals(emptyList<Int>() to "Rule", keeper.ids to keeper.kept.value.deleted?.name)
+        assertEquals(emptyList<Int>() to "Rule", keeper.ids to keeper.kept.value.deleted?.note)
         assertEquals(0, core.stored.size)
 
         keeper.toggle(4)
         settle()
-        assertEquals("Rule", core.stored[4]?.name)
+        assertEquals("Rule", core.stored[4]?.note)
         assertNull(keeper.kept.value.deleted)
         assertEquals(listOf(BookmarkNotice.Deleted, BookmarkNotice.Restored), notices)
     }
@@ -89,10 +89,10 @@ class BookmarkKeeperTest {
         val keeper = keeper(core)
         keeper.name(4, "  Rule   for errors ")
         settle()
-        assertEquals("Rule for errors", keeper.kept.value.at(4)?.name)
+        assertEquals("Rule for errors", keeper.kept.value.at(4)?.note)
         keeper.name(4, "  ")
         settle()
-        assertNull(core.stored[4]?.name)
+        assertNull(core.stored[4]?.note)
     }
 
     @Test
@@ -118,6 +118,6 @@ class BookmarkKeeperTest {
         keeper.toggle(4)
         settle()
         assertEquals("read again instead", listOf(4), keeper.ids)
-        assertEquals("Rule", core.stored[4]?.name)
+        assertEquals("Rule", core.stored[4]?.note)
     }
 }

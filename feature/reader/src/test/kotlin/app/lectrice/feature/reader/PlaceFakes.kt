@@ -16,11 +16,12 @@ import kotlinx.coroutines.delay
 internal class FakeBookmarks(vararg kept: Bookmark) : BookmarkRepository {
     val stored = kept.associateBy { it.sentenceId }.toSortedMap()
     var failure: ErrorName? = null
+    override val maxNoteChars = 1_000
 
     override suspend fun bookmarks(documentId: String): List<Bookmark> = answer { stored.values.toList() }
 
-    override suspend fun setBookmark(documentId: String, sentenceId: Int, name: String?): Bookmark = answer {
-        Bookmark(sentenceId, stored[sentenceId]?.createdAtEpochS ?: CREATED, name?.replace(Regex("\\s+"), " ")).also { stored[sentenceId] = it }
+    override suspend fun setBookmark(documentId: String, sentenceId: Int, note: String?): Bookmark = answer {
+        Bookmark(sentenceId, stored[sentenceId]?.createdAtEpochS ?: CREATED, note?.replace(Regex("\\s+"), " ")).also { stored[sentenceId] = it }
     }
 
     override suspend fun deleteBookmark(documentId: String, sentenceId: Int) = answer { stored.remove(sentenceId); Unit }

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use lectrice_domain::cleaning::CLEANER_VERSION;
 use lectrice_domain::document::{Block, BlockKind, Document, DocumentMeta, Sentence};
 use lectrice_domain::{Clock, DocumentId, DocumentWriter, FailedUpdate, SentenceId, Timestamp};
-use lectrice_ffi::{BackupDeviceRecord, BackupSettingsRecord, CancelSignal, CoreConfig, CoreError, CoreResult, LectriceCore, LogLevel, LogSink};
+use lectrice_ffi::{BackupDeviceRecord, BackupSettingsRecord, CancelSignal, CoreConfig, CoreError, CoreResult, LectriceCore, LogLevel, LogSink, max_note_chars};
 use lectrice_infra::{FsDocumentRepository, SystemClock};
 use tempfile::TempDir;
 
@@ -172,18 +172,83 @@ fn a_book_gets_a_name_of_its_own_and_its_pdf_s_name_back() {
 }
 
 #[test]
-fn bookmarks_are_set_named_and_deleted() {
+fn bookmarks_are_set_noted_and_deleted() {
     let core = phone(true);
     core.set_bookmark(book_id(), 3, None).unwrap();
-    core.set_bookmark(book_id(), 1, Some("Roof".into())).unwrap();
+    let before = SystemClock.now().timestamp();
+    let kept = core.set_bookmark(book_id(), 1, Some("  Roof \r\nand  gulls\u{202e}\n".into())).unwrap();
+    assert_eq!(kept.note.as_deref(), Some("Roof\nand gulls"), "as the core cleans it");
+    assert!(kept.noted_at_epoch_s.is_some_and(|at| at >= before));
 
-    let listed: Vec<_> = core.list_bookmarks(book_id()).unwrap().into_iter().map(|mark| (mark.sentence_id, mark.name)).collect();
-    assert_eq!(listed, [(1, Some("Roof".into())), (3, None)]);
+    let listed = |core: &Phone| core.list_bookmarks(book_id()).unwrap().into_iter().map(|mark| (mark.sentence_id, mark.note)).collect::<Vec<_>>();
+    assert_eq!(listed(&core), [(1, Some("Roof\nand gulls".into())), (3, None)]);
+
+    let emptied = core.set_bookmark(book_id(), 1, None).unwrap();
+    assert_eq!((emptied.note, emptied.created_at_epoch_s), (None, kept.created_at_epoch_s), "the bookmark stays");
 
     core.delete_bookmark(book_id(), 1).unwrap();
     core.delete_bookmark(book_id(), 1).unwrap();
-    assert_eq!(core.list_bookmarks(book_id()).unwrap().len(), 1);
+    assert_eq!(listed(&core), [(3, None)]);
     assert_eq!(error_of(core.set_bookmark(book_id(), 4, None)), "SentenceNotFound");
+}
+
+#[test]
+fn a_note_has_as_many_characters_as_the_core_says_and_an_emoji_is_one() {
+    let core = phone(true);
+    let longest = max_note_chars() as usize;
+    let note = |text: String| core.set_bookmark(book_id(), 0, Some(text)).unwrap().note.unwrap();
+    assert_eq!(note("🐦".repeat(longest)).chars().count(), longest);
+    assert_eq!(note("🐦".repeat(longest + 1)).chars().count(), longest);
+}
+
+#[test]
+fn a_name_that_an_older_test_build_saved_is_a_note() {
+    let core = phone_with(|data_dir| {
+        save_book(data_dir);
+        let meta = data_dir.join("library").join(book_id()).join("meta.json");
+        let mut saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&meta).unwrap()).unwrap();
+        saved["bookmarks"] = serde_json::json!([{ "sentenceId": 1, "createdAt": "2026-12-20T10:00:00Z", "name": "Roof" }]);
+        std::fs::write(&meta, saved.to_string()).unwrap();
+    });
+    let bookmark = core.list_bookmarks(book_id()).unwrap().remove(0);
+    assert_eq!((bookmark.note.as_deref(), bookmark.noted_at_epoch_s), (Some("Roof"), None));
+
+    let made = core.make_backup(settings(), "0.2.0".into(), None).unwrap();
+    let older = String::from_utf8(made.bytes).unwrap().replace("\"note\"", "\"name\"");
+    let new = phone(true);
+    assert_eq!(new.restore_backup(older.into_bytes(), false, None).unwrap().books_updated, 1);
+    assert_eq!(new.list_bookmarks(book_id()).unwrap()[0].note.as_deref(), Some("Roof"));
+}
+
+#[test]
+fn words_in_notes_are_found_once_and_as_soon_as_they_are_written() {
+    let core = phone(true);
+    let find = |offset| core.search_document(book_id(), "gulls".into(), offset, None).unwrap();
+    assert_eq!((find(0).total, find(0).notes.len()), (1, 0));
+
+    core.set_bookmark(book_id(), 3, Some("Ask about\nthe Gulls".into())).unwrap();
+    let found = find(0);
+    assert_eq!(found.total, 1, "of the text only");
+    let note = &found.notes[0];
+    assert_eq!((note.sentence_id, note.page_index, format!("{}{}{}", note.before, note.matched, note.after).as_str()), (3, 1, "Ask about the Gulls"));
+    assert!(find(1).notes.is_empty(), "with the first page only");
+}
+
+#[test]
+fn a_changed_note_is_in_the_next_file_for_a_new_phone() {
+    let old = phone(true);
+    old.save_position(book_id(), 2, true).unwrap();
+    old.set_bookmark(book_id(), 1, Some("Roof".into())).unwrap();
+    let first = old.make_backup(settings(), "0.2.0".into(), None).unwrap().bytes;
+    old.set_bookmark(book_id(), 1, Some("Quay".into())).unwrap();
+    let next = old.make_backup(settings(), "0.2.0".into(), Some(first)).unwrap().bytes;
+
+    let new = phone(false);
+    assert_eq!(new.restore_backup(next.clone(), true, None).unwrap().books_waiting, 1);
+    let passed_on = String::from_utf8(new.make_backup(settings(), "0.2.0".into(), None).unwrap().bytes).unwrap();
+    for file in [String::from_utf8(next).unwrap(), passed_on] {
+        assert!(file.contains("Quay") && !file.contains("Roof"));
+    }
 }
 
 #[test]
@@ -221,7 +286,7 @@ fn settings() -> BackupSettingsRecord {
 fn a_backup_brings_place_name_bookmarks_and_settings_to_another_phone_once() {
     let old = phone(true);
     old.save_position(book_id(), 2, true).unwrap();
-    old.set_bookmark(book_id(), 1, Some("Roof".into())).unwrap();
+    old.set_bookmark(book_id(), 1, Some("Roof\nand gulls".into())).unwrap();
     old.rename_document(book_id(), Some("Harbour notes".into())).unwrap();
     let made = old.make_backup(settings(), "0.2.0".into(), None).unwrap();
     assert_eq!((made.books, made.books_left_out, made.waiting_left_out), (1, 0, 0));
@@ -234,7 +299,8 @@ fn a_backup_brings_place_name_bookmarks_and_settings_to_another_phone_once() {
     assert_eq!((restored.books_updated, restored.settings), (1, Some(settings())));
     let document = new.get_document(book_id(), false, None).unwrap();
     assert_eq!((document.title.as_str(), document.last_sentence_id), ("Harbour notes", Some(2)));
-    assert_eq!(new.list_bookmarks(book_id()).unwrap()[0].name.as_deref(), Some("Roof"));
+    assert_eq!(new.list_bookmarks(book_id()).unwrap()[0].note.as_deref(), Some("Roof\nand gulls"));
+    assert_eq!(restored.notes_left_out, 0);
 
     let again = new.restore_backup(made.bytes, false, None).unwrap();
     assert_eq!((again.books_updated, again.books_unchanged, again.settings), (0, 1, None));

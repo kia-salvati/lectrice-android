@@ -59,7 +59,7 @@ internal class BookmarkKeeper(
             existing != null -> delete(sentenceId)
             state.value.deleted?.sentenceId == sentenceId -> undoDelete()
             else -> {
-                set(Bookmark(sentenceId, createdAtEpochS = 0, name = null))
+                set(Bookmark(sentenceId, createdAtEpochS = 0, note = null))
                 onNotice(BookmarkNotice.Added)
             }
         }
@@ -68,7 +68,7 @@ internal class BookmarkKeeper(
     /** Null or nothing to see in it: no name, the sentence's first words are shown. */
     fun name(sentenceId: Int, name: String?) {
         val existing = state.value.at(sentenceId) ?: return
-        set(existing.copy(name = name?.trim()?.takeIf(String::isNotEmpty)))
+        set(existing.copy(note = name?.trim()?.takeIf(String::isNotEmpty)))
     }
 
     fun delete(sentenceId: Int) {
@@ -94,7 +94,7 @@ internal class BookmarkKeeper(
     private fun set(bookmark: Bookmark) {
         state.update { it.copy(items = it.items.with(bookmark)) }
         send {
-            val kept = repository.setBookmark(documentId, bookmark.sentenceId, bookmark.name)
+            val kept = repository.setBookmark(documentId, bookmark.sentenceId, bookmark.note)
             // As the core cleaned its name; unless it was changed again meanwhile.
             state.update { if (bookmark in it.items) it.copy(items = it.items.with(kept)) else it }
         }

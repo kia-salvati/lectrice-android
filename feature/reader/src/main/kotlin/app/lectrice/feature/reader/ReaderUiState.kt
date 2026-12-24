@@ -59,14 +59,17 @@ data class OutlineRow(
 /** One bookmark in the Chapters sheet. */
 data class BookmarkRow(
     val sentenceId: Int,
-    /** Shown instead of [firstWords] when there is one. */
-    val name: String?,
+    /** Shown before [firstWords]. */
+    val note: String?,
     /** Of the sentence, or of the code or table whose cue is marked. */
     val firstWords: String,
     val pageLabel: String?,
     /** Deleted a moment ago: the line offers it back. */
     val isDeleted: Boolean,
-)
+) {
+    /** Without the note, which is private. */
+    override fun toString() = "BookmarkRow(sentenceId=$sentenceId, hasNote=${note != null}, isDeleted=$isDeleted)"
+}
 
 /** One place the search found: a chapter's title, or some words around the match. */
 data class FoundRow(val sentenceId: Int, val before: String, val matched: String, val after: String, val pageLabel: String)

@@ -1,31 +1,39 @@
-//! What a person does with one book besides listening: its name, bookmarks, finding words, and a page as the PDF shows it.
+//! What a person does with one book besides listening: its name, bookmarks and their notes, finding words, and a page as the PDF shows it.
 
 use std::sync::Arc;
 
 use lectrice_app::UseCase;
 use lectrice_app::documents::{DeleteBookmarkArgs, GetPageImageArgs, PageImageSize as CorePageImageSize, SearchDocumentArgs, SetBookmarkArgs};
 use lectrice_app::library::RenameDocumentArgs;
-use lectrice_domain::{Bookmark, DocumentId, EncodedImage, SearchMatch, SearchPage, SentenceId};
+use lectrice_domain::{Bookmark, DocumentId, EncodedImage, MAX_NOTE_CHARS, SearchMatch, SearchPage, SentenceId};
 
 use crate::api::{CancelSignal, LectriceCore};
 use crate::errors::CoreResult;
 use crate::records::{DocumentSummaryRecord, to_u32};
 
-#[derive(Debug, Clone, uniffi::Record)]
+/// Has no `Debug`: a note must not get into a log.
+#[derive(Clone, uniffi::Record)]
 pub struct BookmarkRecord {
     pub sentence_id: u32,
     pub created_at_epoch_s: i64,
-    pub name: Option<String>,
+    pub note: Option<String>,
+    /// When the note was last changed; it can be missing beside a note that was a name in a test build.
+    pub noted_at_epoch_s: Option<i64>,
 }
 
 impl From<Bookmark> for BookmarkRecord {
     fn from(bookmark: Bookmark) -> Self {
-        Self { sentence_id: bookmark.sentence_id.0, created_at_epoch_s: bookmark.created_at.timestamp(), name: bookmark.name }
+        Self {
+            sentence_id: bookmark.sentence_id.0,
+            created_at_epoch_s: bookmark.created_at.timestamp(),
+            note: bookmark.note,
+            noted_at_epoch_s: bookmark.noted_at.map(|at| at.timestamp()),
+        }
     }
 }
 
-/// A place in the shown text; `matched` is the book's own spelling, and `before` and `after` are cut for showing.
-#[derive(Debug, Clone, uniffi::Record)]
+/// A place in the shown text, or in a note; `matched` is spelled as it stands there, and `before` and `after` are cut for showing.
+#[derive(Clone, uniffi::Record)]
 pub struct SearchMatchRecord {
     pub sentence_id: u32,
     pub page_index: u32,
@@ -41,15 +49,19 @@ impl From<SearchMatch> for SearchMatchRecord {
 }
 
 /// Up to 100 matches in the order of the book. A `total` of 10,000 means that many or more.
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Clone, uniffi::Record)]
 pub struct SearchPageRecord {
+    /// Of `items` only.
     pub total: u32,
     pub items: Vec<SearchMatchRecord>,
+    /// The bookmarks whose note has the words, all of them with the first page and none later.
+    pub notes: Vec<SearchMatchRecord>,
 }
 
 impl From<SearchPage> for SearchPageRecord {
     fn from(page: SearchPage) -> Self {
-        Self { total: to_u32(page.total), items: page.items.into_iter().map(SearchMatchRecord::from).collect() }
+        let records = |found: Vec<SearchMatch>| found.into_iter().map(SearchMatchRecord::from).collect();
+        Self { total: to_u32(page.total), items: records(page.items), notes: records(page.notes) }
     }
 }
 
@@ -84,6 +96,12 @@ impl From<EncodedImage> for PageImageRecord {
     }
 }
 
+/// The longest note, in Unicode code points. What is longer is cut.
+#[uniffi::export]
+pub fn max_note_chars() -> u32 {
+    to_u32(MAX_NOTE_CHARS)
+}
+
 #[uniffi::export]
 impl LectriceCore {
     /// Gives the book a name of its own, or its PDF's name back (`None`). A name with nothing to see in it is `RequestInvalid`.
@@ -98,9 +116,9 @@ impl LectriceCore {
         Ok(bookmarks.into_iter().map(BookmarkRecord::from).collect())
     }
 
-    /// Marks a sentence, or gives its bookmark another name (`None` takes the name away). `TooManyBookmarks` over 500.
-    pub fn set_bookmark(&self, document_id: String, sentence_id: u32, name: Option<String>) -> CoreResult<BookmarkRecord> {
-        let args = SetBookmarkArgs { id: DocumentId::parse(&document_id)?, sentence_id: SentenceId(sentence_id), name };
+    /// Marks a sentence, or gives its bookmark another note (`None` takes it away). What comes back is what was kept. `TooManyBookmarks` over 500.
+    pub fn set_bookmark(&self, document_id: String, sentence_id: u32, note: Option<String>) -> CoreResult<BookmarkRecord> {
+        let args = SetBookmarkArgs { id: DocumentId::parse(&document_id)?, sentence_id: SentenceId(sentence_id), note };
         Ok(self.services().documents.set_bookmark.run(&self.context(), args)?.into())
     }
 

@@ -24,7 +24,7 @@
     <string name="backup_error_restore">Not everything could be restored. Press Restore again. What came back already stays.</string>
     <string name="backup_title">Backup</string>
     <string name="backup_save">Save a backup…</string>
-    <string name="backup_save_sub">Places, bookmarks, names and settings. No PDFs.\nThe file shows which books you read.</string>
+    <string name="backup_save_sub">Places, bookmarks with their notes, names and settings. No PDFs.\nThe file shows which books you read, and your notes.</string>
     <string name="backup_save_older">Save the older backup…</string>
     <string name="backup_save_older_sub">A new backup couldn’t be saved over it. Lectrice kept a copy until your next backup.</string>
     <string name="backup_older_saved_title">Older backup saved</string>
@@ -57,12 +57,12 @@
     <string name="backup_made_computer">Made on %1$s on a computer.</string>
     <string name="backup_made_phone">Made on %1$s on a phone.</string>
     <plurals name="backup_books_here">
-        <item quantity="one">%1$d book is here: place and bookmarks come back</item>
-        <item quantity="other">%1$d books are here: place and bookmarks come back</item>
+        <item quantity="one">%1$d book is here: place, bookmarks and notes come back</item>
+        <item quantity="other">%1$d books are here: place, bookmarks and notes come back</item>
     </plurals>
     <plurals name="backup_books_missing">
-        <item quantity="one">%1$d book is missing: place and bookmarks come back when you open its PDF</item>
-        <item quantity="other">%1$d books are missing: place and bookmarks come back when you open their PDF</item>
+        <item quantity="one">%1$d book is missing: place, bookmarks and notes come back when you open its PDF</item>
+        <item quantity="other">%1$d books are missing: place, bookmarks and notes come back when you open their PDF</item>
     </plurals>
     <plurals name="backup_books_with_nothing">
         <item quantity="one">%1$d book has no place, bookmark or name to bring back</item>
@@ -102,6 +102,10 @@
         <item quantity="one">%1$d bookmark was left out: there is no room for more</item>
         <item quantity="other">%1$d bookmarks were left out: there is no room for more</item>
     </plurals>
+    <plurals name="backup_report_notes_left_out">
+        <item quantity="one">%1$d note was left out: there is no room for more. Its bookmark is kept</item>
+        <item quantity="other">%1$d notes were left out: there is no room for more. Their bookmarks are kept</item>
+    </plurals>
     <plurals name="backup_report_left_out">
         <item quantity="one">%1$d book was left out: too many wait for their PDF already. Open some of those PDFs, then restore the backup again</item>
         <item quantity="other">%1$d books were left out: too many wait for their PDF already. Open some of those PDFs, then restore the backup again</item>
@@ -117,8 +121,8 @@
         <item quantity="other">Forget these %1$d books?</item>
     </plurals>
     <plurals name="backup_forget_body">
-        <item quantity="one">The saved place, the bookmarks and the name of %1$d book that waits for its PDF will be gone. The books in your library stay as they are.</item>
-        <item quantity="other">The saved places, bookmarks and names of %1$d books that wait for their PDF will be gone. The books in your library stay as they are.</item>
+        <item quantity="one">The saved place, the bookmarks with their notes and the name of %1$d book that waits for its PDF will be gone. The books in your library stay as they are.</item>
+        <item quantity="other">The saved places, bookmarks with their notes, and names of %1$d books that wait for their PDF will be gone. The books in your library stay as they are.</item>
     </plurals>
     <string name="backup_not_forgotten_title">Nothing was forgotten</string>
     <string name="backup_error_forget">The books that wait for their PDF are still there. Try again.</string>
@@ -254,7 +258,7 @@
     <string name="storage_book_clear">Clear this book’s audio · %1$s</string>
     <string name="storage_book_remove">Remove from library</string>
     <string name="storage_remove_title">Remove “%1$s”?</string>
-    <string name="storage_remove_body">This removes the book with its reading place, its bookmarks, any name you gave it and its audio from this phone, and frees about %1$s. You can open the PDF again later.</string>
+    <string name="storage_remove_body">This removes the book with its reading place, its bookmarks and notes, any name you gave it and its audio from this phone, and frees about %1$s. You can open the PDF again later.</string>
     <string name="storage_remove_exports_stay_one">Its exported audiobook stays. You can delete it below, under Exported audiobooks.</string>
     <string name="storage_remove_exports_stay_many">Its exported audiobooks stay. You can delete them below, under Exported audiobooks.</string>
     <string name="storage_remove_confirm">Remove</string>

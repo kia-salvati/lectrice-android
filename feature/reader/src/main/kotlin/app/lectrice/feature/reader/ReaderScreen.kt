@@ -621,7 +621,7 @@ private fun ReaderSheets(state: ReaderUiState, actions: ReaderActions, ui: Reade
                 NameDialog(
                     title = stringResource(R.string.bookmark_name_title),
                     action = stringResource(R.string.bookmark_name_save),
-                    initialName = row.name.orEmpty(),
+                    initialName = row.note.orEmpty(),
                     maxChars = BookmarkKeeper.MAX_NAME_CHARS,
                     onSave = { actions.nameBookmark(row.sentenceId, it); naming = null },
                     onDismiss = { naming = null },
