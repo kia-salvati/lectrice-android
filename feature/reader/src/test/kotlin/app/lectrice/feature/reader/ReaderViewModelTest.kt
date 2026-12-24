@@ -252,7 +252,7 @@ class ReaderViewModelTest {
     }
 
     @Test
-    fun `an app out of sight saves what is typed and forgets that it would go on, only while a note is open`() = runTest(dispatcher) {
+    fun `an app out of sight saves what is typed and tells the player, only while a note is open`() = runTest(dispatcher) {
         val bookmarks = FakeBookmarks(Bookmark(3, 1, null))
         val model = viewModel(bookmarks = bookmarks)
         model.noteOutOfSight()
@@ -263,6 +263,8 @@ class ReaderViewModelTest {
         advanceTimeBy(500)
         assertEquals("Ask" to listOf("out of sight"), bookmarks.stored[3]?.note to playback.noted)
         assertEquals("it is still open", "Ask", model.keptNote()?.text)
+        model.noteInSight()
+        assertEquals(listOf("out of sight", "in sight"), playback.noted)
     }
 
     @Test
@@ -453,6 +455,10 @@ private class OpeningPlayback : PlaybackControllerFake() {
 
     override fun noteOutOfSight() {
         noted += "out of sight"
+    }
+
+    override fun noteInSight() {
+        noted += "in sight"
     }
 
     override fun jumpTo(sentenceId: Int) {

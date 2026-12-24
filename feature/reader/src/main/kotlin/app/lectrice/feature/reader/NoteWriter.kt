@@ -177,7 +177,8 @@ internal class NoteWriter(
     fun write(text: String) {
         val current = draft ?: return
         current.text = text
-        savingLater?.cancel()
+        // Not put off by the next letter: whoever types on without a pause would have nothing saved.
+        if (savingLater?.isActive == true) return
         savingLater = scope.launch {
             delay(SAVE_AFTER_MS)
             saveNow()
@@ -333,6 +334,7 @@ internal class NoteWriter(
     }
 
     companion object {
+        /** The most that is lost when the app is ended hard. */
         const val SAVE_AFTER_MS = 2_000L
     }
 }

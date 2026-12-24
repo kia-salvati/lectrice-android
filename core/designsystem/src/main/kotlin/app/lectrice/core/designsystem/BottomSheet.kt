@@ -64,8 +64,8 @@ enum class SheetDetent { Hidden, Half, Full }
  * A modal bottom sheet (file 05 §3.6): `bg2`, top radius 28, a 48 dp handle area, a scrim behind it. Follows the finger
  * (AnchoredDraggable), closes past 30 % of the way down or on a downward fling, and calls [onDismiss] once hidden.
  * [fullHeight] makes it screen − 48 dp tall (lists); otherwise it wraps its content. [halfDetent] adds the half stop,
- * at [halfHeight] from the bottom when given (else half the sheet). A change of [targetDetent] moves the sheet there. With
- * [aboveKeyboard] it stands on the keyboard; where that leaves little room, it takes all of it.
+ * as high as [halfHeight] says for the room there is (else half the sheet). A change of [targetDetent] moves the sheet there.
+ * With [aboveKeyboard] it stands on the keyboard; where that leaves little room, it takes all of it.
  */
 @Composable
 fun BottomSheet(
@@ -74,7 +74,7 @@ fun BottomSheet(
     contentDescription: String? = null,
     fullHeight: Boolean = false,
     halfDetent: Boolean = false,
-    halfHeight: Dp? = null,
+    halfHeight: ((room: Dp) -> Dp)? = null,
     initialDetent: SheetDetent = SheetDetent.Full,
     targetDetent: SheetDetent? = null,
     aboveKeyboard: Boolean = false,
@@ -107,7 +107,7 @@ fun BottomSheet(
                 .semantics { this.contentDescription = closeLabel },
         )
         val flingPx = with(LocalDensity.current) { FLING_VELOCITY.toPx() }
-        val halfPx = with(LocalDensity.current) { halfHeight?.toPx() }
+        val halfPx = with(LocalDensity.current) { halfHeight?.invoke(room)?.toPx() }
         val connection = remember(state, flingPx) {
             SheetScrollConnection(state) { velocity ->
                 scope.launch {

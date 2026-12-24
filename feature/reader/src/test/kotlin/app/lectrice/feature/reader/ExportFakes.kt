@@ -119,6 +119,7 @@ internal class FakePlayback : PlaybackController {
     override fun waitForNote() = Unit
     override fun goOnAfterNote() = Unit
     override fun noteOutOfSight() = Unit
+    override fun noteInSight() = Unit
     override fun forgetNote() = Unit
     override fun next() = Unit
     override fun previous() = Unit

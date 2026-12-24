@@ -144,16 +144,19 @@ class NoteWriterTest {
     }
 
     @Test
-    fun `it is saved two seconds after the last letter, without a word`() = runTest {
+    fun `it is saved every two seconds, also while somebody types on, without a word`() = runTest {
         val book = book()
         book.writer.press(4)
-        book.type("A")
-        advanceTimeBy(1_900)
-        book.type("As")
-        advanceTimeBy(1_900)
-        assertNull(core.stored[4]?.note)
-        advanceTimeBy(200)
-        assertEquals("As", core.stored[4]?.note)
+        val text = "Ask them about the tides at the pier".also { all ->
+            all.indices.forEach { last ->
+                book.type(all.take(last + 1))
+                advanceTimeBy(150)
+                val isLost = (last + 1) - core.stored[4]?.note.orEmpty().length
+                assertTrue("$isLost letters aren't saved", isLost * 150 <= NoteWriter.SAVE_AFTER_MS)
+            }
+        }
+        advanceTimeBy(NoteWriter.SAVE_AFTER_MS)
+        assertEquals("the last letter, too", text, core.stored[4]?.note)
         assertNotNull(book.sheet)
         assertEquals(emptyList<BookmarkNotice>() to null, notices to book.message)
 

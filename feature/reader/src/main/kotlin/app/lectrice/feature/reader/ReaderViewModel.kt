@@ -475,6 +475,8 @@ class ReaderViewModel(
         playback.noteOutOfSight()
     }
 
+    override fun noteInSight() = playback.noteInSight()
+
     override fun keptNote(): NoteDraft? = notes.kept()
 
     override fun restoreNote(kept: NoteDraft) = notes.restore(kept)

@@ -17,10 +17,13 @@ interface PausingPlayer {
  * play, pause and move that isn't its own, wherever it comes from. The page has the same rule (`shared-cases/note-resume.json`).
  * Not thread-safe: the player's thread only.
  */
-class NotePause(private val player: PausingPlayer) {
+class NotePause(private val player: PausingPlayer, private val elapsedMs: () -> Long) {
     private enum class Wait { None, Writing, SoundAway }
 
     private var wait = Wait.None
+
+    /** When the app went out of sight, or a call ended since. Null while it is seen. */
+    private var hiddenAtMs: Long? = null
 
     /** The cursor is in the field, also again. */
     fun onWriting() {
@@ -34,15 +37,28 @@ class NotePause(private val player: PausingPlayer) {
         if (player.isSoundAway) wait = Wait.SoundAway else goOn()
     }
 
-    /** The call is over. */
+    /** A call begins. */
+    fun onSoundAway() {
+        if (isAwayTooLong()) forget()
+    }
+
+    /** The call is over. Its time is no time that somebody stayed away. */
     fun onSoundBack() {
+        if (hiddenAtMs != null) hiddenAtMs = elapsedMs()
         if (wait == Wait.SoundAway) goOn()
     }
 
-    /** The app is out of sight, and nobody expects it to speak when the note is closed later. A call that hid it is no such decision. */
     fun onOutOfSight() {
-        if (!player.isSoundAway) forget()
+        hiddenAtMs = elapsedMs()
     }
+
+    /** Back from a short look elsewhere, reading still waits for the note. After a longer one nobody expects "Done" to start it. */
+    fun onInSight() {
+        if (!player.isSoundAway && isAwayTooLong()) forget()
+        hiddenAtMs = null
+    }
+
+    private fun isAwayTooLong() = hiddenAtMs?.let { elapsedMs() - it > SHORT_LOOK_MS } == true
 
     fun forget() {
         wait = Wait.None
@@ -51,5 +67,10 @@ class NotePause(private val player: PausingPlayer) {
     private fun goOn() {
         wait = Wait.None
         player.play()
+    }
+
+    companion object {
+        /** Enough to look something up in another app, or to copy it. */
+        const val SHORT_LOOK_MS = 2 * 60_000L
     }
 }
