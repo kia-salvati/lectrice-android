@@ -61,7 +61,8 @@ class ReservedNotesFileTest {
     fun `nothing of a saved note stays on the phone`() {
         val file = ReservedNotesFile(folder.root).apply { reserve() }
         file.write(listOf(note("Zanzibar")))
-        repeat(2) { file.write(emptyList()) }
+        file.write(listOf(note("Zanzibar"), note("Lamp")))
+        file.write(emptyList())
         for (f in files) assertFalse("Zanzibar" in f.readBytes().decodeToString())
     }
 }

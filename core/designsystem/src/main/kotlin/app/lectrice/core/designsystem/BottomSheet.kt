@@ -28,7 +28,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
@@ -138,7 +140,7 @@ fun BottomSheet(
             Box(Modifier.fillMaxWidth().height(if (isLow) LOW_HANDLE_HEIGHT else 48.dp), contentAlignment = Alignment.TopCenter) {
                 Box(Modifier.padding(top = if (isLow) 6.dp else 12.dp).size(32.dp, 4.dp).clip(CircleShape).background(c.fg2))
             }
-            content()
+            CompositionLocalProvider(LocalSheetIsLow provides isLow) { content() }
         }
     }
 
@@ -221,7 +223,9 @@ private class SheetScrollConnection(private val state: AnchoredDraggableState<Sh
 private val SHEET_TOP_GAP = 48.dp
 private val LOW_HANDLE_HEIGHT = 16.dp
 
-/** Less height than this above the keyboard (a phone on its side) has no room for more than the field and one button. */
-val LOW_ROOM = 320.dp
+private val LOW_ROOM = 320.dp
+
+/** The keyboard leaves this sheet little height (a phone on its side): no room for more than the field and one button. */
+val LocalSheetIsLow = compositionLocalOf { false }
 private val FLING_VELOCITY = 1000.dp
 private const val CLOSE_SHARE = 0.3f

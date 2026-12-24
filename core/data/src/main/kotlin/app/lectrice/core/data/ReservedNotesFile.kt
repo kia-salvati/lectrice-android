@@ -43,13 +43,17 @@ class ReservedNotesFile(private val folder: File) : UnsavedNotesFile {
     @Synchronized
     override fun write(notes: List<UnsavedNote>) {
         folder.mkdirs()
+        // Once all are saved, nothing of them stays in either file.
+        repeat(if (notes.isEmpty()) files.size else 1) { writeNext(notes) }
+    }
+
+    private fun writeNext(notes: List<UnsavedNote>) {
         val number = maxOf(last, files.mapNotNull(::readSlot).maxOfOrNull { it.number } ?: 0) + 1
         val content = encode(number, notes)
         RandomAccessFile(files[(number % files.size).toInt()], "rwd").use {
             it.writeInt(content.size)
             it.writeLong(checksum(content))
             it.write(content)
-            // Nothing of older notes stays behind.
             it.write(ByteArray((it.length() - it.filePointer).toInt()))
         }
         last = number
