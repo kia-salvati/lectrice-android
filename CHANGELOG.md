@@ -38,6 +38,10 @@ Uses the core 0.5.0.
 - Changing the voice or what is read aloud no longer starts the sentence again.
 - Large letters on narrow phones: buttons and names no longer run into each other.
 
+### From the test on a real Windows PC
+<!-- TO FILL IN before the release: the way back to the library, the Settings button, bookmarking the sentence that is read, notes on bookmarks, exports that wait
+behind other books, chapter titles cut in two. -->
+
 ### Safety
 - Stricter checks of PDFs, audiobook files, backups and files from other apps. Please update the desktop app, too.
 
