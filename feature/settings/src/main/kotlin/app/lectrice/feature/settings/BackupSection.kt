@@ -201,6 +201,8 @@ private fun reportLines(report: RestoreReport): List<String> = listOfNotNull(
     if (report.settings != null) stringResource(R.string.backup_report_settings) else null,
     count(R.plurals.backup_report_bookmarks_left_out, report.bookmarksLeftOut),
     count(R.plurals.backup_report_notes_left_out, report.notesLeftOut),
+    count(R.plurals.backup_report_notes_replaced, report.notesReplaced),
+    count(R.plurals.backup_report_notes_not_used, report.notesNotUsed),
     count(R.plurals.backup_report_left_out, report.booksLeftOut),
     count(R.plurals.backup_books_damaged, report.booksSkipped),
 )

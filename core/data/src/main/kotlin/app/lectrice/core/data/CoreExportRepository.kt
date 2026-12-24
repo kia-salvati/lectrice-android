@@ -204,6 +204,7 @@ class CoreExportRepository(private val context: Context, private val core: RustC
             filePath = record.filePath,
             sharedUri = record.sharedUri,
             waitingForEngine = record.waitingForEngine,
+            waitingForOtherSpeech = record.waitingForOtherSpeech,
         )
     }
 

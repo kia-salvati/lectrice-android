@@ -49,6 +49,8 @@ pub struct AudioExportRecord {
     /// The shared (MediaStore) URI once saved to Audiobooks.
     pub shared_uri: Option<String>,
     pub waiting_for_engine: bool,
+    /// Running, but other speech has gone first for ten seconds.
+    pub waiting_for_other_speech: bool,
 }
 
 impl From<AudioExport> for AudioExportRecord {
@@ -93,6 +95,7 @@ impl From<AudioExport> for AudioExportRecord {
             file_path,
             shared_uri,
             waiting_for_engine: export.waiting_for_engine,
+            waiting_for_other_speech: export.waiting_for_other_speech,
         }
     }
 }

@@ -164,6 +164,8 @@ internal object Mappers {
         booksFailed = record.booksFailed.toInt(),
         bookmarksLeftOut = record.bookmarksLeftOut.toInt(),
         notesLeftOut = record.notesLeftOut.toInt(),
+        notesReplaced = record.notesReplaced.toInt(),
+        notesNotUsed = record.notesNotUsed.toInt(),
         openBookKeptPlace = record.openBookKeptPlace,
         settings = record.settings?.let(::backupSettings),
     )

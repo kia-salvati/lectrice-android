@@ -51,7 +51,7 @@
     <string name="backup_ask_title">Restore this backup?</string>
     <string name="backup_ask_restore">Restore</string>
     <string name="backup_restoring">Restoring…</string>
-    <string name="backup_ask_rules">When a book has a place here and in the backup, the newer one is kept. Nothing is deleted.</string>
+    <string name="backup_ask_rules">When a book has a place here and in the backup, the newer one is kept. Of two different notes at one bookmark, the one changed later is kept. Everything else that is here stays.</string>
     <string name="backup_ask_settings">Use the settings from the backup too</string>
     <string name="backup_made">Made on %1$s.</string>
     <string name="backup_made_computer">Made on %1$s on a computer.</string>
@@ -105,6 +105,14 @@
     <plurals name="backup_report_notes_left_out">
         <item quantity="one">%1$d note was left out: there is no room for more. Its bookmark is kept</item>
         <item quantity="other">%1$d notes were left out: there is no room for more. Their bookmarks are kept</item>
+    </plurals>
+    <plurals name="backup_report_notes_replaced">
+        <item quantity="one">%1$d note here was replaced by the one in the backup, which was changed later</item>
+        <item quantity="other">%1$d notes here were replaced by the ones in the backup, which were changed later</item>
+    </plurals>
+    <plurals name="backup_report_notes_not_used">
+        <item quantity="one">%1$d note in the backup was not used: its bookmark has another one here</item>
+        <item quantity="other">%1$d notes in the backup were not used: their bookmarks have others here</item>
     </plurals>
     <plurals name="backup_report_left_out">
         <item quantity="one">%1$d book was left out: too many wait for their PDF already. Open some of those PDFs, then restore the backup again</item>

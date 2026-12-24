@@ -311,6 +311,26 @@ fn a_backup_brings_place_name_bookmarks_and_settings_to_another_phone_once() {
 }
 
 #[test]
+fn a_restore_says_which_of_two_different_notes_gave_way() {
+    let noted = |text: &str| {
+        let phone = phone(true);
+        phone.set_bookmark(book_id(), 1, Some(text.into())).unwrap();
+        phone
+    };
+    let earlier = noted("Roof");
+    std::thread::sleep(std::time::Duration::from_millis(1_100));
+    let later = noted("Quay");
+    let backup_of = |phone: &Phone| phone.make_backup(settings(), "0.2.0".into(), None).unwrap().bytes;
+    let restored = |phone: &Phone, backup| {
+        let report = phone.restore_backup(backup, false, None).unwrap();
+        (report.notes_replaced, report.notes_not_used, phone.list_bookmarks(book_id()).unwrap()[0].note.clone())
+    };
+    assert_eq!(restored(&later, backup_of(&earlier)), (0, 1, Some("Quay".into())), "the one here is newer");
+    assert_eq!(restored(&earlier, backup_of(&later)), (1, 0, Some("Quay".into())));
+    assert_eq!(restored(&earlier, backup_of(&later)), (0, 0, Some("Quay".into())), "twice is the same as once");
+}
+
+#[test]
 fn a_book_that_is_not_here_waits_and_goes_on_into_the_next_backup() {
     let old = phone(true);
     old.save_position(book_id(), 2, true).unwrap();

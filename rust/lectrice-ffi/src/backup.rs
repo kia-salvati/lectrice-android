@@ -114,6 +114,10 @@ pub struct RestoreReportRecord {
     pub bookmarks_left_out: u32,
     /// Notes of books that wait, for which there was no room. Their bookmarks are kept.
     pub notes_left_out: u32,
+    /// Notes that were here and gave way to a different one of the backup, changed later, at the same bookmark.
+    pub notes_replaced: u32,
+    /// Notes of the backup that gave way to a different one here.
+    pub notes_not_used: u32,
     pub open_book_kept_place: bool,
     /// For Kotlin to use; `None` when they weren't asked for.
     pub settings: Option<BackupSettingsRecord>,
@@ -131,6 +135,8 @@ impl From<RestoreReport> for RestoreReportRecord {
             books_failed: to_u32(report.books_failed),
             bookmarks_left_out: to_u32(report.bookmarks_left_out),
             notes_left_out: to_u32(report.notes_left_out),
+            notes_replaced: to_u32(report.notes_replaced),
+            notes_not_used: to_u32(report.notes_not_used),
             open_book_kept_place: report.open_book_kept_place,
             settings: report.settings.map(BackupSettingsRecord::from),
         }
@@ -156,7 +162,7 @@ impl LectriceCore {
         Ok(self.services().library.inspect_backup.run(&self.context(), bytes)?.into())
     }
 
-    /// Joins the backup with the library and deletes nothing; twice is the same as once. `open_book`: its place stays under the listener.
+    /// Joins the backup with the library; of two different notes at one bookmark the older one goes, and nothing else. Twice is the same as once. `open_book`: its place stays under the listener.
     pub fn restore_backup(&self, bytes: Vec<u8>, with_settings: bool, open_book: Option<String>) -> CoreResult<RestoreReportRecord> {
         let open_book = open_book.map(|id| DocumentId::parse(&id)).transpose()?;
         Ok(self.services().library.restore_backup.run(&self.context(), RestoreBackupArgs { bytes, with_settings, open_book })?.into())

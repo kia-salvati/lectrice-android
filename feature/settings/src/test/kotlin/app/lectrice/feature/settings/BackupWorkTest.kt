@@ -246,7 +246,7 @@ class BackupWorkTest {
 
 private val SUMMARY = BackupSummary(1_700_000_000, BackupDevice.Computer, 5, 7, 0, 0, hasSettings = true)
 private val RESTORED = BackupSettings(readFootnotes = true)
-private val REPORT = RestoreReport(5, 0, 7, 0, 0, 0, 0, 0, 0, openBookKeptPlace = true, settings = null)
+private val REPORT = RestoreReport(5, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, openBookKeptPlace = true, settings = null)
 
 private class FakeBackups : BackupRepository {
     var failure: ErrorName? = null
