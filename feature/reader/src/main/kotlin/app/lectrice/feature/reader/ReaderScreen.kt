@@ -581,7 +581,10 @@ private fun keptNoteSaver(actions: NoteActions) = Saver<State<NoteDraft?>, Array
 @Composable
 private fun NoteOutOfSight(actions: NoteActions) {
     val activity = LocalActivity.current
-    LifecycleStartEffect(actions) { onStopOrDispose { if (activity?.isChangingConfigurations != true) actions.noteOutOfSight() } }
+    LifecycleStartEffect(actions) {
+        actions.noteInSight()
+        onStopOrDispose { if (activity?.isChangingConfigurations != true) actions.noteOutOfSight() }
+    }
 }
 
 /** In the Listen view and in its sheets, which can be over the lock screen. */

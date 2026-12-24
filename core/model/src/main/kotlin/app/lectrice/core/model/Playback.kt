@@ -113,8 +113,11 @@ interface PlaybackController {
     /** The note is written: reading goes on if it had to wait, unless somebody pressed play or pause meanwhile or moved in the book. */
     fun goOnAfterNote()
 
-    /** The app is out of sight with the note open: reading doesn't go on by itself any more, except after a phone call. */
+    /** The app is out of sight with the note open: after more than a short look elsewhere, reading doesn't go on by itself any more. */
     fun noteOutOfSight()
+
+    /** The app is seen again. */
+    fun noteInSight()
 
     /** The book was left with the note open: reading doesn't go on by itself any more. */
     fun forgetNote()

@@ -113,7 +113,7 @@ class Media3PlaybackController(
     private var audiobookMissing = false
     private var fileSpeedPercent = PERCENT
     private val sleep = SleepWatch(SentenceAtPlayer(), scope + Dispatchers.Main, SystemClock::elapsedRealtime) { timer -> mutable.update { it.copy(sleep = timer) } }
-    private val notePause = NotePause(ReadingPlayer())
+    private val notePause = NotePause(ReadingPlayer(), SystemClock::elapsedRealtime)
     private var statsJob: Job? = null
     private var controllerFuture: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
 
@@ -311,6 +311,8 @@ class Media3PlaybackController(
     override fun goOnAfterNote() = onMain { notePause.onWritten() }
 
     override fun noteOutOfSight() = onMain { notePause.onOutOfSight() }
+
+    override fun noteInSight() = onMain { notePause.onInSight() }
 
     override fun forgetNote() = onMain { notePause.forget() }
 
@@ -614,8 +616,9 @@ class Media3PlaybackController(
             publish()
         }
 
-        /** A phone call is over, and the player goes on by itself. */
+        /** A phone call begins, or it is over and the player goes on by itself. */
         override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+            if (playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS) notePause.onSoundAway()
             if (playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) return
             if (player.playWhenReady) stepBackAfterPause() else notePause.onSoundBack()
         }

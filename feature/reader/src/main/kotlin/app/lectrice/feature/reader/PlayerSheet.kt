@@ -127,7 +127,7 @@ internal fun PlayerSheet(
 }
 
 /**
- * With the chapters, Find and the speed in view, also on a phone on its side, where that is all of the sheet. Of the [room] there is, not
+ * With Chapters and Find in view, also on a phone on its side, where that is as high as the sheet can be. Of the [room] there is, not
  * of Compose's window size: that can still be the one from before the phone was turned.
  */
 internal fun halfHeight(room: Dp): Dp = (room * HALF_SHARE).coerceIn(HALF_MIN, HALF_MAX)

@@ -57,16 +57,52 @@ class NotesTest {
     }
 
     @Test
-    fun `a call that hides the app doesn't end the waiting, leaving it later does`() {
+    fun `a call that hides the app doesn't end the waiting`() {
         val player = FakeReading(isPlaying = true)
         player.notePause.onWriting()
-        player.isSoundAway = true
-        player.happens("background")
-        player.isSoundAway = false
-        player.notePause.onSoundBack()
+        player.call { player.isAway(3_600_000) }
         assertEquals("the note is still open", false, player.isPlaying)
         player.notePause.onWritten()
         assertEquals(true, player.isPlaying)
+    }
+
+    @Test
+    fun `after a short look at another app it goes on, after a longer one it stays paused`() {
+        for ((awayMs, goesOn) in listOf(3_000L to true, NotePause.SHORT_LOOK_MS to true, NotePause.SHORT_LOOK_MS + 1 to false)) {
+            val player = FakeReading(isPlaying = true)
+            player.notePause.onWriting()
+            repeat(2) { player.isAway(awayMs) }
+            assertEquals("the note is still open", false, player.isPlaying)
+            player.notePause.onWritten()
+            assertEquals("$awayMs ms", goesOn, player.isPlaying)
+        }
+    }
+
+    @Test
+    fun `whatever is decided during a short look counts`() {
+        for (decision in listOf("pause", "soundLost", "step")) {
+            val player = FakeReading(isPlaying = true)
+            player.notePause.onWriting()
+            player.isAway(3_000) { player.happens(decision) }
+            player.notePause.onWritten()
+            assertEquals(decision, false, player.isPlaying)
+        }
+    }
+
+    @Test
+    fun `the time of a call doesn't count, the time before and after it does`() {
+        val short = NotePause.SHORT_LOOK_MS
+        val long = short + 1
+        for ((beforeMs, afterMs, goesOn) in listOf(Triple(short, short, true), Triple(long, 0L, false), Triple(0L, long, false))) {
+            val player = FakeReading(isPlaying = true)
+            player.notePause.onWriting()
+            player.isAway(beforeMs) {
+                player.call { player.nowMs += 3_600_000 }
+                player.nowMs += afterMs
+            }
+            player.notePause.onWritten()
+            assertEquals("$beforeMs ms before the call, $afterMs ms after it", goesOn, player.isPlaying)
+        }
     }
 
     @Test
@@ -88,7 +124,8 @@ class NotesTest {
     /** Tells [notePause] what the real player tells it. */
     private class FakeReading(override var isPlaying: Boolean) : PausingPlayer {
         override var isSoundAway = false
-        val notePause = NotePause(this)
+        var nowMs = 5_000L
+        val notePause = NotePause(this) { nowMs }
 
         override fun pause() {
             isPlaying = false
@@ -97,6 +134,22 @@ class NotesTest {
         override fun play() {
             notePause.forget()
             isPlaying = true
+        }
+
+        /** In another app for [ms], and then [meanwhile]. */
+        fun isAway(ms: Long, meanwhile: () -> Unit = {}) {
+            notePause.onOutOfSight()
+            nowMs += ms
+            meanwhile()
+            notePause.onInSight()
+        }
+
+        fun call(meanwhile: () -> Unit) {
+            isSoundAway = true
+            notePause.onSoundAway()
+            meanwhile()
+            isSoundAway = false
+            notePause.onSoundBack()
         }
 
         fun happens(what: String) {
@@ -109,7 +162,8 @@ class NotesTest {
                     isPlaying = false
                 }
                 "step", "jump" -> notePause.forget()
-                "background" -> notePause.onOutOfSight()
+                // For longer than a look elsewhere.
+                "background" -> isAway(NotePause.SHORT_LOOK_MS + 1)
                 else -> error("unknown: $what")
             }
         }

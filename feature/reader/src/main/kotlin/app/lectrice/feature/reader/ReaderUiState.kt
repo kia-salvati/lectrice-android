@@ -389,6 +389,7 @@ interface NoteActions {
     fun removeNotedBookmark()
     /** The app is out of sight with the sheet open. */
     fun noteOutOfSight()
+    fun noteInSight()
     /** What is open, with what is typed by now: for the field as it comes up, and to outlive the process. */
     fun keptNote(): NoteDraft?
     fun restoreNote(kept: NoteDraft)
