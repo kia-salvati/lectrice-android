@@ -1,6 +1,6 @@
 package app.lectrice.core.model
 
-/** A title's own number and the rest: "Chapter 4 Structured Programming" → number "4", name "Structured Programming". */
+/** A title's own number and the rest: "Chapter 4 Steady Harbours" → number "4", name "Steady Harbours". */
 data class ChapterLabel(val number: String?, val name: String)
 
 /** Where a sentence is in the book, as indexes into the flat TOC. The last of [path] is the current entry. */
@@ -11,7 +11,7 @@ object Toc {
     /** "Chapter 4 …", "Chapter 2. …", "Ch. IV …": the word, a number (digits or roman), optional "." or ":". */
     private val CHAPTER_WORD_RE = Regex("""^(?:chapter|ch\.)\s+(\d+|[ivxlc]+)\b[.:]?\s*(.*)$""", RegexOption.IGNORE_CASE)
 
-    /** "4: Working with Pods", "1. Introduction". "20 Popular …" (no mark) is not a chapter. */
+    /** "4: Working with Lamps", "1. Introduction". "20 Popular …" (no mark) is not a chapter. */
     private val NUMBERED_TITLE_RE = Regex("""^(\d+)[.:]\s+(.*)$""")
 
     fun chapterLabel(title: String): ChapterLabel {

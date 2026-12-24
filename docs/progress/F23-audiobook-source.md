@@ -61,7 +61,7 @@ Compose brief: `docs/2026-11-13-audiobook-source-ui-brief.md`; Fable's notes: `F
 
 ## Security pass 2 (2026-11-13)
 
-Report: `../lectrice/docs/security/2026-11-13-security-review.md` §8; spec §3.9. The core checks box sizes and the
+Spec §3.9. The core checks box sizes and the
 map's values (`LectriceMap::check`); "Open with" / "Share" asks first, then copies the file (≤ 2 GB) and matches the
 copy (`AudiobookRepository.import(uri, fromAnotherApp)`); the slicer decodes AAC only, at most 10 min per sentence.
 

@@ -1,6 +1,6 @@
 # M2 fixes · UI brief for Fable (2026-10-26, Opus)
 
-Source: the S10+ device report `~/Desktop/lectrice-android-builds/m2-2026-10-26/S10-checks.md` (screens in `screens/`).
+Source: the S10+ device report `m2-2026-10-26/S10-checks.md` (screens in `screens/`).
 Design reference: `../lectrice/design/2026-10-23-android-quiet-v2.html`. Only the changes below; no new options, no
 other restyling. Logic is done by Opus; you only change composables, icons and strings.
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Benches model bundles × core policies on one phone, one combination per step, in the order given:
 #   spike/run-variants.sh <serial> <threads> <bundle:cores> [<bundle:cores> ...]
-#   e.g. spike/run-variants.sh R58M23PXZYM 4 fp32:all fp32:big small:big small:all
+#   e.g. spike/run-variants.sh <serial> 4 fp32:all fp32:big small:big small:all
 # Bundles: fp32, int8, small, fast (push small/fast first with push-model.sh). Cores: all, big or a CPU list.
 # Samples `dumpsys meminfo` every MEMINFO_EVERY_S into the out dir, stops if the app leaves the foreground, and pulls the
 # results at the end. OUT=<dir> picks the out dir; SKIP_START=1 keeps the running app session.

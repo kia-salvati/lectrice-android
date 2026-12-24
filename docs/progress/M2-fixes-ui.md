@@ -1,6 +1,6 @@
 # M2 fixes · UI (Fable, 2026-10-26)
 
-Brief: `docs/2026-10-26-m2-fixes-ui-brief.md`. Source: the S10+ report `~/Desktop/lectrice-android-builds/m2-2026-10-26/S10-checks.md`.
+Brief: `docs/2026-10-26-m2-fixes-ui-brief.md`. Source: the S10+ report `m2-2026-10-26/S10-checks.md`.
 Only composables, icons and strings changed; nothing in the brief's "Don't touch" list was touched (in `Pill.kt` only
 `rememberPillStatus`; in `SettingsScreen.kt` `VoiceSheet` plus its one call site on the old line 114).
 

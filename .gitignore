@@ -37,3 +37,6 @@ keystore.properties
 /native/downloads/
 /native/lib/
 **/jniLibs/
+
+# Working notes stay on the maintainer's computer
+/CLAUDE.md

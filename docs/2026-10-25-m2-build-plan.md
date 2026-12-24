@@ -38,7 +38,7 @@ imports and its tests run on the JVM):
 Rust: `rust/lectrice-ffi` grows the real API (spec §5.2 + file 19) and an Android composition root; the uniffi bindings are
 generated into `core:data`.
 
-**Design split (CLAUDE.md):** Opus writes the architecture, data, playback, ViewModels and the UI state contracts, and a
+**Design split:** Opus writes the architecture, data, playback, ViewModels and the UI state contracts, and a
 build brief per screen; **Fable writes the Compose UI** (design system components and screens) from that brief, against the
 state classes. Opus reviews and wires.
 
@@ -126,14 +126,14 @@ tablets (640 dp column). GitHub Actions release workflow is **written but not ru
 
 ## 3. Test data rule
 
-Every test document is invented (generated text or the mockup's "The Long Book"). Real-book checks read `~/Desktop/*.pdf`
+Every test document is invented (generated text or the mockup's "The Long Book"). Real-book checks read local PDFs
 pushed to the phone, are skipped when missing, and log ids/counts only.
 
-## 4. Builds on this laptop
+## 4. Builds
 
 Every heavy build runs as `flock ~/.cache/lectrice-heavy-build.lock …`, Gradle with `-Xmx2g --max-workers=2`
 (`-Dorg.gradle.jvmargs=-Xmx2g`), one at a time. Maven Central through `-Plectrice.mavenCentralMirror=
-https://maven.aliyun.com/repository/central` when `repo1.maven.org` is blocked (signatures still checked).
+https://maven.aliyun.com/repository/central` when `repo1.maven.org` can't be reached (signatures still checked).
 
 ## 5. Dependencies added (each with its reason)
 

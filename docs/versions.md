@@ -56,9 +56,9 @@ plus `PATH` for the JDK, cmdline-tools and platform-tools.
 
 All four `.so` files and our `liblectrice_ffi.so` have 16 KB (`0x4000`) aligned LOAD segments.
 
-## Mirrors used (this network)
+## Mirrors used
 
-- **Google Maven** (`maven.google.com` / `dl.google.com`) answers 404 to every artifact here. The Google groups
+- **Google Maven** (`maven.google.com` / `dl.google.com`) can't be reached from every network. The Google groups
   (`com.android.*`, `androidx.*`, `com.google.*`) come from **`https://maven.aliyun.com/repository/google`**, set in the
   gitignored `local.properties` as `lectrice.googleMavenMirror`. Without that key the build uses `google()`.
   Every downloaded file is listed in `gradle/verification-metadata.xml` with its SHA-256, and the PGP signature is
@@ -66,6 +66,6 @@ All four `.so` files and our `liblectrice_ffi.so` have 16 KB (`0x4000`) aligned 
   Media3 and AGP are signed with Google's key `EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796` ("Google Inc. (Linux Packages
   Signing Authority)", looked up on keyserver.ubuntu.com). 63 files have no signature (mostly POM/module files and a few
   old AndroidX artifacts); for those the SHA-256 recorded on the first download is trust-on-first-use from the mirror.
-- **Maven Central** through `https://repo1.maven.org/maven2/` (official host) instead of `repo.maven.apache.org`, which
-  this network blocks. Not a mirror.
+- **Maven Central** through `https://repo1.maven.org/maven2/` (official host) instead of `repo.maven.apache.org`.
+  Not a mirror.
 - No SDK mirror was needed in this step.

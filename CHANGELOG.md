@@ -4,7 +4,7 @@ What changed in Lectrice for Android, in plain words. Versions follow [Semantic 
 minor version can change saved data. The cleaning of PDFs is made in the shared core: its
 [changelog](https://github.com/kia-salvati/lectrice/blob/main/CHANGELOG.md) has the details.
 
-## [0.2.0] - not released yet
+## [0.2.0] - 2026-12-24
 
 Uses the core 0.5.0.
 
@@ -38,7 +38,7 @@ Uses the core 0.5.0.
 - Changing the voice or what is read aloud no longer starts the sentence again.
 - Large letters on narrow phones: buttons and names no longer run into each other.
 
-### From the test on a real Windows PC
+### The newest parts
 - **Notes on bookmarks:** up to 1,000 characters with their line breaks. The first press on Bookmark saves the sentence and offers "Add a note"; another press opens the note, also from the menu
   of a held sentence and in the list. A press never deletes, and what was changed or deleted can be undone for 8 seconds.
 - **Reading waits while you write a note** and then goes on, also after a phone call.

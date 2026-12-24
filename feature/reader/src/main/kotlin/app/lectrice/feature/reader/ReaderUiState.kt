@@ -286,14 +286,14 @@ data class ReaderUiState(
 
 /** The player sheet's computer-helper row and the pill's `computer` mark (file 24 §11.2, design option A). */
 data class HelperLineUi(
-    /** "Making audio on Kia's laptop · 12 min ready", "Kia's laptop is busy · 22 min ready", "Looking for Kia's laptop…",
+    /** "Making audio on Sam's laptop · 12 min ready", "Sam's laptop is busy · 22 min ready", "Looking for Sam's laptop…",
      *  "Computer not reachable · 24 min ready", or a Needs-attention text. */
     val text: String,
     /** The row shows this text in `warnFg` with a "Fix" button instead of the chevron. */
     val needsAttention: Boolean,
     /** The pill shows the 16 dp `computer` mark (Connected or Busy only). */
     val pillMark: Boolean,
-    /** TalkBack addition for the pill: ", audio from Kia's laptop". */
+    /** TalkBack addition for the pill: ", audio from Sam's laptop". */
     val pillSpoken: String?,
 )
 

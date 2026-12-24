@@ -23,7 +23,7 @@ data class SettingsUiState(
     /** "Version 0.2.0 · core 0.5.0" */
     val versionLine: String = "",
     val voiceSample: VoiceSampleState = VoiceSampleState(),
-    /** File 24 §11.1: "Off" / "Kia's laptop · connected" / "Kia's laptop · not reachable". */
+    /** File 24 §11.1: "Off" / "Sam's laptop · connected" / "Sam's laptop · not reachable". */
     val helperSummary: String = "Off",
 )
 

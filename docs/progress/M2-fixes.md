@@ -1,6 +1,6 @@
 # M2 fixes · bugs from the S10+ device checks (2026-10-26, Opus + Fable)
 
-Report: `~/Desktop/lectrice-android-builds/m2-2026-10-26/S10-checks.md`. Branch `feature/app-m2` (uncommitted); core
+Report: `m2-2026-10-26/S10-checks.md`. Branch `feature/app-m2` (uncommitted); core
 worktree `../lectrice-core-android` (`feature/core-android`, uncommitted). UI brief for Fable:
 `docs/2026-10-26-m2-fixes-ui-brief.md`; Fable's notes: `docs/progress/M2-fixes-ui.md`. No phone was used.
 
@@ -109,7 +109,7 @@ worktree `../lectrice-core-android` (`feature/core-android`, uncommitted). UI br
   `manageSpaceActivity="app.lectrice.ManageSpaceActivity"` and the `MediaButtonReceiver`.
 
 ## APKs
-- `~/Desktop/lectrice-android-builds/m2-fixes-2026-10-26/app-debug.apk` and `app-release.apk` (+ `SHA256SUMS`).
+- `m2-fixes-2026-10-26/app-debug.apk` and `app-release.apk` (+ `SHA256SUMS`).
 
 ## Not fixed / left as is
 - **B9** slider drag didn't seek: unconfirmed (synthetic `adb input swipe`); recheck by hand first.

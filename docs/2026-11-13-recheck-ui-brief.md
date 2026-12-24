@@ -11,7 +11,7 @@ scrollbars, 48 dp touch targets).
 ## P1 · Content scrolls under the status bar icons (Settings, Voice model page, Storage, Licenses, S1–S4)
 On these pages the `TopBar` (`core/designsystem/.../Components.kt`, `statusBarsPadding()` inside it) scrolls away with
 the content, so text then runs under the clock and battery icons (screens: `small-13-settings-lower.png`,
-`small-15-model-page-bottom.png` in `~/Desktop/lectrice-android-builds/2026-11-13-recheck/screens/`).
+`small-15-model-page-bottom.png` in `2026-11-13-recheck/screens/`).
 
 Build:
 1. In `core/designsystem/.../Components.kt` add

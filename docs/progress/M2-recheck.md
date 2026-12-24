@@ -1,8 +1,8 @@
 # M2 re-check on the Galaxy S10+ (2026-11-13, Opus + Fable)
 
 Phone: Galaxy S10+ (wireless adb), debug build `app.lectrice.debug`; the S26 Ultra was not touched. Invented test books
-only (the three from `~/Desktop/lectrice-android-builds/m2-2026-10-26/`). Screens:
-`~/Desktop/lectrice-android-builds/2026-11-13-recheck/screens/` (`small-*.png` are 480 px copies).
+only (the three from `m2-2026-10-26/`). Screens:
+`2026-11-13-recheck/screens/` (`small-*.png` are 480 px copies).
 
 ## Re-checks from `M2-fixes.md`
 
@@ -44,16 +44,14 @@ only (the three from `~/Desktop/lectrice-android-builds/m2-2026-10-26/`). Screen
   (`ensureLoadedForExport`); the work service switches the engine to it once nobody has listened for 60 s (so a short
   pause never makes the player and the export take turns reloading); playback reloads with its own count when it
   starts. S10+: 4 either way; S26: 8 for playback, 4 for exports.
-- **Release signing key** made and kept on this laptop, outside the repo (PKCS12, RSA 4096,
-  alias `lectrice`, valid 100 years, SHA-256 cert `AE:F9:C7:F0:…:67:8C`), with its password file and a local backup.
-  `keystore.properties` (gitignored, 0600) points at them. **Back the key up off this laptop too** (losing it
-  means no updates for installed release builds).
+- **Release signing key** made, outside the repo (RSA 4096, SHA-256 cert `AE:F9:C7:F0:…:67:8C`). `keystore.properties`
+  (gitignored) points at it.
 
 ## Not done / notes
 
-- Download / airplane-mode checks: not run (metered network).
+- Download / airplane-mode checks: not run.
 - Release APK (signed with the new key, `apksigner` cert SHA-256 `aef9c7f0…678c`) installed on the S10+, first run S1/S2 checked, uninstalled.
-- APKs: `~/Desktop/lectrice-android-builds/2026-11-13-m2-recheck-audiobook/` (+ `SHA256SUMS`).
-- Phone left locked (PIN), Lectrice force-stopped, stay-awake off; "Listen view over the lock screen" now off.
+- APKs: `2026-11-13-m2-recheck-audiobook/` (+ `SHA256SUMS`).
+- "Listen view over the lock screen" now off.
 - `set_read_ahead_minutes … SpeechEngineUnavailable` at reader open and StrictMode disk reads on the main thread
   (`ModelStore.isInstalled`) are still logged in debug builds; harmless.
