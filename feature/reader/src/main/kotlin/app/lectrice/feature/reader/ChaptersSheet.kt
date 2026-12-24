@@ -217,7 +217,7 @@ private fun BookmarkLine(row: BookmarkRow, onPick: () -> Unit, onNote: () -> Uni
                 if (row.note == null) {
                     Text(words, style = LectriceTheme.type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 } else {
-                    Text(row.note, style = LectriceTheme.type.rowTitle.copy(textDirection = TextDirection.Content), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(row.note, style = LectriceTheme.type.rowTitle.copy(fontWeight = FontWeight.SemiBold, textDirection = TextDirection.Content), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(words, style = LectriceTheme.type.bodyS, color = c.fg2, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }

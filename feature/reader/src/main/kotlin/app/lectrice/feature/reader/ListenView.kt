@@ -203,6 +203,7 @@ internal fun ListenView(
                         bookTitle = listen.bookTitle,
                         title = listen.title,
                         bookmark = state.bookmark,
+                        takesFocus = !isCovered,
                         alpha = contentAlpha,
                         onBookmark = { state.currentSentenceId?.let { handlers.onBookmark(it, state.bookmark) } },
                         onBack = handlers.onClose,
@@ -259,10 +260,11 @@ internal fun ListenView(
 }
 
 @Composable
-private fun ListenTopBar(bookTitle: String, title: String, bookmark: BookmarkState, alpha: Float, onBookmark: () -> Unit, onBack: () -> Unit, onDrag: (Float) -> Unit, onRelease: (velocity: Float) -> Unit) {
+private fun ListenTopBar(bookTitle: String, title: String, bookmark: BookmarkState, takesFocus: Boolean, alpha: Float, onBookmark: () -> Unit, onBack: () -> Unit, onDrag: (Float) -> Unit, onRelease: (velocity: Float) -> Unit) {
     val c = LectriceTheme.colors
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    // A turned phone builds the bar anew, also under a sheet in whose field somebody writes.
+    LaunchedEffect(Unit) { if (takesFocus) runCatching { focus.requestFocus() } }
     Row(
         Modifier
             .fillMaxWidth()

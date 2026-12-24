@@ -43,7 +43,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -59,12 +58,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.lectrice.core.designsystem.BesideOrStacked
 import app.lectrice.core.designsystem.BottomSheet
-import app.lectrice.core.designsystem.LOW_ROOM
 import app.lectrice.core.designsystem.LectriceIcon
 import app.lectrice.core.designsystem.LectriceIconButton
 import app.lectrice.core.designsystem.LectriceIcons
 import app.lectrice.core.designsystem.LectriceTextButton
 import app.lectrice.core.designsystem.LectriceTheme
+import app.lectrice.core.designsystem.LocalSheetIsLow
 import app.lectrice.core.designsystem.PrimaryButton
 import app.lectrice.core.designsystem.Text
 import app.lectrice.core.model.NoteText
@@ -75,14 +74,12 @@ import app.lectrice.core.model.NoteText
  */
 @Composable
 internal fun NoteSheet(note: NoteUi, actions: NoteActions) {
-    val density = LocalDensity.current
-    val room = with(density) { (LocalWindowInfo.current.containerSize.height - WindowInsets.ime.getBottom(density)).toDp() }
-    val isLow = room < LOW_ROOM
-    val isLarge = density.fontScale >= LARGE_FONT_SCALE
+    val isLarge = LocalDensity.current.fontScale >= LARGE_FONT_SCALE
     // Another opening is another sheet: the one before has slid down already.
     key(note.sentenceId, note.opening) {
         BackHandler(onBack = actions::closeNote)
         BottomSheet(actions::closeNote, contentDescription = stringResource(R.string.note_sheet_a11y, note.pageLabel), aboveKeyboard = true) {
+            val isLow = LocalSheetIsLow.current
             Row(
                 Modifier.weight(1f, fill = false).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(horizontal = LectriceTheme.space.l),
                 horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.s),
