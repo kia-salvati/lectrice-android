@@ -482,7 +482,7 @@ Spec: main repo, `docs/2026-12-24-reader-buttons-and-notes-spec.md`, option A ev
 - **A note replaces the name** in the bindings, the repository, the list, the menus and the texts about backups. The core reads a `name` of the older test builds as the note, also from their backups.
   The limit comes from the core (`max_note_chars`).
 - **One rule for every Bookmark button** (player sheet, Listen view, menu of a held sentence): the first press saves, the next one opens the sheet. "Remove bookmark" is in the sheet and the menu; the list keeps "Delete" with its line.
-- **Saving:** 2 s after the last letter, when the app goes out of sight, and with every way of closing. When that isn't possible, the sheet comes back up with the text and the reason. "Remove bookmark" always leads out.
+- **Saving:** every 2 s while something new is typed, when the app goes out of sight, and with every way of closing. When that isn't possible, the sheet comes back up with the text and the reason. "Remove bookmark" always leads out.
 - **The field keeps its text itself.** `NoteWriter` knows it, too; the screen's state doesn't, so a letter doesn't draw the reader again. At the moment Android saves the screen, the text is asked for (`KeepNote`).
 
 **No note gets lost** (after the review of the notes)
@@ -500,7 +500,7 @@ Spec: main repo, `docs/2026-12-24-reader-buttons-and-notes-spec.md`, option A ev
 **Reading waits.** The player does it, not the screen, because Play and Pause also come from the lock screen, the notification, headsets and cars.
 - Whatever somebody else decides ends the waiting: play, pause (also one that arrives while nothing plays), next, a jump, another app that takes the sound for good, a headset that is pulled out.
 - **A phone call** doesn't end it, also when its screen hides the app. A note that is closed during the call goes on when the call is over; started at once, it would speak into the call.
-- Out of sight for any other reason: it stays paused, as on the page.
+- Out of sight for any other reason: after up to 2 minutes (`NotePause.SHORT_LOOK_MS`, without the time of a call) reading still goes on when the note is closed. After more it stays paused.
 - An ordinary pause otherwise: the sleep timer stands still, and after 5 minutes the step back applies.
 
 **Over the lock screen** a bookmark can be set and that taken back. Everything that reads or writes a note asks to unlock first, "Add a note" and the other Undos as well. With the sheet open the window goes behind the lock screen, and the sheet isn't
@@ -544,3 +544,30 @@ The call was a second sound with a call's kind of audio focus, not a call; the f
 full, the export page while an export waits, a transfer between two phones.
 
 Gates: 432 JVM tests, `lectrice-ffi` tests (26), clippy, fmt, lint (0 errors) in every module touched, `check-transfer-rules.sh`. The APK names one core, `lectrice-core-features` at `f78254c`.
+
+## After test round 15 on the phone (2026-12-25)
+
+**P15-1, the sheet after a turn.** The player sheet took its half height from Compose's window size, and that stays the one from before the last turn. Measured on the build of round 15: 1008 px high after the phone was upright again, which is
+70 % of the 1440 px it had on its side, and so every time until the app was ended. `BottomSheet` now gives the half height the room it has itself (`halfHeight`), and nothing in the app asks for the window size any more.
+It is at least 480 dp. On its side the wrong size had hidden another fault: with the right one the sheet stopped at 70 % of 411 dp, without Chapters, as it already did when the app was started on its side.
+
+| Depends on it | Same rule? | Now |
+|---|---|---|
+| The player sheet, from the reader and the Listen view | yes, the only one with a height of its own | fixed |
+| Default voice (half of the sheet's own height), all other sheets (as high as their content or the room) | no window size in them | untouched, looked at |
+
+**P15-2, a note and another app.** Going out of sight ended the waiting at once. Now it is counted: after up to **2 minutes** (`NotePause.SHORT_LOOK_MS`) "Done" goes on reading, after more it stays paused. Long enough to look something up; later nobody
+expects the phone to speak. As before, play, pause, a jump, a pulled-out headset and another app that keeps the sound end the waiting. A call doesn't, and its time isn't counted. `background` in `note-resume.json` means the longer absence.
+
+**P15-3, typing without a pause.** Each letter put the saving off. Now the first letter after a save starts the 2 s, and the next ones don't move them.
+
+**P15-4, left as it is.** A note that was a bookmark's name in a test build has no time, and the core takes the other note only when it was *surely* changed later. Only test builds wrote such names, the rule is there so that no note is lost on a guess,
+and changing it would mean another core. The report after the restore says that a note wasn't used.
+
+**Seen on the Galaxy S10+** (debug app, invented book, volume 0; the app's data was put aside before and back afterwards)
+- **P15-1:** the player sheet opened upright, on each side and upright again, turned while open, and with the app started on its side: the same height every time the phone is upright (67 %), all of the sheet on its side. At 411 dp, and at 360 dp with
+  200 % letters. There, on its side, Chapters and Find need a scroll, because the title fills the room. Every other sheet of the reader, the Listen view and Settings has the same height before and after the turns.
+- **P15-2:** goes on after 3 s in another app, 5 s at home and a look at the notifications; stays paused after 130 s, and when play and pause were pressed in the other app.
+- **P15-3:** 52 letters in 7.6 s and 78 in 3.8 s, each followed by a force-stop: the last 1.5 and 1.6 s were missing. On the build before, none of the 52 letters was kept.
+
+Gates: 436 JVM tests, lint (0 errors) in every module touched, `check-transfer-rules.sh`. No Rust was touched, here or in the core.
