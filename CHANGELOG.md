@@ -39,12 +39,14 @@ Uses the core 0.5.0.
 - Large letters on narrow phones: buttons and names no longer run into each other.
 
 ### From the test on a real Windows PC
-<!-- TO FILL IN before the release: exports that wait behind other books, chapter titles cut in two. -->
 - **Notes on bookmarks:** up to 1,000 characters with their line breaks. The first press on Bookmark saves the sentence and offers "Add a note"; another press opens the note, also from the menu
   of a held sentence and in the list. A press never deletes, and what was changed or deleted can be undone for 8 seconds.
-- **Reading waits while you write a note** and then goes on, also after a phone call. What you typed stays when the phone is turned, the app is ended, or the phone is full.
-- **Find** also finds words in your notes, and a backup holds them. Where a note is different on both sides, the one changed later stays.
+- **Reading waits while you write a note** and then goes on, also after a phone call.
+- **No note gets lost** when the phone is turned, the app is ended, another app opens a file, or the phone is full: a note that couldn't be saved is kept and tried again.
+- **Find** also finds words in your notes, and a backup holds them. Where a note is different on both sides, the one changed later stays, and the report says how many gave way.
 - **Over the lock screen** a bookmark can be set. Notes are shown and written only after unlocking. A note is never read aloud, exported or written to a log.
+- **An export that waits because you are listening says so,** and its time left no longer counts the waiting.
+- **A chapter title that the end of a page cut in two** is one entry in the list of chapters.
 
 ### Safety
 - Stricter checks of PDFs, audiobook files, backups and files from other apps. Please update the desktop app, too.

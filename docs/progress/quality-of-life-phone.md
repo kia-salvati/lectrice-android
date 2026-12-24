@@ -515,4 +515,11 @@ book's own text is.
 - An answer of the core to an older change of a bookmark no longer hides a newer one. After a refused change the list counts as unknown until it was read again.
 - TalkBack: a sentence with a bookmark has three actions, so whole sentences are counted now, up to Android's limit for one paragraph.
 
+- The Listen view took the focus when the phone was turned, also under a sheet, so the keyboard closed and letters were lost. Now only when nothing covers it; the same for the search field over it.
+- A text with half an emoji, from a broken paste or a query cut at 200 characters, ended the app: the bindings can't hand it over. It is an ordinary `RequestInvalid` now, and a note leaves the half out.
+
+**Backup.** A restore keeps the note that was changed later. `notes_replaced` and `notes_not_used` have a line each in the report, and the question no longer says "Nothing is deleted".
+
+**Exports.** `waiting_for_other_speech` of the core is in the bindings. The export page and the notification say that the export waits, as they do for another voice model (`AudioExport.isWaiting`).
+
 **N6:** the core finds the words in the notes. They stand between the chapters and the text, and a saved change searches again.
