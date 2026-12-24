@@ -307,6 +307,26 @@ class NoteWriterTest {
     }
 
     @Test
+    fun `Undo of a press takes away only what the press made`() = runTest {
+        val book = book()
+        core.stored[2] = Bookmark(2, 1, "From elsewhere")
+        book.writer.press(2)
+        book.writer.undo()
+        settle()
+        assertEquals("From elsewhere", core.stored[2]?.note)
+        assertNull(book.message)
+        core.stored[3] = Bookmark(3, 1, "From elsewhere")
+        book.writer.press(3)
+        settle()
+        assertNull("nothing to undo", book.message)
+
+        book.writer.press(1)
+        book.writer.undo()
+        settle()
+        assertFalse(1 in core.stored)
+    }
+
+    @Test
     fun `a press before the bookmarks are read waits for them`() = runTest {
         val keeper = BookmarkKeeper("d", core, unsaved(), backgroundScope, {}, {})
         val writer = NoteWriter(keeper, backgroundScope, {}, {}, {})

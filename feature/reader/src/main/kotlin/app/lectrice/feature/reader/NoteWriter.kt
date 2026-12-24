@@ -2,6 +2,7 @@ package app.lectrice.feature.reader
 
 import app.lectrice.core.model.Bookmark
 import app.lectrice.core.model.BookmarkPress
+import app.lectrice.core.model.BookmarkState
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.NoteText
 import kotlinx.coroutines.CoroutineScope
@@ -74,6 +75,9 @@ internal class NoteWriter(
     private var draft: Draft? = null
     private var savingLater: Job? = null
     private var closing: Job? = null
+
+    /** The answer to the last press that saved a sentence. */
+    private var adding: Deferred<Boolean>? = null
     private val offer = Countdown(scope, elapsedMs) { state.update { it.copy(message = null) } }
 
     val isOpen: Boolean get() = draft != null
@@ -100,8 +104,10 @@ internal class NoteWriter(
         if (last is BookmarkMessage.Deleted && last.sentenceId == sentenceId) return undo()
         val message = BookmarkMessage.Added(sentenceId)
         show(message)
-        val isSaved = bookmarks.add(sentenceId)
-        scope.launch { if (!isSaved.await()) drop(message) }
+        val answer = bookmarks.add(sentenceId)
+        adding = answer
+        // The core had one with a note there, which the list didn't know: its Undo would take that note.
+        scope.launch { if (!answer.await() || bookmarks.stateAt(sentenceId) == BookmarkState.Noted) drop(message) }
     }
 
     /** With its note to read; with the cursor in the field where there is none yet, or one that isn't saved. */
@@ -236,10 +242,15 @@ internal class NoteWriter(
         val message = state.value.message ?: return
         drop(message)
         when (message) {
-            is BookmarkMessage.Added -> bookmarks.remove(message.sentenceId)
+            is BookmarkMessage.Added -> undoAdding(message.sentenceId)
             is BookmarkMessage.Deleted -> bringBack(message.bookmark) { show(message) }
             is BookmarkMessage.NoteSaved -> undoNote(message)
         }
+    }
+
+    /** Takes away only what the press made. */
+    private fun undoAdding(sentenceId: Int) {
+        scope.launch { if (adding?.await() == true && bookmarks.stateAt(sentenceId) == BookmarkState.Saved) bookmarks.remove(sentenceId) }
     }
 
     private fun undoNote(message: BookmarkMessage.NoteSaved) {

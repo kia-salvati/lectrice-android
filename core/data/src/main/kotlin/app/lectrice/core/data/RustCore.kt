@@ -138,6 +138,10 @@ class RustCore(private val context: Context, private val debug: Boolean) {
                 // Its message can quote the text the core worked on, and a cause would take it into the system's crash log.
                 Log.w(SCOPE, "$name failed", panic)
                 throw LectriceError(ErrorName.Internal)
+            } catch (error: CharacterCodingException) {
+                // Half an emoji in a text for the core. The bindings can't hand it over.
+                Log.w(SCOPE, "$name failed", error)
+                throw LectriceError(ErrorName.RequestInvalid, error)
             } finally {
                 Log.d(SCOPE, "$name ${(System.nanoTime() - started) / NANOS_PER_MS} ms")
             }

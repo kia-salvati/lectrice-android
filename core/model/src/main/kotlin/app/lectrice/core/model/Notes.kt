@@ -59,6 +59,11 @@ object NoteText {
     /** How many characters still fit, once that is little; else null. */
     fun roomLeft(text: String, maxChars: Int): Int? = (maxChars - length(text)).takeIf { it <= TOLD_BELOW }?.coerceAtLeast(0)
 
-    /** The note that a field stands for; an emptied one is none. */
-    fun toKeep(typed: String): String? = typed.takeIf(String::isNotBlank)
+    /** The note that a field stands for; an emptied one is none. Half an emoji, from a broken paste, would be refused with all of the note. */
+    fun toKeep(typed: String): String? = withoutHalves(typed).takeIf(String::isNotBlank)
+
+    private fun withoutHalves(text: String): String =
+        if (text.none(Char::isSurrogate)) text else text.codePoints().filter { it !in SURROGATES }.collect(::StringBuilder, StringBuilder::appendCodePoint, StringBuilder::append).toString()
+
+    private val SURROGATES = Char.MIN_SURROGATE.code..Char.MAX_SURROGATE.code
 }

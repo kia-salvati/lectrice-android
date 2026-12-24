@@ -24,4 +24,11 @@ class RustCoreErrorsTest {
         val error = assertThrows(LectriceError::class.java) { RustCore.function<Unit>("get_document") { throw CoreException.Failed("DocumentNotFound", 2001u, true, "") } }
         assertEquals(ErrorName.DocumentNotFound, error.name)
     }
+
+    /** The bindings throw it for half an emoji, which a broken paste or a cut text can hold. */
+    @Test
+    fun `a text that can't be handed over is an error with a name, too`() {
+        val error = assertThrows(LectriceError::class.java) { RustCore.function<Unit>("search_document") { Charsets.UTF_8.newEncoder().encode(java.nio.CharBuffer.wrap("lamp\uD83D")) } }
+        assertEquals(ErrorName.RequestInvalid, error.name)
+    }
 }

@@ -475,7 +475,7 @@ Spec: main repo, `docs/2026-12-24-reader-buttons-and-notes-spec.md`, option A ev
 | What a press does (`shared-cases/bookmark-press.json`), the note's text and its limit | `core:model`, `Notes.kt` |
 | Reading waits and goes on (`shared-cases/note-resume.json`) | `core:model`, `NotePause`; the player tells it what happens |
 | Which sheet is open, when it is saved, what Undo brings back | `NoteWriter` |
-| Notes whose reader went away before they were saved | `LeftNotes`, lives as long as the app |
+| Notes that aren't saved yet, over the end of the reader and of the app | `UnsavedNotes` (`core:model`), `ReservedNotesFile` (`core:data`) |
 | The sheet, the message | `NoteSheet`, `BookmarkMessageBar` |
 | What a locked phone may do | `ListeningGuard`, `ReaderUiState.showsOnlyListening` |
 
@@ -484,7 +484,18 @@ Spec: main repo, `docs/2026-12-24-reader-buttons-and-notes-spec.md`, option A ev
 - **One rule for every Bookmark button** (player sheet, Listen view, menu of a held sentence): the first press saves, the next one opens the sheet. "Remove bookmark" is in the sheet and the menu; the list keeps "Delete" with its line.
 - **Saving:** 2 s after the last letter, when the app goes out of sight, and with every way of closing. When that isn't possible, the sheet comes back up with the text and the reason. "Remove bookmark" always leads out.
 - **The field keeps its text itself.** `NoteWriter` knows it, too; the screen's state doesn't, so a letter doesn't draw the reader again. At the moment Android saves the screen, the text is asked for (`KeepNote`).
-- **A file from another app** can take the reader away with the sheet open. `LeftNotes` saves the note then; on a full phone the library says that it isn't saved, and its book opens with the sheet.
+
+**No note gets lost** (after the review of the notes)
+
+| Case | Now |
+|---|---|
+| A press on Bookmark while the list isn't read, couldn't be read, or a change is under way | The press waits for the list. Marking a sentence and giving it a note are two calls (`addBookmark`, `setNote`), and the first one never touches a note, in the core as well |
+| The core refuses a note, or the Undo of a removed bookmark | The note is kept until it is saved or its bookmark is removed, and its sheet comes up with it. A bookmark without a note gets its message or its line again |
+| The reader goes away with the sheet open, because another app sent a file | The changes of a book run in a lane that outlives the reader, and the next reader of the book waits for its end. If the note is refused, the library says so |
+| The phone is full and the app is ended | The unsaved notes are in two files in `noBackupFilesDir`, which take turns, so one that is cut off leaves the other. Their room (64 kB each) is taken at the first start and only written over later, because a full phone gives no new room |
+| Afterwards | Tried again when the app comes to the front, the library is shown or the book is opened. A note that was changed elsewhere meanwhile, by a backup, isn't written over: the sheet opens with the unsaved one, and Undo leads back |
+| Letters typed while a slow save runs | The last text wins: one change after the other, and the sheet closes only when nothing is left to save |
+
 
 **Reading waits.** The player does it, not the screen, because Play and Pause also come from the lock screen, the notification, headsets and cars.
 - Whatever somebody else decides ends the waiting: play, pause (also one that arrives while nothing plays), next, a jump, another app that takes the sound for good, a headset that is pulled out.
@@ -501,7 +512,7 @@ book's own text is.
 **Changed with it**
 - `BottomSheet` keeps its stop when its room changes. It went to the stop nearest to its old place, so a sheet that isn't of full height closed when the keyboard came up. The speed and sleep sheets have the same rule when the phone is turned.
 - `Countdown` came out of `BackOffer`: the time of the bookmark's message stands still, too, while it is covered.
-- An answer of the core to an older change of a bookmark no longer hides a newer one.
+- An answer of the core to an older change of a bookmark no longer hides a newer one. After a refused change the list counts as unknown until it was read again.
 - TalkBack: a sentence with a bookmark has three actions, so whole sentences are counted now, up to Android's limit for one paragraph.
 
 **N6:** the core finds the words in the notes. They stand between the chapters and the text, and a saved change searches again.

@@ -136,5 +136,6 @@ class NotesTest {
     @Test
     fun `an emptied field is no note`() {
         assertEquals(listOf(null, null, " a\n"), listOf("", " \n ", " a\n").map(NoteText::toKeep))
+        assertEquals("half an emoji goes, a whole one stays", listOf("a🐦b", null), listOf("a\uD83D🐦\uDC26b", "\uD83D").map(NoteText::toKeep))
     }
 }
