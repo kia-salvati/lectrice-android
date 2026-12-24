@@ -38,12 +38,15 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.lectrice.core.data.ForeignCalls
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.model.Document
 import app.lectrice.core.model.IncomingKind
 import app.lectrice.core.model.IncomingRules
 import app.lectrice.core.model.LibraryNotice
+import app.lectrice.core.model.ModelInstallState
 import app.lectrice.core.model.PlaybackStatus
+import app.lectrice.core.model.VoiceState
 import app.lectrice.core.model.suspendRunCatching
 import app.lectrice.feature.library.LibraryNavigation
 import app.lectrice.feature.library.LibraryScreen
@@ -67,18 +70,18 @@ import app.lectrice.feature.settings.ModelSetupNavigation
 import app.lectrice.feature.settings.ModelSetupViewModel
 import app.lectrice.feature.settings.SettingsNavigation
 import app.lectrice.feature.settings.SettingsScreen
+import app.lectrice.feature.settings.BackupPickers
 import app.lectrice.feature.settings.SettingsViewModel
 import app.lectrice.feature.settings.StorageNavigation
 import app.lectrice.feature.settings.StorageScreen
 import app.lectrice.feature.settings.StorageViewModel
 import app.lectrice.feature.settings.WelcomeScreen
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 /** The one Activity (spec §4.5). Screens are composables on our own back stack. */
 class MainActivity : ComponentActivity() {
@@ -101,8 +104,9 @@ class MainActivity : ComponentActivity() {
         askNotificationsBeforeFirstWork()
         setContent {
             val settings by container.settings.settings.collectAsStateWithLifecycle()
+            val isReady by container.transfer.isReady.collectAsStateWithLifecycle()
             LectriceTheme(settings.theme) {
-                AppScreens(navigator, container)
+                if (isReady) AppScreens(navigator, container)
             }
         }
     }
@@ -120,7 +124,8 @@ class MainActivity : ComponentActivity() {
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
         lifecycleScope.launch {
             val playing = container.playback.state.filter { it.status == PlaybackStatus.Preparing || it.status == PlaybackStatus.Playing }
-            val downloading = container.work.download.filterNotNull()
+            // One that an earlier run left is there from the start, paused.
+            val downloading = container.work.download.filterNotNull().filter { (it.state as? ModelInstallState.Downloading)?.paused == false }
             merge(playing, downloading).first()
             if (!container.settings.settings.value.notificationAsked) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -154,32 +159,34 @@ class MainActivity : ComponentActivity() {
         } ?: return
         val action = intent?.action
         val declaredType = intent?.type
+        val senderName = suspendRunCatching { intent?.getStringExtra(Intent.EXTRA_TITLE) }.getOrNull()
         lifecycleScope.launch {
-            // Asking the sender's provider for the type and the name can block or throw: off the main thread, and guarded.
-            val (type, name) = withContext(Dispatchers.IO) {
-                val type = declaredType ?: suspendRunCatching { contentResolver.getType(uri) }.getOrNull()
-                type to suspendRunCatching { displayName(uri) }.getOrNull()
-            }
+            // The sender's provider can throw or never answer.
+            val type = declaredType ?: suspendRunCatching { ForeignCalls.ask(ForeignCalls.QUESTION_MS) { contentResolver.getType(uri) } }.getOrNull()
+            val name = suspendRunCatching { ForeignCalls.ask(ForeignCalls.QUESTION_MS) { displayName(uri) } }.getOrNull()
             val kind = IncomingRules.kind(action, uri.scheme, uri.authority, type, packageName)
             if (kind == null) {
                 app.lectrice.core.data.Log.w(SCOPE, "incoming file dropped action=$action scheme=${uri.scheme} type=$type")
                 return@launch
             }
             val fallback = if (kind == IncomingKind.Pdf) DEFAULT_PDF_NAME else DEFAULT_AUDIOBOOK_NAME
-            val waiting = container.incoming.offer(uri.toString(), kind, IncomingRules.displayName(name, fallback))
+            val waiting = container.incoming.offer(uri.toString(), kind, IncomingRules.bestName(name, senderName, uri.lastPathSegment, fallback))
             app.lectrice.core.data.Log.i(SCOPE, "incoming file kind=$kind waiting=$waiting")
             if (waiting) navigator.resetTo(Screen.Library)
         }
     }
 
     private fun displayName(uri: Uri): String? =
-        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            // A provider may ignore the projection, so the column is looked up by its name.
+            cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 && cursor.moveToFirst() }?.let(cursor::getString)
+        }
 
     /** Debug builds: `--es lectrice.export <docId> --ei lectrice.speed 150` starts an export with the model in use. */
     private fun debugExport(documentId: String, speedPercent: Int) {
         lifecycleScope.launch {
             val model = container.engine.activeModel() ?: return@launch
-            val request = app.lectrice.core.model.ExportRequest(documentId, app.lectrice.core.model.Voices.DEFAULT_VOICE_ID, model.info.id, false, app.lectrice.core.model.PlaybackSpeed.fromPercent(speedPercent))
+            val request = app.lectrice.core.model.ExportRequest(documentId, app.lectrice.core.model.Voices.DEFAULT_VOICE_ID, model.info.id, container.settings.settings.value.readAloud, app.lectrice.core.model.PlaybackSpeed.fromPercent(speedPercent))
             suspendRunCatching { container.exports.start(request) }.onFailure { app.lectrice.core.data.Log.w(SCOPE, "debug export failed", it) }
             container.work.onExportsChanged()
         }
@@ -187,13 +194,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        container.transfer.onForeground()
         container.work.onAppForeground()
+        container.unsavedNotes.retry()
     }
 
     override fun onStop() {
         super.onStop()
         container.positions.flush()
-        lifecycleScope.launch { container.removal.purgeNow() }
+        container.removal.purgeSoon()
+        container.transfer.onBackground()
     }
 
     private companion object {
@@ -252,9 +262,12 @@ private fun LibraryRoute(navigator: Navigator, container: AppContainer) {
         }
     }
     val viewModel: LibraryViewModel = viewModel {
-        LibraryViewModel(container.library, container.playback, container.imports, container.removal, container.settings, container.engine, navigation, container.audiobooks, container.incoming, container.libraryNotices)
+        LibraryViewModel(container.library, container.playback, container.imports, container.removal, container.settings, container.engine, navigation, container.audiobooks, container.incoming, container.libraryNotices, container.exports)
     }
-    LaunchedEffect(viewModel) { viewModel.reload() }
+    LaunchedEffect(viewModel) {
+        viewModel.reload()
+        container.unsavedNotes.retry()
+    }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { viewModel.pickedPdf(it.toString()) } }
     val audiobookPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { viewModel.pickedAudiobook(it.toString()) } }
@@ -266,10 +279,14 @@ private fun ReaderRoute(screen: Screen.Reader, navigator: Navigator, container: 
     val navigation = remember(navigator) {
         object : ReaderNavigation {
             override fun backToLibrary(message: ReaderMessage?) {
-                if (message == ReaderMessage.BookGone) container.libraryNotices.post(LibraryNotice.BookGone)
+                when (message) {
+                    ReaderMessage.BookGone -> container.libraryNotices.post(LibraryNotice.BookGone)
+                    ReaderMessage.BookDamaged -> container.libraryNotices.post(LibraryNotice.BookDamaged)
+                    else -> Unit
+                }
                 navigator.resetTo(Screen.Library)
             }
-            override fun openModelSetup() = navigator.push(Screen.ChooseModel)
+            override fun openModelSetup() = navigator.push(if (container.engine.state.value is VoiceState.Downloading) Screen.Download else Screen.ChooseModel)
             override fun openComputerHelper() = navigator.push(Screen.ComputerHelper)
         }
     }
@@ -278,17 +295,19 @@ private fun ReaderRoute(screen: Screen.Reader, navigator: Navigator, container: 
         val audiobook = AudiobookSourcePresenter(screen.documentId, container.audiobooks, container.playback)
         ReaderViewModel(
             screen.documentId, screen.play, container.library, container.playback, container.settings, container.voices, container.voiceSamples,
-            container.engine, navigation, preparing, audiobook, container.computerHelper,
+            container.engine, container.voiceModels, navigation, preparing, audiobook, container.computerHelper, container.bookmarks, container.bookSearch, container.pages, container.unsavedNotes, container.mainScope,
+            container.positions.problem,
         )
     }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val audiobookPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { viewModel.linkAudiobook(it.toString()) } }
     val activity = LocalActivity.current
     val settings by container.settings.settings.collectAsStateWithLifecycle()
-    var listenOpen by remember { mutableStateOf(false) }
+    var onlyListening by remember { mutableStateOf(false) }
     // File 06 §3.6: with the setting on, the Listen view stays above the lock screen if it was open when the screen went
-    // off. Derived from the current state, and cleared when the reader goes, so it can't be left on (B3).
-    val overLockScreen = listenOpen && settings.listenOverLockScreen
+    // off. With a sheet or a viewer open over it the phone locks as always, and they are still there once it is unlocked.
+    // Derived from the current state, and cleared when the reader goes, so it can't be left on (B3).
+    val overLockScreen = onlyListening && settings.listenOverLockScreen
     DisposableEffect(activity, overLockScreen) {
         activity?.setShowWhenLocked(overLockScreen)
         onDispose { activity?.setShowWhenLocked(false) }
@@ -298,7 +317,7 @@ private fun ReaderRoute(screen: Screen.Reader, navigator: Navigator, container: 
         viewModel,
         onBack = { navigator.pop() },
         listenOverLockScreen = settings.listenOverLockScreen,
-        onListenViewChanged = { open -> listenOpen = open },
+        onOnlyListening = { onlyListening = it },
         exportPage = { onBack -> ExportRoute(screen.documentId, navigator, container, onBack) },
         onPickAudiobook = { audiobookPicker.launch(arrayOf(AUDIO_MIME)) },
     )
@@ -316,7 +335,7 @@ private fun ExportRoute(documentId: String, navigator: Navigator, container: App
     }
     LaunchedEffect(viewModel) { container.work.onExportsChanged() }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    LaunchedEffect(state.close) { if (state.close) onBack() }
+    LaunchedEffect(viewModel) { viewModel.closeRequests.collect { onBack() } }
     val saveAs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(EXPORT_MIME)) { uri -> uri?.let { viewModel.saveAs(it.toString()) } }
     ExportPage(state, viewModel, onBack = onBack, onSaveAs = { saveAs.launch("${opened.title}.m4b") })
 }
@@ -337,7 +356,27 @@ private fun SettingsRoute(navigator: Navigator, container: AppContainer) {
     }
     LaunchedEffect(viewModel) { viewModel.refresh() }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    SettingsScreen(state, viewModel, onBack = { navigator.pop() })
+    val backup = container.backup
+    val step by backup.step.collectAsStateWithLifecycle()
+    val hasOlderBackup by backup.hasOlder.collectAsStateWithLifecycle()
+    val waitingBooks by backup.waitingBooks.collectAsStateWithLifecycle()
+    val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BACKUP_MIME)) { uri -> uri?.let { backup.save(it.toString()) } }
+    val saveOlderBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BACKUP_MIME)) { uri -> uri?.let { backup.saveOlder(it.toString()) } }
+    val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { backup.open(it.toString()) } }
+    SettingsScreen(
+        state,
+        viewModel,
+        onBack = { navigator.pop() },
+        backup = step,
+        hasOlderBackup = hasOlderBackup,
+        waitingBooks = waitingBooks,
+        backupActions = backup,
+        backupPickers = BackupPickers(
+            onSave = { saveBackup.launch("Lectrice backup ${LocalDate.now()}.json") },
+            onRestore = { openBackup.launch(arrayOf(ANY_MIME)) },
+            onSaveOlder = { saveOlderBackup.launch("Lectrice older backup.json") },
+        ),
+    )
 }
 
 @Composable
@@ -346,20 +385,26 @@ private fun ModelRoute(screen: Screen, navigator: Navigator, container: AppConta
         object : ModelSetupNavigation {
             override fun toLibrary() = navigator.resetTo(Screen.Library)
             override fun toDownload() = navigator.replaceTop(Screen.Download)
+            /** The model page shows the new model itself; the first-run screens go on to "The voice is ready". */
+            override fun imported() {
+                if (navigator.top == Screen.ChooseModel) navigator.replaceTop(Screen.Download)
+            }
             override fun pickPdf() = navigator.resetTo(Screen.Library)
         }
     }
     val viewModel: ModelSetupViewModel = viewModel(key = "models") { ModelSetupViewModel(container.voiceModels, container.settings, container.voiceSamples, navigation) }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { viewModel.importPicked(it.toString()) } }
-    // A cancelled download leaves nothing to show on S3: back to the choice.
+    val importFile = { importer.launch(arrayOf(ANY_MIME)) }
+    // A cancelled download leaves nothing to show on S3: back to the choice, or to the voices that are here.
     if (screen == Screen.Download && state.download == null && !state.ready && !state.importing) {
-        LaunchedEffect(Unit) { navigator.replaceTop(Screen.ChooseModel) }
+        val hasVoice = state.cards.any { it.state == ModelInstallState.Installed }
+        LaunchedEffect(Unit) { navigator.replaceTop(if (hasVoice) Screen.ModelPage else Screen.ChooseModel) }
     }
     when (screen) {
-        Screen.ChooseModel -> ChooseModelScreen(state, viewModel, onImportFile = { importer.launch(arrayOf("application/x-bzip2", "application/octet-stream")) }, onBack = { navigator.pop() })
+        Screen.ChooseModel -> ChooseModelScreen(state, viewModel, onImportFile = importFile, onBack = { navigator.pop() })
         Screen.Download -> DownloadScreen(state, viewModel, onOpenPdf = { navigator.resetTo(Screen.Library) }, onLibrary = { navigator.resetTo(Screen.Library) })
-        else -> ModelPageScreen(state, viewModel, onBack = { navigator.pop() })
+        else -> ModelPageScreen(state, viewModel, onImportFile = importFile, onBack = { navigator.pop() })
     }
 }
 
@@ -378,7 +423,7 @@ fun StorageRoute(screen: Screen.Storage, navigator: Navigator?, container: AppCo
     }
     val viewModel: StorageViewModel = viewModel(key = "storage-${screen.requestedBytes}") {
         val files = AndroidExportFiles(context.applicationContext)
-        StorageViewModel(container.library, container.exports, container.voiceModels, container.removal, AndroidStoragePlatform(context.applicationContext, files), navigation, screen.requestedBytes)
+        StorageViewModel(container.library, container.exports, container.audiobooks, container.voiceModels, container.removal, AndroidStoragePlatform(context.applicationContext, files), navigation, screen.requestedBytes)
     }
     LaunchedEffect(viewModel) { viewModel.refresh() }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -388,6 +433,9 @@ fun StorageRoute(screen: Screen.Storage, navigator: Navigator?, container: AppCo
 private const val PDF_MIME = "application/pdf"
 private const val EXPORT_MIME = "audio/mp4"
 private const val AUDIO_MIME = "audio/*"
+private const val BACKUP_MIME = "application/json"
+/** File managers name a .tar.bz2 or a .json in many ways, and a wrong guess greys it out; the import checks the file itself. */
+private const val ANY_MIME = "*/*"
 private const val TRANSITION_MS = 220
 private const val SLIDE_DIVISOR = 6
 

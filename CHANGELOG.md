@@ -1,0 +1,65 @@
+# Changelog
+
+What changed in Lectrice for Android, in plain words. Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html); while in beta (0.x), a new
+minor version can change saved data. The cleaning of PDFs is made in the shared core: its
+[changelog](https://github.com/kia-salvati/lectrice/blob/main/CHANGELOG.md) has the details.
+
+## [0.2.0] - not released yet
+
+Uses the core 0.5.0.
+
+### Added
+- **Pictures and footnotes** of a book are kept, at their place. Pictures open larger; footnotes are read aloud if you want.
+- **Find** for words, bookmarks and chapters in one sheet. Hold a sentence to set a **bookmark**, with a note if you like.
+- **The original page** of the PDF, by a tap on a page number.
+- **Back** after a jump, and a step back of one or two sentences after a long pause, also from the lock screen.
+- Speeds in steps of 0.05. The speed and the voice picked last are used for every book.
+- **Backup** of places, bookmarks with their notes, book names and settings, also between phone and computer. The file shows which books you read, and your notes.
+- **A move to a new phone** takes settings, places, bookmarks with their notes, and book names along. No PDFs, no audio and no pairing. Nothing goes to a cloud backup.
+- Books can be renamed. A voice model can be imported from a file. Imports and updates of a book can be cancelled.
+- The voice models say which model and build they are.
+
+### Changed
+- PDFs are read in a process of their own. A PDF that breaks it ends in a message.
+- The player sheet is in groups: where you are, how it sounds, the book.
+- Over the lock screen, the Listen view offers listening only; everything else asks to unlock.
+- Saved books are cleaned again once, when you open them the first time. Places and bookmarks stay.
+
+### Fixed
+- **A chapter that waits to be prepared no longer costs battery** when no voice can be loaded, the phone is full, or the book is gone. Lectrice tried again every second for as long as the phone was
+  charging. Now it says what it waits for, stops, and goes on by itself when the voice is there or the app is opened. An export whose voice is missing does the same.
+- **Voice downloads:** a complete one is finished as soon as every byte is there, a stuck one goes on by itself, and one that was cut off by closing the app can be continued or cancelled.
+- **Mobile data:** a voice download uses it only after you said yes. Lectrice also asks before a paused download goes on, and on the export page. Without an answer it waits for Wi-Fi.
+- A voice that needs more memory than is free is refused with a message.
+- The place is saved when a sentence starts. A full phone that can't save it says so.
+- An audiobook file that was deleted or moved is named, and the phone's own voice can go on at the same sentence.
+- Every PDF that can't be opened is named, also when several come at once.
+- The sleep timer always stops at the end of a sentence, with a fade.
+- Changing the voice or what is read aloud no longer starts the sentence again.
+- Large letters on narrow phones: buttons and names no longer run into each other.
+
+### From the test on a real Windows PC
+- **Notes on bookmarks:** up to 1,000 characters with their line breaks. The first press on Bookmark saves the sentence and offers "Add a note"; another press opens the note, also from the menu
+  of a held sentence and in the list. A press never deletes, and what was changed or deleted can be undone for 8 seconds.
+- **Reading waits while you write a note** and then goes on, also after a phone call.
+- **No note gets lost** when the phone is turned, the app is ended, another app opens a file, or the phone is full: a note that couldn't be saved is kept and tried again.
+- **Find** also finds words in your notes, and a backup holds them. Where a note is different on both sides, the one changed later stays, and the report says how many gave way.
+- **Over the lock screen** a bookmark can be set. Notes are shown and written only after unlocking. A note is never read aloud, exported or written to a log.
+- **An export that waits because you are listening says so,** and its time left no longer counts the waiting.
+- **A chapter title that the end of a page cut in two** is one entry in the list of chapters.
+
+### Safety
+- Stricter checks of PDFs, audiobook files, backups and files from other apps. Please update the desktop app, too.
+
+### Known limits
+- Phones of about the class of a Galaxy S10+ can pause for a moment between sentences when they make the speech live. Prepare chapters while charging, or let a computer help.
+- **Moving to a new phone:** update the old phone to this version first and open Lectrice there once. Version 0.1.0 can't hand anything over yet.
+- Not on Google Play, and no automatic update.
+- Going back to 0.1.0 needs a new installation, which deletes the app's data.
+
+## [0.1.0] - 2026-11-14
+
+The first release, with the core 0.4.0.
+
+[0.2.0]: https://github.com/kia-salvati/lectrice-android/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/kia-salvati/lectrice-android/releases/tag/v0.1.0

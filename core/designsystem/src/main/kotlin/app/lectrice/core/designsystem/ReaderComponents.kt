@@ -31,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -151,6 +153,7 @@ fun SearchField(
     clearDescription: String,
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
+    focusRequester: FocusRequester = remember { FocusRequester() },
 ) {
     val c = LectriceTheme.colors
     val keyboard = LocalSoftwareKeyboardController.current
@@ -161,7 +164,7 @@ fun SearchField(
             .clip(CircleShape)
             .background(c.bg)
             .border(1.dp, c.line, CircleShape)
-            .padding(start = 16.dp, end = 4.dp),
+            .padding(start = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -170,7 +173,7 @@ fun SearchField(
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
-            modifier = Modifier.weight(1f).fillMaxHeight().then(if (contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier),
+            modifier = Modifier.weight(1f).fillMaxHeight().focusRequester(focusRequester).then(if (contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier),
             textStyle = LectriceTheme.type.body.copy(color = c.fg),
             singleLine = true,
             cursorBrush = SolidColor(c.accent),
@@ -183,7 +186,7 @@ fun SearchField(
                 }
             },
         )
-        if (value.isNotEmpty()) LectriceIconButton(LectriceIcons.Close, clearDescription, { onValueChange("") }, size = 40.dp, tint = c.fg2)
+        if (value.isNotEmpty()) LectriceIconButton(LectriceIcons.Close, clearDescription, { onValueChange(""); focusRequester.requestFocus() }, tint = c.fg2)
     }
 }
 

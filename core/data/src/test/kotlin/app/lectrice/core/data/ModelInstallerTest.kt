@@ -1,32 +1,46 @@
 package app.lectrice.core.data
 
+import app.lectrice.core.model.DownloadNetwork
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
+import app.lectrice.core.model.ModelInstallState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.io.InputStream
+import java.io.RandomAccessFile
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
+
+private const val STALL_LIMIT_MS = 5_000L
 
 class ModelInstallerTest {
     @get:Rule val folder = TemporaryFolder()
     private val spec = ModelSpec.Fast
 
-    private class Device : InstallerDevice {
+    private class Device(var onMobileData: Boolean = false) : InstallerDevice {
         override fun freeBytes() = Long.MAX_VALUE / 2
-        override fun isMetered() = false
-        override fun hasNetwork(wifiOnly: Boolean) = true
+        override fun isMetered() = onMobileData
+        override fun hasNetwork(wifiOnly: Boolean) = !(wifiOnly && onMobileData)
     }
 
     /** Answers each request with the next of [answers] (status, body), recording the Range header asked for. */
-    private class Server(private val answers: List<Pair<Int, ByteArray>>) {
+    private class Server(private val answers: List<Pair<Int, ByteArray>>, private val body: (ByteArray) -> InputStream = ::ByteArrayInputStream) {
         val ranges = mutableListOf<String?>()
 
         fun connect(url: String): HttpURLConnection = object : HttpURLConnection(URL(url)) {
@@ -37,15 +51,15 @@ class ModelInstallerTest {
             }
 
             override fun getResponseCode() = answer.first
-            override fun getInputStream(): InputStream = ByteArrayInputStream(answer.second)
+            override fun getInputStream(): InputStream = body(answer.second)
             override fun connect() = Unit
             override fun disconnect() = Unit
             override fun usingProxy() = false
         }
     }
 
-    private fun installer(server: Server, unpacked: MutableList<ModelSpec> = mutableListOf()) =
-        ModelInstaller(ModelStore(folder.root), Device(), server::connect) { _, spec, _ -> unpacked += spec }
+    private fun installer(server: Server, unpacked: MutableList<ModelSpec> = mutableListOf(), device: Device = Device()) =
+        ModelInstaller(ModelStore(folder.root), device, server::connect, unpack = { _, spec, _ -> unpacked += spec })
 
     private suspend fun failure(block: suspend () -> Unit): ErrorName {
         try {
@@ -64,22 +78,145 @@ class ModelInstallerTest {
         val installer = installer(server, unpacked)
         installer.partFile(spec).apply { parentFile.mkdirs() }.writeBytes(ByteArray(5))
 
-        val name = failure { installer.install(spec, wifiOnly = false) }
+        val name = failure { installer.install(spec, network = null) }
 
         assertEquals(ErrorName.ModelChecksumMismatch, name)
-        assertEquals(listOf("bytes=5-", null), server.ranges)
+        // Each copy is continued while it grows, and given up when the server has no more for it.
+        assertEquals(listOf("bytes=5-", "bytes=15-", "bytes=20-", null, "bytes=20-"), server.ranges)
         assertFalse(installer.partFile(spec).exists())
         assertEquals(emptyList<ModelSpec>(), unpacked)
     }
 
     @Test
-    fun `server errors are retried three times, then the download fails`() = runTest {
-        val server = Server(listOf(HttpURLConnection.HTTP_UNAVAILABLE to ByteArray(0)))
+    fun `a download that an earlier run of the app left is there, paused, with its wish for Wi-Fi`() = runTest {
+        val interrupted = installer(Server(listOf(HttpURLConnection.HTTP_FORBIDDEN to ByteArray(0))))
+        assertNull(interrupted.progress.value)
+        interrupted.partFile(ModelSpec.Small).apply { parentFile.mkdirs() }.writeBytes(ByteArray(5))
+        failure { interrupted.install(ModelSpec.Small, DownloadNetwork.WifiOnly) }
 
-        val name = failure { installer(server).install(spec, wifiOnly = false) }
+        val restarted = installer(Server(emptyList()))
+        val left = restarted.progress.value!!
+        assertEquals(Triple(ModelSpec.Small, 5L, true), Triple(left.spec, left.doneBytes, left.wifiOnly))
+        assertTrue((left.state as ModelInstallState.Downloading).paused)
+
+        restarted.discard(ModelSpec.Small)
+        val again = installer(Server(emptyList()))
+        assertEquals(null to null, again.progress.value to again.networkChoice(ModelSpec.Small))
+    }
+
+    /** A download from version 0.1.0, which kept no answer, or one that began on Wi-Fi. */
+    @Test
+    fun `mobile data is used only after a yes, and the yes holds after a restart`() = runTest {
+        val server = Server(listOf(HttpURLConnection.HTTP_FORBIDDEN to ByteArray(0)))
+        val device = Device(onMobileData = true)
+        val unasked = launch { installer(server, device = device).install(spec, network = null) }
+        delay(60_000)
+        assertEquals(0, server.ranges.size)
+        unasked.cancelAndJoin()
+
+        failure { installer(server, device = device).install(spec, DownloadNetwork.Any) }
+        assertEquals(1, server.ranges.size)
+        val restarted = installer(server, device = device)
+        assertEquals(DownloadNetwork.Any, restarted.networkChoice(spec))
+        failure { restarted.install(spec, network = null) }
+        assertEquals(2, server.ranges.size)
+    }
+
+    @Test
+    fun `a part file of a model that is installed by now is no download`() {
+        val store = ModelStore(folder.root)
+        store.dir(spec).mkdirs()
+        store.markInstalled(spec)
+        val first = installer(Server(emptyList()))
+        first.partFile(spec).apply { parentFile.mkdirs() }.writeBytes(ByteArray(5))
+
+        assertNull(installer(Server(emptyList())).progress.value)
+    }
+
+    @Test
+    fun `a server whose file ends before the part file is asked from the start again`() = runTest {
+        val server = Server(listOf(416 to ByteArray(0), HttpURLConnection.HTTP_OK to ByteArray(20)))
+        val installer = installer(server)
+        installer.partFile(spec).apply { parentFile.mkdirs() }.writeBytes(ByteArray(5))
+
+        val name = failure { installer.install(spec, network = null) }
+
+        assertEquals(ErrorName.ModelChecksumMismatch, name)
+        assertEquals(listOf("bytes=5-", null, "bytes=20-"), server.ranges)
+        assertFalse(installer.partFile(spec).exists())
+    }
+
+    @Test
+    fun `eight tries that bring nothing end the download and keep what was loaded`() = runTest {
+        val stuck = object : InputStream() {
+            override fun read(): Int = throw SocketTimeoutException("stuck")
+        }
+        val server = Server(listOf(HttpURLConnection.HTTP_PARTIAL to ByteArray(0))) { stuck }
+        val installer = installer(server)
+        installer.partFile(spec).apply { parentFile.mkdirs() }.writeBytes(ByteArray(5))
+
+        val name = failure { installer.install(spec, network = null) }
 
         assertEquals(ErrorName.ModelDownloadFailed, name)
-        assertEquals(4, server.ranges.size)
+        assertEquals(List(8) { "bytes=5-" }, server.ranges)
+        assertEquals(5L, installer.downloadedBytes(spec))
+        assertTrue("took ${currentTime / 1000} s of waits", currentTime in 60_000..120_000)
+    }
+
+    @Test
+    fun `at the full size the download is complete although the connection stays open`() = runTest {
+        // Right size, wrong bytes: the checksum refuses both copies, and no state in between says that a try failed.
+        val server = Server(listOf(HttpURLConnection.HTTP_OK to ByteArray(0))) { HeldOpen(spec.info.downloadBytes) }
+        val installer = installer(server)
+        val states = mutableListOf<ModelInstallState>()
+        installer.publish(DownloadProgress(spec, 0, spec.info.downloadBytes, null, ModelInstallState.NotInstalled, wifiOnly = false))
+        val watching = CoroutineScope(Dispatchers.Unconfined).launch { installer.progress.collect { progress -> progress?.let { states += it.state } } }
+
+        val name = failure { installer.install(spec, network = null) }
+        watching.cancel()
+
+        assertEquals(ErrorName.ModelChecksumMismatch, name)
+        assertEquals(listOf(null, null), server.ranges)
+        val downloading = states.filterIsInstance<ModelInstallState.Downloading>()
+        assertFalse(downloading.any { it.retryingSoon || it.doneBytes == it.totalBytes })
+        assertEquals("checking shows after each copy", ModelInstallState.Installing, states.last())
+    }
+
+    @Test
+    fun `no speed is shown while the download is checked`() = runTest {
+        val installer = ModelInstaller(ModelStore(folder.root), Device(), Server(emptyList())::connect, unpack = { _, _, _ -> }, checksum = { spec.archiveSha256 })
+        val downloading = ModelInstallState.Downloading(1, spec.info.downloadBytes, paused = false, waitingForNetwork = false, waitingForWifi = false)
+        installer.publish(DownloadProgress(spec, 1, spec.info.downloadBytes, bytesPerSecond = 1_000, downloading, wifiOnly = false))
+        installer.partFile(spec).apply { parentFile.mkdirs() }.let { RandomAccessFile(it, "rw").use { file -> file.setLength(spec.info.downloadBytes) } }
+        installer.install(spec, network = null)
+
+        val shown = installer.progress.value!!
+        assertEquals(ModelInstallState.Installing to null, shown.state to shown.bytesPerSecond)
+    }
+
+    /** Sends [size] zero bytes and then hangs until the read times out. */
+    private class HeldOpen(private val size: Long) : InputStream() {
+        private var sent = 0L
+
+        override fun read(): Int = throw UnsupportedOperationException()
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            if (sent == size) throw SocketTimeoutException("held open")
+            val count = minOf(length.toLong(), size - sent).toInt()
+            buffer.fill(0, offset, offset + count)
+            sent += count
+            return count
+        }
+    }
+
+    @Test
+    fun `server errors are retried, then the download fails`() = runTest {
+        val server = Server(listOf(HttpURLConnection.HTTP_UNAVAILABLE to ByteArray(0)))
+
+        val name = failure { installer(server).install(spec, network = null) }
+
+        assertEquals(ErrorName.ModelDownloadFailed, name)
+        assertEquals(8, server.ranges.size)
     }
 
     @Test
@@ -87,7 +224,7 @@ class ModelInstallerTest {
         val installer = installer(Server(emptyList()))
 
         val name = try {
-            installer.importArchive { ByteArrayInputStream(ByteArray(64)) }
+            installer.importArchive({ ByteArrayInputStream(ByteArray(64)) })
             null
         } catch (error: LectriceError) {
             error.name
@@ -95,5 +232,109 @@ class ModelInstallerTest {
 
         assertEquals(ErrorName.ModelChecksumMismatch, name)
         assertNull(folder.root.resolve("models/.download").listFiles()?.firstOrNull())
+    }
+
+    @Test
+    fun `an imported file larger than every known archive, or one that breaks off, is refused and not kept`() {
+        val endless = object : InputStream() {
+            override fun read() = 0
+            override fun read(buffer: ByteArray, offset: Int, length: Int) = length
+        }
+        val broken = object : InputStream() {
+            override fun read(): Int = throw java.io.IOException("gone")
+        }
+        val names = listOf(endless, broken).map { input -> runCatching { installer(Server(emptyList())).importArchive({ input }) }.exceptionOrNull() as LectriceError }
+
+        assertEquals(listOf(ErrorName.ModelChecksumMismatch, ErrorName.FileUnreadable), names.map { it.name })
+        assertNull(folder.root.resolve("models/.download").listFiles()?.firstOrNull())
+    }
+
+    @Test
+    fun `an import from an app that stalls leaves the installer free for a download`() {
+        val installer = installer(Server(emptyList()))
+        val stalled = java.util.concurrent.CountDownLatch(1)
+        val goOn = java.util.concurrent.CountDownLatch(1)
+        val input = object : InputStream() {
+            override fun read(): Int {
+                stalled.countDown()
+                goOn.await()
+                return -1
+            }
+        }
+        val importing = kotlin.concurrent.thread { runCatching { installer.importArchive({ input }) } }
+        stalled.await()
+
+        val install = kotlin.concurrent.thread { synchronized(installer) {} }
+        install.join(STALL_LIMIT_MS)
+
+        assertEquals("the lock of the installation is taken", false, install.isAlive)
+        goOn.countDown()
+        importing.join()
+        install.join()
+    }
+
+    /** Any file counts as [spec]'s archive. */
+    private fun importer(unpacked: MutableList<ModelSpec>) =
+        ModelInstaller(ModelStore(folder.root), Device(), Server(emptyList())::connect, { _, spec, target -> unpacked += spec; target.resolve("model.onnx").writeText("x") }) { spec.archiveSha256 }
+
+    @Test
+    fun `importing a model that is installed leaves the installed one as it is`() {
+        val store = ModelStore(folder.root)
+        store.dir(spec).mkdirs()
+        store.markInstalled(spec)
+        val unpacked = mutableListOf<ModelSpec>()
+
+        val imported = importer(unpacked).importArchive({ ByteArrayInputStream(ByteArray(64)) })
+
+        assertEquals(ImportedArchive(spec, alreadyInstalled = true), imported)
+        assertEquals(emptyList<ModelSpec>(), unpacked)
+        assertTrue(store.isInstalled(spec))
+        assertNull(folder.root.resolve("models/.download").listFiles()?.firstOrNull())
+    }
+
+    @Test
+    fun `a cancelled import, while copying or after unpacking, leaves nothing behind`() {
+        val unpacked = mutableListOf<ModelSpec>()
+        var asked = 0
+        val whileCopying = runCatching { importer(unpacked).importArchive({ ByteArrayInputStream(ByteArray(64)) }) { true } }.exceptionOrNull()
+        val recognized = mutableListOf<ModelSpec>()
+        val afterUnpacking = runCatching { importer(unpacked).importArchive({ ByteArrayInputStream(ByteArray(64)) }, { recognized += it }) { ++asked > 2 } }.exceptionOrNull()
+
+        assertEquals("named before it is unpacked", listOf(spec), recognized)
+        assertTrue(whileCopying is kotlinx.coroutines.CancellationException)
+        assertTrue(afterUnpacking is kotlinx.coroutines.CancellationException)
+        assertEquals(listOf(spec), unpacked)
+        assertFalse(ModelStore(folder.root).isInstalled(spec))
+        assertEquals(listOf(".download"), folder.root.resolve("models").list()?.toList())
+        assertNull(folder.root.resolve("models/.download").listFiles()?.firstOrNull())
+    }
+
+    @Test
+    fun `what a killed import left is removed, a paused download is kept`() {
+        val installer = installer(Server(emptyList()))
+        val models = folder.root.resolve("models")
+        models.resolve(".download").mkdirs()
+        models.resolve(".download/import.tar.bz2").writeBytes(ByteArray(8))
+        installer.partFile(spec).writeBytes(ByteArray(8))
+        models.resolve("${spec.info.id}.unpacking/espeak-ng-data").mkdirs()
+        models.resolve(spec.info.id).mkdirs()
+
+        installer.removeLeftovers()
+
+        assertEquals(listOf(installer.partFile(spec).name), models.resolve(".download").list()?.toList())
+        assertEquals(setOf(".download", spec.info.id), models.list()?.toSet())
+    }
+
+    /** The released archive itself; skipped unless `LECTRICE_MODEL_ARCHIVES` names the folder that holds it. */
+    @Test
+    fun `an imported released archive is the model its checksum says`() {
+        val archive = System.getenv("LECTRICE_MODEL_ARCHIVES")?.let { java.io.File(it, "${spec.archiveRoot}.tar.bz2") }
+        assumeTrue(archive?.isFile == true)
+        val unpacked = mutableListOf<ModelSpec>()
+
+        assertEquals(ImportedArchive(spec, alreadyInstalled = false), installer(Server(emptyList()), unpacked).importArchive({ archive!!.inputStream() }))
+
+        assertEquals(listOf(spec), unpacked)
+        assertEquals(listOf(spec), ModelStore(folder.root).installed())
     }
 }

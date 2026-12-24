@@ -18,6 +18,9 @@ object Progress {
         return minOf(PERCENT, Math.round((lastSentenceId + 1).toDouble() / sentenceCount * PERCENT).toInt())
     }
 
+    /** Share of a download that is on the phone, 0–100: one number for the screen, the banner and the notification. */
+    fun percentDone(doneBytes: Long, totalBytes: Long): Int = if (totalBytes > 0) (doneBytes * PERCENT / totalBytes).toInt() else 0
+
     /** A finished book in the library: read to 100 % (rows know only the summary; the card also asks the playback order). */
     fun isFinished(percent: Int?): Boolean = percent == PERCENT
 

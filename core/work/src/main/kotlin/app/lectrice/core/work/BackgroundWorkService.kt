@@ -18,6 +18,7 @@ import app.lectrice.core.data.ModelSpec
 import app.lectrice.core.model.AudioExport
 import app.lectrice.core.model.ExportStatus
 import app.lectrice.core.model.ModelInstallState
+import app.lectrice.core.model.Progress
 import app.lectrice.core.model.SystemPauseCause
 import app.lectrice.core.model.suspendRunCatching
 import kotlinx.coroutines.CoroutineScope
@@ -51,6 +52,7 @@ class BackgroundWorkService : Service() {
     private var loop: Job? = null
     private var holdingEngine = false
     private var lastListeningMs = 0L
+    private var loadTries = Tries()
     /** What this run worked on: only those are announced when it ends (an export finished yesterday is not news). */
     private val exportsThisRun = mutableSetOf<String>()
     private var downloadedThisRun = false
@@ -102,7 +104,7 @@ class BackgroundWorkService : Service() {
                     Log.i(SCOPE, "exports paused for the system ($cause)")
                     center.exports.pauseAllForSystem(cause)
                 }
-                pickEngine(running.first())
+                pickEngine(running)
             } else if (!center.prepare.hasWork()) {
                 releaseEngine()
             }
@@ -127,13 +129,21 @@ class BackgroundWorkService : Service() {
 
     /**
      * File 10 §3.6: an export made with another model runs only while nobody listens. While nobody listens the engine
-     * also runs on the export's thread count (a no-op when it already does).
+     * also runs on the export's thread count (a no-op when it already does). A model that is gone or doesn't load pauses
+     * the exports after some [Tries]; they would wait for it forever.
      */
-    private suspend fun pickEngine(export: AudioExport) {
+    private suspend fun pickEngine(exports: List<AudioExport>) {
         if (!listenerGone()) return
-        val spec = ModelSpec.entries.firstOrNull { it.info.engineId == export.engineId } ?: return
-        if (host.engineHost.loadedModel() != spec) Log.i(SCOPE, "loading the export's model id=${spec.info.id}")
-        host.engineHost.ensureLoadedForExport(spec)
+        val spec = ModelSpec.entries.firstOrNull { it.info.engineId == exports.first().engineId }
+        if (spec != null && host.engineHost.loadedModel() != spec) Log.i(SCOPE, "loading the export's model id=${spec.info.id}")
+        val isLoaded = spec != null && host.engineHost.ensureLoadedForExport(spec) != null
+        if (isLoaded || exports.any { it.status == ExportStatus.Running }) {
+            loadTries = Tries()
+        } else if (loadTries.isOver()) {
+            loadTries = Tries()
+            Log.w(SCOPE, "exports paused, their model can't be loaded")
+            host.workCenter.exports.pauseAllForSystem(SystemPauseCause.NoVoice)
+        }
     }
 
     /**
@@ -201,12 +211,13 @@ class BackgroundWorkService : Service() {
         val export = center.exports.exports.value.firstOrNull { it.status == ExportStatus.Running || it.status == ExportStatus.Queued }
         when {
             download != null && center.isDownloading -> {
-                val percent = if (download.totalBytes > 0) (download.doneBytes * PERCENT / download.totalBytes).toInt() else 0
+                val percent = Progress.percentDone(download.doneBytes, download.totalBytes)
                 builder.setContentTitle(getString(R.string.work_downloading, percent))
+                    .setContentText(download.spec.info.title)
                     .setProgress(PERCENT, percent, download.state is ModelInstallState.Installing)
                     .addAction(0, getString(R.string.work_pause), action(ACTION_PAUSE_DOWNLOAD, null))
             }
-            export != null && export.waitingForEngine -> builder.setContentTitle(getString(R.string.work_export_waiting, export.title))
+            export != null && export.isWaiting -> builder.setContentTitle(getString(R.string.work_export_waiting, export.title))
                 .setContentText(getString(R.string.work_export_waiting_listening))
                 .addAction(0, getString(R.string.work_cancel), action(ACTION_CANCEL_EXPORT, export.id))
             export != null -> builder.setContentTitle(getString(R.string.work_exporting, export.title, export.percent))
@@ -222,8 +233,9 @@ class BackgroundWorkService : Service() {
     /** When the work ends: "Audiobook ready" / "The voice is ready" / paused, on the results channel. */
     private fun notifyResult() {
         val center = host.workCenter
+        val installed = center.download.value?.takeIf { downloadedThisRun && it.state == ModelInstallState.Installed }?.spec
         val text = when {
-            downloadedThisRun && center.download.value?.state == ModelInstallState.Installed -> getString(R.string.work_voice_ready)
+            installed != null -> getString(R.string.work_voice_ready)
             else -> {
                 val latest = center.exports.exports.value.firstOrNull { it.id in exportsThisRun } ?: return
                 when (latest.status) {
@@ -237,6 +249,7 @@ class BackgroundWorkService : Service() {
         val notification = NotificationCompat.Builder(this, CHANNEL_RESULTS)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle(text)
+            .setContentText(installed?.info?.title)
             .setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(this, 0, host.launchIntent(), PendingIntent.FLAG_IMMUTABLE))
             .build()

@@ -1,6 +1,7 @@
 package app.lectrice.feature.library
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,7 +28,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -52,6 +56,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.lectrice.core.designsystem.Banner
 import app.lectrice.core.designsystem.BannerAction
 import app.lectrice.core.designsystem.BannerKind
@@ -69,13 +76,16 @@ import app.lectrice.core.designsystem.LectriceTextButton
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.LinearProgress
 import app.lectrice.core.designsystem.ListRow
+import app.lectrice.core.designsystem.NameDialog
 import app.lectrice.core.designsystem.PlaceholderBlock
 import app.lectrice.core.designsystem.PlayButton
 import app.lectrice.core.designsystem.PrimaryButton
 import app.lectrice.core.designsystem.ProgressBarSmall
 import app.lectrice.core.designsystem.SheetBottomSpacer
 import app.lectrice.core.designsystem.StatusLine
+import app.lectrice.core.designsystem.StatusBarScrim
 import app.lectrice.core.designsystem.Text
+import app.lectrice.core.model.BookNames
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.Sizes
 import kotlinx.coroutines.delay
@@ -86,17 +96,19 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 fun LibraryScreen(state: LibraryUiState, actions: LibraryActions, onPickPdf: () -> Unit, onPickAudiobook: () -> Unit = {}) {
     val c = LectriceTheme.colors
     var importMenuOpen by rememberSaveable { mutableStateOf(false) }
-    BackHandler(enabled = importMenuOpen || state.removeConfirm != null || state.bookSheet != null || state.importError != null || state.audiobookBookMissing != null) {
+    BackHandler(enabled = importMenuOpen || state.rename != null || state.removeConfirm != null || state.bookSheet != null || state.importErrors.isNotEmpty() || state.audiobookBookMissing != null) {
         when {
             importMenuOpen -> importMenuOpen = false
+            state.rename != null -> actions.cancelRename()
             state.removeConfirm != null -> actions.cancelRemove()
             state.bookSheet != null -> actions.closeBookSheet()
-            state.importError != null -> actions.dismissImportError()
+            state.importErrors.isNotEmpty() -> actions.dismissImportErrors()
             else -> actions.dismissBookMissing()
         }
     }
     Box(Modifier.fillMaxSize().background(c.bg)) {
-        if (state.isEmpty) EmptyLibrary() else LibraryList(state, actions)
+        if (state.isEmpty) EmptyLibrary(state.damaged, state.waitingBooks, actions::openSettings) else LibraryList(state, actions)
+        StatusBarScrim(Modifier.align(Alignment.TopCenter))
         if (importMenuOpen) {
             Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null) { importMenuOpen = false })
             ImportMenu(
@@ -107,11 +119,25 @@ fun LibraryScreen(state: LibraryUiState, actions: LibraryActions, onPickPdf: () 
         }
         OpenPdfButton({ importMenuOpen = !importMenuOpen }, Modifier.align(Alignment.BottomEnd))
         state.snackbar?.let { LibrarySnackbarHost(it, actions, Modifier.align(Alignment.BottomCenter)) }
-        state.importError?.let { ImportErrorSheet(it, actions::dismissImportError) }
         state.bookSheet?.let { BookSheet(it, actions) }
-        state.audiobookBookMissing?.let { AudiobookBookMissingSheet(onOpenPdf = { actions.dismissBookMissing(); onPickPdf() }, onNotNow = actions::dismissBookMissing) }
+        state.rename?.let { RenameDialog(it, actions) }
         state.removeConfirm?.let { RemoveDialog(it, actions) }
-        state.incomingConfirm?.let { IncomingDialog(it, actions) }
+        state.incomingConfirm?.let { IncomingDialog(it, actions) } ?: FileMessages(state, actions, onPickPdf)
+    }
+}
+
+/** What went wrong with an earlier file. It waits while the question about the next one is open, so it counts as seen only when it was. */
+@Composable
+private fun FileMessages(state: LibraryUiState, actions: LibraryActions, onPickPdf: () -> Unit) {
+    if (state.importErrors.isNotEmpty()) ImportErrorSheet(state.importErrors, actions::dismissImportErrors)
+    state.audiobookBookMissing?.let { AudiobookBookMissingSheet(onOpenPdf = { actions.dismissBookMissing(); onPickPdf() }, onNotNow = actions::dismissBookMissing) }
+    if (state.importErrors.isEmpty() && state.audiobookBookMissing == null) return
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, state.importErrors, state.audiobookBookMissing) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            delay(MESSAGE_READ_MS)
+            actions.messageSeen()
+        }
     }
 }
 
@@ -171,8 +197,9 @@ private fun LibraryList(state: LibraryUiState, actions: LibraryActions) {
         item("recent") {
             Text(stringResource(R.string.library_recent), Modifier.padding(start = LectriceTheme.space.l, top = LectriceTheme.space.xl, end = LectriceTheme.space.l).semantics { heading() }, style = LectriceTheme.type.sectionHeader)
         }
+        state.damaged?.let { damaged -> item("damaged") { DamagedText(damaged, Modifier.padding(horizontal = LectriceTheme.space.l, vertical = LectriceTheme.space.s)) } }
         itemsIndexed(state.imports, key = { _, row -> "import-${row.key}" }) { _, row ->
-            ImportRowView(row)
+            ImportRowView(row, stacked, onCancel = { actions.cancelImport(row.key) })
             Divider(inset = 72.dp)
         }
         itemsIndexed(state.recent, key = { _, row -> row.documentId }) { index, row ->
@@ -194,11 +221,11 @@ private fun LibraryBannerView(banner: LibraryBanner, onAction: () -> Unit, modif
         is LibraryBanner.Downloading -> Banner(
             BannerKind.Warn,
             LectriceIcons.Download,
-            stringResource(R.string.library_banner_downloading, banner.percent),
+            stringResource(if (banner.paused) R.string.library_banner_paused else R.string.library_banner_downloading, banner.modelTitle, banner.percent),
             modifier,
             extra = { LinearProgress(banner.percent / PERCENT, Modifier.padding(top = LectriceTheme.space.s)) },
         ) { BannerAction(stringResource(R.string.library_banner_details), BannerKind.Warn, onAction) }
-        LibraryBanner.EngineFailed -> Banner(BannerKind.Err, LectriceIcons.Error, stringResource(R.string.library_banner_engine_failed), modifier) {
+        is LibraryBanner.EngineFailed -> Banner(BannerKind.Err, LectriceIcons.Error, stringResource(if (banner.lowMemory) R.string.library_banner_low_memory else R.string.library_banner_engine_failed), modifier) {
             BannerAction(stringResource(R.string.library_banner_try_again), BannerKind.Err, onAction)
         }
     }
@@ -207,13 +234,13 @@ private fun LibraryBannerView(banner: LibraryBanner, onAction: () -> Unit, modif
 @Composable
 private fun ContinueCardView(card: ContinueCard, actions: LibraryActions, stacked: Boolean) {
     val c = LectriceTheme.colors
-    val removeLabel = stringResource(R.string.book_sheet_remove)
+    val bookActions = bookActions(card.documentId, actions)
     LectriceCard(
         Modifier
             .padding(horizontal = LectriceTheme.space.l)
             .fillMaxWidth()
             .combinedClickable(interactionSource = null, indication = ripple(), onClick = { actions.openBook(card.documentId, false) }, onLongClick = { actions.openBookSheet(card.documentId) })
-            .semantics { customActions = listOf(CustomAccessibilityAction(removeLabel) { actions.askRemove(card.documentId); true }) },
+            .semantics { customActions = bookActions },
         padding = 0.dp,
     ) {
         Box {
@@ -255,7 +282,6 @@ private fun ContinueCardView(card: ContinueCard, actions: LibraryActions, stacke
 @Composable
 private fun RecentRowView(row: RecentRow, actions: LibraryActions, stacked: Boolean) {
     val c = LectriceTheme.colors
-    val removeLabel = stringResource(R.string.book_sheet_remove)
     val progressText = when {
         row.finished -> stringResource(R.string.library_finished)
         row.percent != null -> stringResource(R.string.library_row_continue, row.percent)
@@ -282,7 +308,7 @@ private fun RecentRowView(row: RecentRow, actions: LibraryActions, stacked: Bool
             onClick = { actions.openBook(row.documentId, false) },
             onLongClick = { actions.openBookSheet(row.documentId) },
             contentDescription = description,
-            customActions = listOf(CustomAccessibilityAction(removeLabel) { actions.askRemove(row.documentId); true }),
+            customActions = bookActions(row.documentId, actions),
             leading = { CoverTile(row.initials, row.hue) },
             extra = if (stacked) ({ action(Modifier.padding(top = LectriceTheme.space.s), Alignment.Start) }) else null,
             trailing = if (stacked) null else ({ action(Modifier.widthIn(max = trailingMax), Alignment.End) }),
@@ -290,9 +316,20 @@ private fun RecentRowView(row: RecentRow, actions: LibraryActions, stacked: Bool
     }
 }
 
+/** What holding a book offers, for TalkBack. */
 @Composable
-private fun ImportRowView(row: ImportRow) {
+private fun bookActions(documentId: String, actions: LibraryActions): List<CustomAccessibilityAction> = listOf(
+    CustomAccessibilityAction(stringResource(R.string.book_sheet_rename)) { actions.askRename(documentId); true },
+    CustomAccessibilityAction(stringResource(R.string.book_sheet_remove)) { actions.askRemove(documentId); true },
+)
+
+@Composable
+private fun ImportRowView(row: ImportRow, stacked: Boolean, onCancel: () -> Unit) {
     val c = LectriceTheme.colors
+    val cancelLabel = stringResource(R.string.library_import_cancel_a11y, row.displayName)
+    val cancel: @Composable () -> Unit = {
+        LectriceTextButton(stringResource(R.string.library_import_cancel), onCancel, Modifier.semantics { contentDescription = cancelLabel })
+    }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = LectriceTheme.space.l, vertical = LectriceTheme.space.s),
         horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.l),
@@ -301,11 +338,13 @@ private fun ImportRowView(row: ImportRow) {
         Box(Modifier.size(40.dp, 56.dp).clip(RoundedCornerShape(8.dp)).background(c.line))
         Column(Modifier.weight(1f)) {
             Text(row.displayName, style = LectriceTheme.type.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(Modifier.padding(top = LectriceTheme.space.xs), horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.s), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.padding(top = LectriceTheme.space.xs), verticalArrangement = Arrangement.spacedBy(LectriceTheme.space.xs)) {
                 if (row.running) LinearProgress(null, Modifier.width(IMPORT_BAR_WIDTH))
                 Text(stringResource(if (row.running) R.string.library_import_reading else R.string.library_import_waiting), style = LectriceTheme.type.rowMeta, color = c.fg2)
             }
+            if (stacked) cancel()
         }
+        if (!stacked) cancel()
     }
 }
 
@@ -324,11 +363,28 @@ private fun PlaceholderRow() {
     }
 }
 
+/** One quiet line for all the books whose saved data is damaged. */
 @Composable
-private fun EmptyLibrary() {
+private fun DamagedText(damaged: DamagedLine, modifier: Modifier, textAlign: TextAlign = TextAlign.Start) {
+    val files = damaged.fileNames
+    val named = files.map { stringResource(R.string.library_damaged_file, it) }.joinToString(", ")
+    val text = when {
+        damaged.count > 1 && files.isEmpty() -> stringResource(R.string.library_damaged_many)
+        damaged.count > files.size && files.isNotEmpty() -> stringResource(R.string.library_damaged_many_more, named)
+        damaged.count > 1 -> stringResource(R.string.library_damaged_many_files, named)
+        damaged.title != null && files.isNotEmpty() -> stringResource(R.string.library_damaged, damaged.title, files.single())
+        damaged.title != null -> stringResource(R.string.library_damaged_no_file, damaged.title)
+        files.isNotEmpty() -> stringResource(R.string.library_damaged_no_title, files.single())
+        else -> stringResource(R.string.library_damaged_nameless)
+    }
+    Text(text, modifier, style = LectriceTheme.type.bodyS, color = LectriceTheme.colors.fg2, textAlign = textAlign)
+}
+
+@Composable
+private fun EmptyLibrary(damaged: DamagedLine?, waitingBooks: Int, onSettings: () -> Unit) {
     val c = LectriceTheme.colors
     Column(Modifier.fillMaxSize()) {
-        LibraryHeader(onSettings = {})
+        LibraryHeader(onSettings)
         Column(
             Modifier.weight(1f).fillMaxWidth().padding(horizontal = LectriceTheme.space.l),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -337,6 +393,11 @@ private fun EmptyLibrary() {
             Text(stringResource(R.string.library_empty_title), style = LectriceTheme.type.titleL, textAlign = TextAlign.Center)
             Text(stringResource(R.string.library_empty_body), Modifier.padding(top = LectriceTheme.space.s).width(EMPTY_TEXT_WIDTH), style = LectriceTheme.type.body, color = c.fg2, textAlign = TextAlign.Center)
             Text(stringResource(R.string.library_empty_limits), Modifier.padding(top = LectriceTheme.space.m), style = LectriceTheme.type.caption, color = c.fg2, textAlign = TextAlign.Center)
+            damaged?.let { DamagedText(it, Modifier.padding(top = LectriceTheme.space.xl), TextAlign.Center) }
+            if (waitingBooks > 0) {
+                val waiting = pluralStringResource(R.plurals.library_waiting_books, waitingBooks, waitingBooks)
+                Text(waiting, Modifier.padding(top = LectriceTheme.space.xl), style = LectriceTheme.type.bodyS, color = c.fg2, textAlign = TextAlign.Center)
+            }
         }
     }
 }
@@ -387,15 +448,18 @@ private fun LibrarySnackbarHost(snackbar: LibrarySnackbar, actions: LibraryActio
     }
     val text = when (snackbar) {
         LibrarySnackbar.AlreadyInLibrary -> stringResource(R.string.library_snack_already)
-        is LibrarySnackbar.Removed -> stringResource(R.string.library_snack_removed, snackbar.title)
-        is LibrarySnackbar.Error -> stringResource(if (snackbar.name == ErrorName.StorageFull) R.string.library_snack_storage_full else R.string.library_error_other)
+        is LibrarySnackbar.Removed -> removedText(snackbar.titles)
+        is LibrarySnackbar.Renamed -> stringResource(R.string.library_snack_renamed, snackbar.title)
+        is LibrarySnackbar.Error -> stringResource(snackbarText(snackbar.name))
         is LibrarySnackbar.AudiobookLinked -> stringResource(R.string.library_snack_audiobook_linked, snackbar.title)
         LibrarySnackbar.AudiobookForeign -> stringResource(R.string.library_snack_audiobook_foreign)
         LibrarySnackbar.ImportsFull -> stringResource(R.string.library_snack_imports_full)
         LibrarySnackbar.BookGone -> stringResource(R.string.library_snack_book_gone)
+        LibrarySnackbar.BookDamaged -> stringResource(R.string.library_snack_book_damaged)
+        LibrarySnackbar.NoteNotSaved -> stringResource(R.string.library_snack_note_not_saved)
     }
     val action: Pair<String, () -> Unit>? = when (snackbar) {
-        is LibrarySnackbar.Removed -> stringResource(R.string.library_snack_undo) to actions::undoRemove
+        is LibrarySnackbar.Removed -> stringResource(if (snackbar.titles.size == 1) R.string.library_snack_undo else R.string.library_snack_undo_all) to actions::undoRemove
         is LibrarySnackbar.AudiobookLinked -> stringResource(R.string.library_snack_listen) to { actions.listenToLinked(snackbar.documentId) }
         else -> null
     }
@@ -405,6 +469,22 @@ private fun LibrarySnackbarHost(snackbar: LibrarySnackbar, actions: LibraryActio
         actionLabel = action?.first,
         onAction = action?.second,
     )
+}
+
+@Composable
+private fun removedText(titles: List<String>): String =
+    titles.singleOrNull()?.let { stringResource(R.string.library_snack_removed, it) } ?: pluralStringResource(R.plurals.library_snack_removed_many, titles.size, titles.size)
+
+@StringRes
+internal fun snackbarText(name: ErrorName): Int = when (name) {
+    ErrorName.StorageFull -> R.string.library_snack_storage_full
+    ErrorName.DocumentDamaged -> R.string.library_snack_book_damaged
+    ErrorName.AudiobookUnreadable -> R.string.library_snack_audiobook_unreadable
+    ErrorName.AudiobookOtherBook -> R.string.library_snack_audiobook_other_book
+    // Only a file that was picked or sent can be unreadable or too large here: an audiobook.
+    ErrorName.FileUnreadable -> R.string.library_snack_file_unreadable
+    ErrorName.UploadTooLarge -> R.string.library_snack_file_too_large
+    else -> R.string.library_error_other
 }
 
 /** S4 (file 23): the audiobook's map names a book that isn't in the library. */
@@ -425,15 +505,18 @@ private fun AudiobookBookMissingSheet(onOpenPdf: () -> Unit, onNotNow: () -> Uni
 }
 
 @Composable
-private fun ImportErrorSheet(error: ImportError, onDismiss: () -> Unit) {
+private fun ImportErrorSheet(errors: List<ImportError>, onDismiss: () -> Unit) {
     val c = LectriceTheme.colors
-    BottomSheet(onDismiss, contentDescription = stringResource(R.string.library_error_title)) {
+    val title = stringResource(if (errors.size == 1) R.string.library_error_title else R.string.library_error_title_several)
+    BottomSheet(onDismiss, contentDescription = title) {
         Column(Modifier.padding(horizontal = LectriceTheme.space.l)) {
             Row(horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.m), verticalAlignment = Alignment.CenterVertically) {
                 LectriceIcon(LectriceIcons.Error, null, tint = c.errFg)
-                Text(stringResource(R.string.library_error_title), style = LectriceTheme.type.titleM)
+                Text(title, style = LectriceTheme.type.titleM)
             }
-            Text(importErrorText(error), Modifier.padding(top = LectriceTheme.space.m), style = LectriceTheme.type.body)
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                errors.forEach { Text(importErrorText(it), Modifier.padding(top = LectriceTheme.space.m), style = LectriceTheme.type.body) }
+            }
             PrimaryButton(stringResource(R.string.library_error_ok), onDismiss, Modifier.padding(top = LectriceTheme.space.xl))
             SheetBottomSpacer()
         }
@@ -447,7 +530,11 @@ private fun importErrorText(error: ImportError): String = when (error.name) {
     ErrorName.UploadTooLarge -> error.bytes?.let { stringResource(R.string.library_error_too_large, error.displayName, Sizes.format(it)) }
         ?: stringResource(R.string.library_error_too_large_unknown, error.displayName)
     ErrorName.PdfInvalid -> stringResource(R.string.library_error_invalid, error.displayName)
+    ErrorName.UploadMissingFile -> stringResource(R.string.library_error_empty, error.displayName)
     ErrorName.PdfTooComplex -> stringResource(R.string.library_error_too_complex, error.displayName)
+    ErrorName.PdfReadFailed -> stringResource(R.string.library_error_read_failed, error.displayName)
+    ErrorName.PdfReaderMissing -> stringResource(R.string.library_error_reader_missing)
+    ErrorName.NotEnoughMemory -> stringResource(R.string.library_error_memory, error.displayName)
     ErrorName.StorageFull -> error.bytes?.let { stringResource(R.string.library_error_storage_full, Sizes.format(it)) }
         ?: stringResource(R.string.library_error_storage_full_unknown)
     ErrorName.FileUnreadable -> stringResource(R.string.library_error_unreadable, error.displayName)
@@ -472,6 +559,7 @@ private fun BookSheet(sheet: BookSheet, actions: LibraryActions) {
             }
         }
         Divider(inset = 0.dp)
+        ListRow(stringResource(R.string.book_sheet_rename), leadingIcon = LectriceIcons.Edit, minHeight = 56.dp, onClick = { actions.askRename(sheet.documentId) })
         if (sheet.audioBytes == null || sheet.audioBytes > 0) {
             val clear = sheet.audioBytes?.let { stringResource(R.string.book_sheet_clear_size, Sizes.format(it)) } ?: stringResource(R.string.book_sheet_clear)
             ListRow(clear, leadingIcon = LectriceIcons.DeleteSweep, minHeight = 56.dp, onClick = { actions.clearBookAudio(sheet.documentId) })
@@ -479,6 +567,38 @@ private fun BookSheet(sheet: BookSheet, actions: LibraryActions) {
         ListRow(stringResource(R.string.book_sheet_remove), leadingIcon = LectriceIcons.Delete, titleColor = c.errFg, minHeight = 56.dp, onClick = { actions.askRemove(sheet.documentId) })
         SheetBottomSpacer()
     }
+}
+
+/** "F15 A". */
+@Composable
+private fun RenameDialog(book: RenameBook, actions: LibraryActions) {
+    NameDialog(
+        title = stringResource(R.string.rename_title),
+        action = stringResource(R.string.rename_confirm),
+        initialName = book.title,
+        maxChars = BookNames.MAX_CHARS,
+        onSave = actions::rename,
+        onDismiss = actions::cancelRename,
+        isSaving = book.isSaving,
+        problem = book.problem?.let { stringResource(renameProblem(it)) },
+        extra = book.pdfName?.let { name ->
+            {
+                Column(Modifier.fillMaxWidth().padding(top = LectriceTheme.space.s).clickable(enabled = !book.isSaving, role = Role.Button, onClick = actions::usePdfName).heightIn(min = LectriceTheme.size.touch).padding(vertical = LectriceTheme.space.s), verticalArrangement = Arrangement.Center) {
+                    Text(stringResource(R.string.rename_use_pdf_name), style = LectriceTheme.type.label, color = LectriceTheme.colors.accent)
+                    Text(name, style = LectriceTheme.type.rowMeta, color = LectriceTheme.colors.fg2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        },
+    )
+}
+
+@StringRes
+private fun renameProblem(name: ErrorName): Int = when (name) {
+    ErrorName.RequestInvalid -> R.string.rename_error_invisible
+    ErrorName.StorageFull -> R.string.rename_error_space
+    ErrorName.DocumentNotFound -> R.string.library_snack_book_gone
+    ErrorName.DocumentDamaged -> R.string.library_snack_book_damaged
+    else -> R.string.library_error_other
 }
 
 /** L7c (file 21 §3.1). */
@@ -497,7 +617,8 @@ private fun RemoveDialog(confirm: RemoveConfirm, actions: LibraryActions) {
             if (confirm.exportCount > 0) {
                 val size = Sizes.format(confirm.exportBytes)
                 val label = if (confirm.exportCount == 1) stringResource(R.string.remove_also_one, size) else stringResource(R.string.remove_also_many, confirm.exportCount, size)
-                CheckboxRow(deleteExports, label, { deleteExports = it }, Modifier.padding(top = LectriceTheme.space.m))
+                val note = stringResource(if (confirm.exportCount == 1) R.string.remove_exports_stay_one else R.string.remove_exports_stay_many)
+                CheckboxRow(deleteExports, label, { deleteExports = it }, Modifier.padding(top = LectriceTheme.space.m), note = note)
             }
         },
     ) {
@@ -514,6 +635,7 @@ private const val STACK_FONT_SCALE = 2f
 private const val TRAILING_MAX_SHARE = 0.4f
 private const val UNDO_MS = 8_000L
 private const val SNACK_MS = 4_000L
+private const val MESSAGE_READ_MS = 1_500L
 private const val PLACEHOLDER_TITLE_SHARE = 0.6f
 private const val PLACEHOLDER_META_SHARE = 0.4f
 private val LIST_BOTTOM_SPACE = 120.dp

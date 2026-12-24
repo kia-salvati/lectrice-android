@@ -17,7 +17,7 @@ internal object PlaybackErrorPolicy {
         /** The book's playback order changed under the player: rebuild it and go on. */
         data object ReloadOrder : Action
 
-        /** The voice is gone (an older setting): switch to the default voice. */
+        /** The model doesn't have the voice: go on in the default one. */
         data object DefaultVoice : Action
 
         /** First failure of this sentence: try it once more. */

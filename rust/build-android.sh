@@ -36,7 +36,7 @@ case "$SET" in
   sherpa1) ndk_build ;;
   sherpa2)
     core="$(cd "${LECTRICE_CORE_SHERPA2:-$ROOT/../lectrice-sherpa2/backend/crates}" && pwd)"
-    for crate in lectrice-domain lectrice-app lectrice-infra; do
+    for crate in lectrice-domain lectrice-app lectrice-infra lectrice-pdf-worker; do
       build_args+=(--config "patch.\"$CORE_URL\".$crate.path=\"$core/$crate\"")
     done
     target_dir="$ROOT/target/sherpa2"

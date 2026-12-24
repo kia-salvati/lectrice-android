@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 data class PrepareRequest(
     val documentId: String,
     val voiceId: String,
-    val readSkipped: Boolean,
+    val readAloud: ReadAloud,
     val fromSentence: Int,
     val toSentence: Int,
     /** "Ch. 9": what "Ready up to …" names. */
@@ -16,6 +16,12 @@ data class PrepareRequest(
 
 sealed interface PrepareState {
     data object WaitingForCharger : PrepareState
+
+    /** No voice is installed, or it can't be loaded. Goes on when one is there. */
+    data object WaitingForVoice : PrepareState
+
+    /** It was tried and nothing came of it (a full disk, a damaged book). Tried again when something changes. */
+    data object Stopped : PrepareState
 
     /** [onComputer]: the paired computer makes the range (file 24 §3.13; no charger needed). */
     data class Running(val percent: Int, val onComputer: Boolean = false) : PrepareState

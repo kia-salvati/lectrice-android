@@ -4,8 +4,10 @@
 mod android_exporter;
 mod api;
 mod audiobook_records;
+mod backup;
 #[cfg(feature = "bench")]
 mod bench;
+mod book;
 mod composition;
 mod errors;
 mod export_records;
@@ -13,18 +15,22 @@ mod exporter_slot;
 mod helper;
 mod log_bridge;
 mod model_archive;
+mod pdf_worker;
 mod records;
 
 pub use android_exporter::{AudioEncoderSink, ChapterMarkRecord};
-pub use api::{HelperStatusRecord, LectriceCore, PrepareStatusRecord, core_version, error_registry};
+pub use api::{CancelSignal, HelperStatusRecord, LectriceCore, PrepareStatusRecord, core_version, error_registry};
 pub use audiobook_records::*;
+pub use backup::*;
 #[cfg(feature = "bench")]
 pub use bench::{BenchResult, BenchSample};
-pub use errors::{CoreError, CoreErrorInfo};
+pub use book::*;
+pub use errors::{CoreError, CoreErrorInfo, CoreResult};
 pub use export_records::*;
 pub use helper::{HelperComputer, HelperConfig, HelperListener, HelperStateRecord, NetworkBinder, PairOutcome, helper_lost_read_ahead_minutes, helper_peer_id};
 pub use log_bridge::{LogLevel, LogSink};
 pub use model_archive::unpack_model_archive;
+pub use pdf_worker::{PdfWorkerHost, PdfWorkerPipes, run_pdf_worker};
 pub use records::*;
 
 uniffi::setup_scaffolding!();

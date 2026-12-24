@@ -3,17 +3,17 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use lectrice_app::documents::{GetDocumentArgs, ImportPdfArgs, SaveReadingPositionArgs};
+use lectrice_app::documents::{DocumentOverview, GetDocumentArgs, GetFigureImageArgs, ImportPdfArgs, SaveReadingPositionArgs};
 use lectrice_app::exports::{EstimateAudioExportArgs, MarkExportSavedArgs, PauseAudioExportArgs, StartAudioExportArgs};
 use lectrice_app::library::PurgeRemovedDocumentsArgs;
-use lectrice_app::services::{Services, purge_removed_at_start};
+use lectrice_app::services::{Services, delete_unfinished_at_start, purge_removed_at_start};
 use lectrice_app::speech::{PrepareArgs, PrepareStatus, SpeakSentenceArgs, playback_order};
-use lectrice_app::{RequestContext, UseCase};
+use lectrice_app::{Cancellation, RequestContext, UseCase};
 use lectrice_domain::{
-    AppError, AudioDecoder, AudiobookMismatch, DocumentId, DocumentReader, ErrorName, ExportFormat, ExportId, ExportRange, ExportSpeed, ListOptions,
-    SentenceId, VoiceId, match_audiobook,
+    AppError, AppResult, AudioDecoder, AudiobookInfo, AudiobookMismatch, AudiobookMode, Document, DocumentId, DocumentReader, ErrorName, ExportFormat,
+    ExportId, ExportRange, ExportSpeed, ImageId, ListOptions, SentenceId, VoiceId, match_audiobook,
 };
 use lectrice_infra::export::mp4_map;
 use lectrice_infra::{DeferredSpeechEngine, WavDecoder};
@@ -26,9 +26,10 @@ use crate::errors::{CoreErrorInfo, CoreResult};
 use crate::export_records::{AudioExportRecord, ExportEstimateRecord, ExportRequest, PauseReasonRecord, pause_reason};
 use crate::helper::{HelperConfig, HelperLink, HelperListener, HelperStateRecord, NetworkBinder, PairOutcome, lock};
 use crate::log_bridge::{self, LogSink};
+use crate::pdf_worker::PdfWorkerHost;
 use crate::records::{
-    CoreConfig, DocumentRecord, DocumentSummaryRecord, EngineConfig, EngineStatus, EvictionRecord, ImportResult, PurgeReportRecord, SpeakArgs,
-    SpeechStatsRecord, SpokenAudio, StorageUsageRecord, SummaryPage, VoiceList,
+    CoreConfig, DamagedBookRecord, DocumentOverviewRecord, DocumentRecord, DocumentSummaryRecord, EngineConfig, EngineStatus, EvictionRecord, ImportResult,
+    PurgeReportRecord, ReadAloudRecord, SpeakArgs, SpeechStatsRecord, SpokenAudio, StorageUsageRecord, SummaryPage, VoiceList,
 };
 
 const TARGET: &str = "lectrice_ffi";
@@ -59,6 +60,23 @@ struct HelperSlot {
     link: Option<Arc<HelperLink>>,
 }
 
+/// Kotlin's side of one call it may give up.
+#[derive(Default, uniffi::Object)]
+pub struct CancelSignal(Cancellation);
+
+#[uniffi::export]
+impl CancelSignal {
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::default()
+    }
+
+    /// The call ends soon after; more than once and after the call has ended is fine.
+    pub fn cancel(&self) {
+        self.0.cancel();
+    }
+}
+
 #[derive(uniffi::Object)]
 pub struct LectriceCore {
     config: CoreConfig,
@@ -73,13 +91,16 @@ pub struct LectriceCore {
 #[uniffi::export]
 impl LectriceCore {
     /// Opens the library and the audio cache, without an engine (it loads with `reload_engine`).
+    /// `pdf_worker`: the service process PDFs are read in; `None` reads them in this process.
     #[uniffi::constructor]
-    pub fn new(config: CoreConfig, log: Arc<dyn LogSink>) -> CoreResult<Arc<Self>> {
+    pub fn new(config: CoreConfig, log: Arc<dyn LogSink>, pdf_worker: Option<Arc<dyn PdfWorkerHost>>) -> CoreResult<Arc<Self>> {
         log_bridge::install(log);
         let started = Instant::now();
-        let storage = Storage::open(&config)?;
+        let storage = Storage::open(&config, pdf_worker)?;
         let services = assemble_services(&config, &storage, None, None)?;
         purge_removed_at_start(&services)?;
+        // One process has one core, so nothing is being imported now.
+        delete_unfinished_at_start(&services, Duration::ZERO);
         info!(target: TARGET, open_ms = elapsed_ms(started), "core opened");
         let loaded = Loaded::without_engine(services);
         Ok(Arc::new(Self {
@@ -143,44 +164,50 @@ impl LectriceCore {
         loaded.status.clone()
     }
 
-    pub fn import_pdf(&self, pdf_path: String, file_name: String) -> CoreResult<ImportResult> {
+    /// Cancelled through `cancel`, it fails with `RequestCancelled` and leaves nothing behind.
+    pub fn import_pdf(&self, pdf_path: String, file_name: String, cancel: Option<Arc<CancelSignal>>) -> CoreResult<ImportResult> {
         let started = Instant::now();
         let bytes = std::fs::read(&pdf_path).map_err(|error| AppError::new(ErrorName::FileUnreadable).with_source(error))?;
         let services = self.services();
-        let imported = services.documents.import_pdf.run(&self.context(), ImportPdfArgs { file_name, bytes })?;
+        let imported = services.documents.import_pdf.run(&self.cancellable_context(cancel), ImportPdfArgs { file_name, bytes })?;
         let duration_ms = elapsed_ms(started);
         info!(target: TARGET, doc_id = %imported.summary.id, pages = imported.summary.page_count, sentences = imported.summary.sentence_count, already_in_library = imported.already_in_library, duration_ms, "pdf imported");
         Ok(ImportResult::new(imported, duration_ms))
     }
 
     /// `mark_opened`: the person opened the book (it moves to the top of the library). Without it (the library's
-    /// Continue card, media resumption) the book is only read, unless it must be cleaned again first.
-    pub fn get_document(&self, document_id: String, mark_opened: bool) -> CoreResult<DocumentRecord> {
+    /// Continue card, media resumption) the book is only read, unless it must be cleaned again first. `cancel` ends that
+    /// cleaning with `RequestCancelled` and leaves the book as it was.
+    pub fn get_document(&self, document_id: String, mark_opened: bool, cancel: Option<Arc<CancelSignal>>) -> CoreResult<DocumentRecord> {
         let started = Instant::now();
         let id = DocumentId::parse(&document_id)?;
         let record = match self.peek_document(&id, mark_opened)? {
             Some(record) => record,
             None => {
-                let opened = self.services().documents.get_document.run(&self.context(), GetDocumentArgs { id })?;
-                DocumentRecord::new(opened.document, opened.last_sentence_id)
+                let opened = self.services().documents.get_document.run(&self.cancellable_context(cancel), GetDocumentArgs { id })?;
+                DocumentRecord::new(opened.document, opened.last_sentence_id, opened.listened_at)
             }
         };
         info!(target: TARGET, doc_id = %document_id, mark_opened, blocks = record.blocks.len(), mapping_ms = elapsed_ms(started), "document handed over");
         Ok(record)
     }
 
-    /// One book's summary (to tell whether opening it will clean it again first), without opening it.
-    pub fn document_summary(&self, document_id: String) -> CoreResult<DocumentSummaryRecord> {
-        let id = DocumentId::parse(&document_id)?;
-        let summary = self.storage.library.find_summary(&id)?.ok_or_else(|| AppError::new(ErrorName::DocumentNotFound))?;
-        Ok(summary.into())
+    /// The file of one figure (PNG or JPEG), named by `FigureImageRecord.id`.
+    pub fn figure_image(&self, document_id: String, image_id: String) -> CoreResult<Vec<u8>> {
+        let args = GetFigureImageArgs { document_id: DocumentId::parse(&document_id)?, image_id: ImageId::parse(&image_id)? };
+        Ok(self.services().documents.figure_image.run(&self.context(), args)?)
+    }
+
+    /// One book's summary, and whether opening it will clean it again first, without opening it.
+    pub fn document_overview(&self, document_id: String) -> CoreResult<DocumentOverviewRecord> {
+        Ok(self.services().documents.summary.run(&self.context(), DocumentId::parse(&document_id)?)?.into())
     }
 
     /// The sentence ids the player reads, in order (the same order as the read-ahead).
-    pub fn playback_order(&self, document_id: String, read_skipped: bool) -> CoreResult<Vec<u32>> {
+    pub fn playback_order(&self, document_id: String, read_aloud: ReadAloudRecord) -> CoreResult<Vec<u32>> {
         let id = DocumentId::parse(&document_id)?;
         let document = self.storage.library.find(&id)?.ok_or_else(|| AppError::new(ErrorName::DocumentNotFound))?;
-        Ok(playback_order(&document, read_skipped).into_iter().map(|sentence| sentence.0).collect())
+        Ok(playback_order(&document, read_aloud.into()).into_iter().map(|sentence| sentence.0).collect())
     }
 
     /// The engine's voices; without an engine, the catalog (the same list) so menus work before the model loads.
@@ -193,14 +220,14 @@ impl LectriceCore {
 
     /// Blocks until the clip is ready (from the cache or made now), and moves the read-ahead to this sentence.
     pub fn speak_sentence(&self, args: SpeakArgs) -> CoreResult<SpokenAudio> {
-        let SpeakArgs { document_id, sentence_id, voice_id, rate, read_skipped, plan_ahead } = args;
+        let SpeakArgs { document_id, sentence_id, voice_id, rate, read_aloud, plan_ahead } = args;
         let speech = self.services().speech()?;
         let args = SpeakSentenceArgs {
             document_id: DocumentId::parse(&document_id)?,
             sentence_id: SentenceId(sentence_id),
             voice_id: VoiceId::new(voice_id),
             rate,
-            read_skipped,
+            read_aloud: read_aloud.into(),
             plan_ahead,
         };
         let spoken = speech.speak_sentence.run(&self.context(), args)?;
@@ -232,14 +259,15 @@ impl LectriceCore {
         Ok(self.services().documents.list_recent.run(&self.context(), options)?.into())
     }
 
-    pub fn save_position(&self, document_id: String, sentence_id: u32) -> CoreResult<()> {
-        let args = SaveReadingPositionArgs { id: DocumentId::parse(&document_id)?, sentence_id: SentenceId(sentence_id) };
-        Ok(self.services().documents.save_position.run(&self.context(), args)?)
+    /// The books that `list_recent` leaves out because their saved data is damaged. Importing the PDF of one again repairs it.
+    pub fn list_damaged(&self) -> CoreResult<Vec<DamagedBookRecord>> {
+        Ok(self.services().documents.list_damaged.run(&self.context(), ())?.into_iter().map(DamagedBookRecord::from).collect())
     }
 
-    /// A summary older than this is cleaned again when it is opened.
-    pub fn current_cleaner_version(&self) -> u32 {
-        self.services().documents.current_cleaner_version()
+    /// `listened`: the sentence was being read aloud, so the core keeps this moment; `false`: the person moved there.
+    pub fn save_position(&self, document_id: String, sentence_id: u32, listened: bool) -> CoreResult<()> {
+        let args = SaveReadingPositionArgs { id: DocumentId::parse(&document_id)?, sentence_id: SentenceId(sentence_id), listened };
+        Ok(self.services().documents.save_position.run(&self.context(), args)?)
     }
 
     /// Hides the book at once; `purge_removed` deletes it for good (after the undo window, or at the next start).
@@ -309,7 +337,7 @@ impl LectriceCore {
             document_id: DocumentId::parse(&request.document_id)?,
             voice_id: VoiceId::new(request.voice_id),
             format: ExportFormat::M4b,
-            read_skipped: request.read_skipped,
+            read_aloud: request.read_aloud.into(),
             speed: ExportSpeed::from_percent(request.speed_percent)?,
             engine_id: request.engine_id,
             range: export_range(request.range_from, request.range_to),
@@ -323,7 +351,7 @@ impl LectriceCore {
             document_id: DocumentId::parse(&request.document_id)?,
             voice_id: VoiceId::new(request.voice_id),
             engine_id: request.engine_id,
-            read_skipped: request.read_skipped,
+            read_aloud: request.read_aloud.into(),
             speed: ExportSpeed::from_percent(request.speed_percent)?,
             range: export_range(request.range_from, request.range_to),
         };
@@ -378,14 +406,14 @@ impl LectriceCore {
         &self,
         document_id: String,
         voice_id: String,
-        read_skipped: bool,
+        read_aloud: ReadAloudRecord,
         from_sentence: u32,
         to_sentence: u32,
     ) -> CoreResult<PrepareStatusRecord> {
         let args = PrepareArgs {
             document_id: DocumentId::parse(&document_id)?,
             voice_id: VoiceId::new(voice_id),
-            read_skipped,
+            read_aloud: read_aloud.into(),
             from: SentenceId(from_sentence),
             to: SentenceId(to_sentence),
         };
@@ -519,14 +547,14 @@ impl LectriceCore {
         &self,
         document_id: String,
         voice_id: String,
-        read_skipped: bool,
+        read_aloud: ReadAloudRecord,
         from_sentence: u32,
         to_sentence: u32,
     ) -> CoreResult<PrepareStatusRecord> {
         let args = PrepareArgs {
             document_id: DocumentId::parse(&document_id)?,
             voice_id: VoiceId::new(voice_id),
-            read_skipped,
+            read_aloud: read_aloud.into(),
             from: SentenceId(from_sentence),
             to: SentenceId(to_sentence),
         };
@@ -600,26 +628,31 @@ impl LectriceCore {
     }
 
     /// The saved document without marking it opened; `None` when it must be opened through the use case (asked to
-    /// mark it, or saved by an older cleaner).
+    /// mark it, or it is outdated).
     fn peek_document(&self, id: &DocumentId, mark_opened: bool) -> CoreResult<Option<DocumentRecord>> {
         if mark_opened {
             return Ok(None);
         }
-        let summary = self.storage.library.find_summary(id)?.ok_or_else(|| AppError::new(ErrorName::DocumentNotFound))?;
-        let document = self.storage.library.find(id)?.ok_or_else(|| AppError::new(ErrorName::DocumentNotFound))?;
-        if document.cleaner_version < self.current_cleaner_version() {
+        let DocumentOverview { summary, is_outdated } = self.services().documents.summary.run(&self.context(), id.clone())?;
+        if is_outdated {
             return Ok(None);
         }
-        Ok(Some(DocumentRecord::new(document, summary.last_sentence_id)))
+        let document = self.storage.library.find(id)?.ok_or_else(|| AppError::new(ErrorName::DocumentNotFound))?;
+        Ok(Some(DocumentRecord::new(document, summary.last_sentence_id, summary.listened_at)))
     }
 
     /// A clone, so a long call (an import, a synthesis) doesn't hold the lock an engine reload needs.
-    fn services(&self) -> Services {
+    pub(crate) fn services(&self) -> Services {
         self.read().services.clone()
     }
 
     pub(crate) fn context(&self) -> RequestContext {
-        RequestContext::new(format!("ffi-{}", self.next_request.fetch_add(1, Ordering::Relaxed)))
+        self.cancellable_context(None)
+    }
+
+    pub(crate) fn cancellable_context(&self, cancel: Option<Arc<CancelSignal>>) -> RequestContext {
+        let cancellation = cancel.map(|signal| signal.0.clone()).unwrap_or_default();
+        RequestContext::cancellable(format!("ffi-{}", self.next_request.fetch_add(1, Ordering::Relaxed)), cancellation)
     }
 }
 
@@ -645,5 +678,110 @@ impl LectriceCore {
         })?;
         info!(target: TARGET, doc_id = %document_id, mode = ?timeline.mode, remapped = timeline.remapped, matched_percent = timeline.matched_percent, sentences = timeline.sentences.len(), chapters = timeline.chapters.len(), file_speed_percent = timeline.file_speed_percent, match_ms = elapsed_ms(started), "audiobook matched");
         Ok(timeline.into())
+    }
+
+    /// The first of `document_ids` whose sentences the file follows, for a file whose map names a book that isn't in the
+    /// library (made from another copy of one that is). The file is read once, however many books are tried.
+    pub fn follow_audiobook(&self, path: String, document_ids: Vec<String>) -> CoreResult<Option<String>> {
+        let started = Instant::now();
+        let info = mp4_map::read_audiobook(Path::new(&path))?;
+        let mut ids = Vec::with_capacity(document_ids.len());
+        for id in &document_ids {
+            ids.push(DocumentId::parse(id)?);
+        }
+        let followed = first_followed(&ids, &info, |id| self.storage.library.find(id))?;
+        info!(target: TARGET, tried = ids.len(), followed = followed.is_some(), match_ms = elapsed_ms(started), "audiobook of another copy looked for");
+        Ok(followed.map(ToString::to_string))
+    }
+}
+
+/// The first book whose sentences the file follows; a book is loaded when its turn comes. A file without a map names no
+/// book and follows none: its chapter titles alone would fit any book.
+fn first_followed<'a>(
+    ids: &'a [DocumentId],
+    info: &AudiobookInfo,
+    load: impl Fn(&DocumentId) -> AppResult<Option<Document>>,
+) -> AppResult<Option<&'a DocumentId>> {
+    if info.map.is_none() {
+        return Ok(None);
+    }
+    for id in ids {
+        let Some(document) = load(id)? else { continue };
+        if match_audiobook(&document, info).is_ok_and(|timeline| timeline.mode == AudiobookMode::Sentences) {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use lectrice_domain::audiobook::{LectriceMap, MAP_FORMAT, MAP_VERSION, SentenceMark};
+    use lectrice_domain::document::{Block, BlockKind, ReadAloud, Sentence};
+
+    use super::*;
+
+    const TEXTS: [&str; 4] = ["The boat came in.", "Gulls circled the mast.", "The lamp was lit.", "Night fell."];
+
+    fn id(digits: &str) -> DocumentId {
+        DocumentId::parse(&digits.repeat(32)).unwrap()
+    }
+
+    fn book(id: &DocumentId, texts: &[&str]) -> Document {
+        let sentences = (0u32..).zip(texts).map(|(id, text)| Sentence { id: SentenceId(id), text: (*text).into(), page_index: 0, speech_text: None }).collect();
+        Document {
+            id: id.clone(),
+            title: "The Long Book".into(),
+            source_file_name: "long.pdf".into(),
+            page_count: 1,
+            cleaner_version: 4,
+            pages: Vec::new(),
+            toc: Vec::new(),
+            blocks: vec![Block { id: 0, kind: BlockKind::Paragraph, level: None, page_index: 0, spoken: true, text: None, sentences, cue: None, image: None }],
+        }
+    }
+
+    /// A file made from `copy`, a book that isn't in the library.
+    fn file_of(copy: &Document) -> AudiobookInfo {
+        let sentences = (0u64..).zip(&copy.blocks[0].sentences).map(|(index, sentence)| SentenceMark::new(sentence, index * 1000)).collect();
+        let map = LectriceMap {
+            format: MAP_FORMAT.into(),
+            version: MAP_VERSION,
+            document_id: copy.id.clone(),
+            cleaner_version: copy.cleaner_version,
+            engine_id: "kokoro-test".into(),
+            voice_id: "af_heart".into(),
+            speed_percent: 100,
+            read_aloud: ReadAloud::default(),
+            range: None,
+            sample_rate: 24_000,
+            duration_ms: 4_500,
+            sentences,
+        };
+        AudiobookInfo { map: Some(map), duration_ms: 4_500, ..Default::default() }
+    }
+
+    #[test]
+    fn a_file_of_another_copy_follows_the_first_book_with_its_sentences_and_later_books_are_not_loaded() {
+        let (other, same, later) = (id("1a"), id("2b"), id("3c"));
+        let ids = [other.clone(), id("4d"), same.clone(), later.clone()];
+        let info = file_of(&book(&id("ab"), &TEXTS));
+        let load = |id: &DocumentId| {
+            assert_ne!(id, &later, "a book after the one found is not loaded");
+            Ok(match id {
+                id if id == &other => Some(book(id, &["Another book.", "With other words.", "And a third line."])),
+                id if id == &same => Some(book(id, &TEXTS)),
+                _ => None,
+            })
+        };
+        assert_eq!(first_followed(&ids, &info, load).unwrap(), Some(&same));
+    }
+
+    #[test]
+    fn a_file_without_a_map_follows_no_book() {
+        let only = id("2b");
+        let info = AudiobookInfo { map: None, ..file_of(&book(&id("ab"), &TEXTS)) };
+        let followed = first_followed(std::slice::from_ref(&only), &info, |id| Ok(Some(book(id, &TEXTS)))).unwrap();
+        assert_eq!(followed, None, "chapter titles alone tie a file to no book");
     }
 }

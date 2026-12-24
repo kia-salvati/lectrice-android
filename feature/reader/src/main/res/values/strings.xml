@@ -2,19 +2,32 @@
 <resources>
     <!-- reader (file 04) -->
     <string name="reader_recleaning">Updating this book’s text…</string>
+    <string name="reader_recleaning_why">This version of Lectrice cleans PDFs better, so it goes through the book once more. It can take up to a minute. Your reading place is kept.</string>
+    <string name="reader_recleaning_cancel">Cancel</string>
     <string name="reader_failed">Something went wrong.</string>
     <string name="reader_try_again">Try again</string>
     <string name="reader_read_as">Read as “%1$s”</string>
     <string name="reader_page_a11y">Page %1$s</string>
     <string name="reader_page_pdf_a11y">Page %1$s, PDF page %2$d</string>
     <string name="reader_play_from_here">Play from here</string>
+    <string name="reader_play_from_a11y">Play from “%1$s”</string>
     <string name="reader_back_to_current">Back to current</string>
     <string name="reader_back_to_current_a11y">Back to current sentence</string>
+    <string name="page_short">p. %1$s</string>
+    <string name="reader_back_to_page">Back to p. %1$s</string>
+    <string name="reader_back_to_page_a11y">Back to page %1$s</string>
+    <string name="reader_back_offer_a11y">You can go back to page %1$s</string>
     <string name="reader_code_block_a11y">Code example</string>
     <string name="reader_table_block_a11y">Table</string>
+    <string name="reader_figure_missing">This image couldn’t be shown. It’s on page %1$s of the PDF.</string>
+    <string name="reader_figure_a11y">Figure on page %1$s</string>
+    <string name="reader_figure_enlarge">Enlarge</string>
+    <string name="reader_figure_close">Close</string>
+    <string name="reader_figure_zoom_hint">Pinch or double-tap to zoom</string>
     <string name="reader_snack_skipped">Couldn’t read one sentence, so it was skipped.</string>
-    <string name="reader_snack_prepare_queued">Lectrice will prepare this chapter while the phone charges.</string>
+    <string name="reader_snack_prepare_queued">Lectrice prepares this chapter while the phone charges. ⋯ shows how far it is.</string>
     <string name="reader_snack_book_gone">This book isn’t in the library any more.</string>
+    <string name="reader_snack_book_damaged">This book’s saved data is damaged. Add its PDF again to repair it.</string>
 
     <!-- pill (file 05) -->
     <string name="pill_previous">Previous sentence</string>
@@ -35,12 +48,13 @@
     <string name="pill_voice_failed">Voice unavailable</string>
     <string name="pill_voice_failed_a11y">Voice unavailable. Tap for details</string>
     <string name="pill_sleep_a11y">sleep timer %1$s</string>
-    <string name="pill_speed_a11y">at %1$s speed</string>
+    <string name="pill_speed_a11y">at %1$s times speed</string>
     <string name="pill_hint">Tap here for the Listen view. Drag up for more. Long-press play for speed.</string>
     <string name="hint_got_it">Got it</string>
     <string name="scrubber_a11y">Speed</string>
 
     <!-- banners -->
+    <string name="banner_low_memory">There isn’t enough free memory for the voice. Close other apps, then try again, or pick a smaller voice model in Settings.</string>
     <string name="banner_voice_failed">The voice couldn’t start. Try again, or download it again in Settings.</string>
     <string name="banner_slow_phone">This phone makes speech a little slower than you listen at %1$s, so Lectrice pauses now and then to catch up.</string>
     <string name="banner_slow_phone_smooth">%1$s plays smoothly.</string>
@@ -56,13 +70,16 @@
     <string name="sheet_next_section">Next section</string>
     <string name="sheet_slider_a11y">Book position</string>
     <string name="sheet_chapters">Chapters</string>
+    <string name="sheet_find">Find</string>
+    <string name="sheet_find_a11y">Find a word or a chapter</string>
     <string name="sheet_speed">Speed</string>
-    <string name="sheet_speed_a11y">Speed, %1$s</string>
+    <string name="sheet_speed_a11y">Speed, %1$s times</string>
     <string name="sheet_voice">Voice</string>
     <string name="sheet_voice_hear">Hear %1$s</string>
     <string name="sheet_voice_making">Making a sample of %1$s</string>
     <string name="sheet_voice_playing">Playing a sample of %1$s</string>
     <string name="sheet_voice_all">All %1$d voices</string>
+    <string name="sheet_voice_model">Voice model: %1$s</string>
     <string name="sheet_voice_none">Voices appear after the voice download.</string>
     <string name="sheet_voice_download">Download</string>
     <string name="sheet_sleep">Sleep timer</string>
@@ -71,6 +88,12 @@
     <string name="sleep_hour">1 h</string>
     <string name="sleep_end_of_chapter">End of chapter</string>
     <string name="sheet_read_code">Read code &amp; tables aloud</string>
+    <string name="sheet_read_footnotes">Read footnotes aloud</string>
+    <string name="sheet_read_aloud">Read aloud</string>
+    <string name="sheet_read_aloud_both">Footnotes on · code and tables on</string>
+    <string name="sheet_read_aloud_footnotes">Footnotes on · code and tables off</string>
+    <string name="sheet_read_aloud_code">Footnotes off · code and tables on</string>
+    <string name="sheet_read_aloud_none">Footnotes off · code and tables off</string>
     <string name="sheet_export">Export audiobook</string>
     <string name="sheet_export_sub">Pick the voice, quality and speed</string>
     <string name="sheet_export_needs_voice">Needs the voice</string>
@@ -85,11 +108,20 @@
 
     <!-- chapters (file 07) -->
     <string name="chapters_title">Chapters</string>
-    <string name="chapters_search">Find a chapter or section</string>
-    <string name="chapters_search_a11y">Find a chapter or section, search</string>
+    <string name="chapters_find">Find a word or a chapter</string>
     <string name="chapters_clear">Clear search</string>
-    <string name="chapters_empty">This PDF has no chapters or headings, so there’s nothing to list. The page numbers in the text show where you are.</string>
-    <string name="chapters_no_match">No chapter or section matches “%1$s”.</string>
+    <string name="chapters_empty">No chapters: this PDF has no table of contents or headings Lectrice could detect. The field above finds words in the text.</string>
+    <string name="chapters_back">Back to where you were</string>
+    <string name="find_chapters">Chapters · %1$,d</string>
+    <string name="find_notes">In your notes · %1$,d</string>
+    <string name="find_text">In the text · %1$s</string>
+    <string name="find_count">%1$,d</string>
+    <string name="find_count_cut">9,999+</string>
+    <string name="find_searching">Searching…</string>
+    <string name="find_none">Nothing found for “%1$s”.</string>
+    <string name="find_none_a11y">Nothing found</string>
+    <string name="find_result_a11y">Chapters: %1$d. Notes: %2$d. Places in the text: %3$s</string>
+    <string name="find_failed">The search didn’t work.</string>
     <string name="chapters_row_a11y">%1$s, page %2$s</string>
     <string name="chapters_row_current_a11y">%1$s, page %2$s, current</string>
 
@@ -113,7 +145,6 @@
     <string name="export_voice">Voice</string>
     <string name="export_quality">Quality</string>
     <string name="export_speed">Speed</string>
-    <string name="export_speed_a11y">Export speed</string>
     <string name="export_speed_note_1x">Normal speed. Your audiobook app can still change it.</string>
     <string name="export_speed_note">Baked into the file: it plays at %1$s everywhere, at the same pitch.</string>
     <string name="export_reassure">Keep using your phone. The export runs in the background, and if Android pauses it, it picks up where it stopped.</string>
@@ -141,6 +172,7 @@
     <string name="export_battery">Samsung phones may stop it sooner: allow unrestricted battery</string>
     <string name="export_paused_heat">Paused while the phone is hot. It continues when it cools down.</string>
     <string name="export_paused_battery">Paused to save battery. It continues while charging.</string>
+    <string name="export_paused_no_voice">Paused: the voice for this export can’t be loaded. Look in Settings if its voice model is still installed, or close other apps. It continues when the voice is there.</string>
     <string name="export_space_parts">The export stopped: the phone ran out of space. %1$d of %2$d parts are kept, so nothing is lost. Free up space and continue.</string>
     <string name="export_space_assemble">All %1$d parts are made, but there isn’t room to put them together. Free up about %2$s and continue.</string>
     <string name="export_space_line">Needs about %1$s free · %2$s free now</string>
@@ -152,7 +184,11 @@
     <string name="export_snack_saved">Saved to Audiobooks/Lectrice.</string>
     <string name="export_snack_cant_follow">This audiobook can’t follow the text.</string>
     <string name="export_snack_storage_full">Your phone is out of space.</string>
+    <string name="export_snack_copy_failed">The audiobook couldn’t be saved there. Try again, or choose another folder.</string>
+    <string name="export_snack_copy_damaged">The audiobook couldn’t be saved, and the file it should have replaced is damaged now.</string>
     <string name="export_snack_voice_unknown">That voice isn’t available.</string>
+    <string name="export_gone">The audiobook file isn’t there any more. Make it again to listen from it or to share it.</string>
+    <string name="export_gone_saved">The audiobook file was deleted or moved out of Audiobooks/Lectrice. Make it again to listen from it or to share it.</string>
     <string name="export_save_caption">Audiobook players will find it there</string>
     <string name="export_save_as">Save as…</string>
     <string name="export_share">Share</string>
@@ -175,17 +211,84 @@
     <string name="audio_source_another">Use another file…</string>
     <string name="audio_source_remove">Remove link</string>
     <string name="pill_audiobook_a11y">Playing from the audiobook file</string>
-    <string name="pill_audiobook_missing">Audiobook file missing</string>
+    <string name="pill_audiobook_missing">File missing</string>
+    <string name="reader_snack_place_full">Your place isn’t being saved: your phone is out of space. Free some space, and Lectrice saves it again.</string>
+    <string name="reader_snack_place_failed">Your place isn’t being saved. Lectrice couldn’t write to the phone’s storage. It keeps trying.</string>
+    <string name="audiobook_use_phone_voice">Use this phone’s voice</string>
+    <string name="banner_audiobook_missing">This book’s audiobook file can’t be read. It may have been deleted or moved. Go on with this phone’s voice, or find the file again: ⋯, then Audio.</string>
+    <string name="reader_snack_audiobook_missing">The audiobook file can’t be read. Under ⋯, Audio, pick “Made on this phone” to go on here.</string>
     <string name="reader_snack_audiobook_unreadable">This file isn’t an audiobook Lectrice can play.</string>
     <string name="reader_snack_audiobook_other_book">This audiobook belongs to another book.</string>
     <string name="reader_snack_audiobook_not_lectrice">This audiobook can’t follow the text, so it can’t be played here yet.</string>
     <string name="reader_snack_audiobook_failed">The audiobook couldn’t be opened.</string>
+
+    <!-- the page of the PDF, and bookmarks -->
+    <string name="see_page">See page</string>
+    <string name="see_page_a11y">See page %1$s</string>
+    <string name="see_page_current_a11y">See this page as the PDF shows it</string>
+    <string name="page_viewer_pdf_page">PDF page %1$d of %2$d</string>
+    <string name="page_viewer_a11y">Page %1$s as printed</string>
+    <string name="page_viewer_previous">Previous page</string>
+    <string name="page_viewer_next">Next page</string>
+    <string name="page_viewer_drawing">Drawing the page…</string>
+    <string name="page_viewer_waiting">Lectrice is busy reading a PDF. This page comes right after it.</string>
+    <string name="page_error_damaged">Lectrice’s copy of this PDF is damaged, so its pages can’t be shown. Add the PDF again to repair it.</string>
+    <string name="page_error_locked">The PDF is locked, so its pages can’t be shown.</string>
+    <string name="page_error_no_copy">Lectrice has no copy of this PDF any more. Add the PDF again to see its pages.</string>
+    <string name="page_error_not_safe">This page couldn’t be drawn safely, so it was stopped. The text of the book is not affected.</string>
+    <string name="page_error_reader_missing">A part of Lectrice that reads PDFs is missing. Reinstall Lectrice.</string>
+    <string name="page_error_memory">There isn’t enough free memory to show this page. Close other apps and try again.</string>
+    <string name="page_error_other">This page couldn’t be shown. Try again.</string>
+    <string name="bookmark">Bookmark</string>
+    <string name="bookmark_on">Bookmarked</string>
+    <string name="bookmark_on_with_note">Bookmarked, with a note</string>
+    <string name="bookmark_open_a11y">Bookmark, open</string>
+    <string name="bookmark_open_note_a11y">Bookmark with a note, open</string>
+    <string name="bookmark_add">Bookmark this sentence</string>
+    <string name="bookmark_remove">Remove bookmark</string>
+    <string name="bookmark_add_a11y">Bookmark “%1$s”</string>
+    <string name="bookmark_remove_a11y">Remove bookmark from “%1$s”</string>
+    <string name="bookmark_deleted">Bookmark deleted</string>
+    <string name="bookmark_restored">Bookmark is back</string>
+    <string name="bookmark_undo">Undo</string>
+    <string name="note">Note</string>
+    <string name="note_open">Note…</string>
+    <string name="note_a11y">Note at “%1$s”</string>
+    <string name="note_add">Add a note</string>
+    <string name="note_edit">Edit</string>
+    <string name="note_done">Done</string>
+    <string name="note_title">Bookmark · p. %1$s</string>
+    <string name="note_sheet_a11y">Bookmark, page %1$s</string>
+    <string name="note_placeholder">Write a note</string>
+    <plurals name="note_room_left">
+        <item quantity="one">%1$d character left</item>
+        <item quantity="other">%1$d characters left</item>
+    </plurals>
+    <string name="note_full">No room left: a note has up to %1$,d characters</string>
+    <string name="note_saved">Note saved</string>
+    <string name="note_restored">The note is as it was before</string>
+    <string name="note_error_space">The note wasn’t saved: your phone is out of space. Free some space, then try again.</string>
+    <string name="note_error_other">The note wasn’t saved. Try again.</string>
+    <string name="bookmark_row_note_a11y">Note: %1$s. %2$s</string>
+    <string name="bookmark_delete">Delete</string>
+    <string name="bookmark_more_a11y">More for bookmark “%1$s”</string>
+    <string name="bookmarks_title">Bookmarks · %1$d</string>
+    <string name="bookmarks_show_a11y">Show the bookmarks</string>
+    <string name="bookmarks_all">Show all %1$d</string>
+    <string name="bookmarks_fewer">Show fewer</string>
+    <string name="bookmark_error_not_loaded">Your bookmarks couldn’t be loaded. Try again.</string>
+    <string name="bookmark_error_full">This book has 500 bookmarks, the most Lectrice keeps. Delete one to add another.</string>
+    <string name="bookmark_error_space">The change to your bookmarks couldn’t be saved: your phone is out of space. Free some space, then try again.</string>
+    <string name="bookmark_error_other">The bookmark couldn’t be saved. Try again.</string>
+
     <string name="reader_snack_computer_lost">Your computer isn’t reachable. The phone carries on by itself.</string>
     <string name="sheet_helper">Computer helper</string>
     <string name="sheet_helper_fix">Fix</string>
     <string name="sheet_prepare_on">Prepare on %1$s</string>
     <string name="prepare_off">Off</string>
     <string name="prepare_waits_for_charger">Waits for the charger</string>
+    <string name="prepare_waits_for_voice">Waits for the voice</string>
+    <string name="prepare_stopped">Stopped. Lectrice tries again later.</string>
     <string name="prepare_running">Preparing · %1$d %%</string>
     <string name="prepare_running_on">Preparing on %1$s · %2$d %%</string>
     <string name="prepare_ready_up_to">Ready up to %1$s</string>

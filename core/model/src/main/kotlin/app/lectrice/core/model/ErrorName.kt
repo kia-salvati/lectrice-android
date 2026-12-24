@@ -13,8 +13,15 @@ enum class ErrorName(val code: Int) {
     RequestCancelled(1008),
     RequestForbidden(1009),
     PdfTooComplex(1010),
+    PdfReadFailed(1011),
+    PdfReaderMissing(1012),
+    NotEnoughMemory(1013),
     DocumentNotFound(1101),
     SentenceNotFound(1102),
+    ImageNotFound(1103),
+    PageNotFound(1104),
+    TooManyBookmarks(1105),
+    DocumentDamaged(1106),
     VoiceUnknown(2001),
     SpeechEngineUnavailable(2002),
     SpeechSynthesisFailed(2003),
@@ -31,6 +38,8 @@ enum class ErrorName(val code: Int) {
     StorageFull(4004),
     ExportPaused(4005),
     FileUnreadable(4006),
+    BackupInvalid(4101),
+    BackupTooNew(4102),
     HelperNotPaired(5001),
     HelperPairingFailed(5002),
     HelperUnreachable(5003),
@@ -50,7 +59,7 @@ enum class ErrorName(val code: Int) {
 }
 
 /** The one error type the layers above `core:data` see. Never carries book text. */
-class LectriceError(
+open class LectriceError(
     val name: ErrorName,
     cause: Throwable? = null,
     /** A size the message needs: the file's size (`UploadTooLarge`) or the space to free (`StorageFull`). */

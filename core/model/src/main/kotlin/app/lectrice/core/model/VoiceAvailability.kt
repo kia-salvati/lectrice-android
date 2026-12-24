@@ -6,12 +6,14 @@ import kotlinx.coroutines.flow.StateFlow
 sealed interface VoiceState {
     data object NotInstalled : VoiceState
 
-    data class Downloading(val percent: Int) : VoiceState
+    /** [modelTitle]: "Fast · Kokoro 82M v1.0". */
+    data class Downloading(val percent: Int, val modelTitle: String, val paused: Boolean) : VoiceState
 
     /** Installed; the engine loads on the first play. */
     data object Installed : VoiceState
 
-    data object Failed : VoiceState
+    /** [lowMemory]: the phone hadn't enough free memory, so the engine wasn't loaded. */
+    data class Failed(val lowMemory: Boolean = false) : VoiceState
 }
 
 interface VoiceAvailability {

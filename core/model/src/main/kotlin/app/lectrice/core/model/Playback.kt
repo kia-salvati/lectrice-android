@@ -2,19 +2,52 @@ package app.lectrice.core.model
 
 import kotlinx.coroutines.flow.StateFlow
 
-/** The six speeds (README §4.7), stored as percent. */
-enum class PlaybackSpeed(val percent: Int) {
-    X0_75(75), X1(100), X1_25(125), X1_5(150), X1_75(175), X2(200);
-
+/**
+ * How fast a book is read: a whole percent on the grid from [MIN] to [MAX] in steps of 5, because 1.1 has no exact binary
+ * number and adding 0.05 drifts. The web page has the same rule; the core's `shared-cases/speed-grid.json` holds both to it.
+ */
+@JvmInline
+value class PlaybackSpeed private constructor(val percent: Int) : Comparable<PlaybackSpeed> {
     val rate: Float get() = percent / 100f
 
-    /** "0.75×", "1×", "1.5×" */
-    val label: String get() = (if (percent % 100 == 0) "${percent / 100}" else "${percent / 100.0}".trimEnd('0')) + "×"
+    /** "0.75", "1", "1.1" */
+    val number: String get() = numberOf(percent)
+
+    /** "0.75×", "1×", "1.1×" */
+    val label: String get() = labelOf(percent)
+
+    /** One step down; the slowest speed stays. */
+    fun slower(): PlaybackSpeed = fromPercent(percent - STEP_PERCENT)
+
+    /** One step up; the fastest speed stays. */
+    fun faster(): PlaybackSpeed = fromPercent(percent + STEP_PERCENT)
+
+    override fun compareTo(other: PlaybackSpeed): Int = percent.compareTo(other.percent)
 
     companion object {
+        private const val STEP_PERCENT = 5
+        val MIN = PlaybackSpeed(75)
+        val MAX = PlaybackSpeed(200)
+        val X1 = PlaybackSpeed(100)
         val DEFAULT = X1
 
-        fun fromPercent(percent: Int): PlaybackSpeed = entries.firstOrNull { it.percent == percent } ?: DEFAULT
+        /** Every speed there is, slowest first. */
+        val ALL: List<PlaybackSpeed> = (MIN.percent..MAX.percent step STEP_PERCENT).map(::PlaybackSpeed)
+
+        /** The speeds that are one tap away. */
+        val SHORTCUTS: List<PlaybackSpeed> = listOf(75, 100, 125, 150, 175, 200).map(::PlaybackSpeed)
+
+        /** The nearest speed on the grid. */
+        fun fromPercent(percent: Int): PlaybackSpeed =
+            PlaybackSpeed((percent.coerceIn(MIN.percent, MAX.percent) + STEP_PERCENT / 2) / STEP_PERCENT * STEP_PERCENT)
+
+        /** What an earlier start saved. A number that is no speed at all (0, negative) counts as nothing saved. */
+        fun fromStored(percent: Int?): PlaybackSpeed = if (percent == null || percent <= 0) DEFAULT else fromPercent(percent)
+
+        /** For any percent, also one off the grid: an audiobook file can be made at 0.5× or 3×. */
+        fun labelOf(percent: Int): String = numberOf(percent) + "×"
+
+        private fun numberOf(percent: Int): String = if (percent % 100 == 0) "${percent / 100}" else "${percent / 100.0}"
     }
 }
 
@@ -38,7 +71,7 @@ data class PlaybackState(
     val status: PlaybackStatus = PlaybackStatus.Idle,
     val speed: PlaybackSpeed = PlaybackSpeed.DEFAULT,
     val voiceId: String = Voices.DEFAULT_VOICE_ID,
-    val readSkipped: Boolean = false,
+    val readAloud: ReadAloud = ReadAloud(),
     val sleep: SleepTimer = SleepTimer.Off,
     /** Estimated 1× audio already made after the current sentence (core C25). */
     val readyAheadMs: Long = 0,
@@ -51,6 +84,8 @@ data class PlaybackState(
     val source: AudioSource = AudioSource.Generated,
     /** The book is set to its audiobook but the file can't be read. */
     val audiobookMissing: Boolean = false,
+    /** The way back after a jump. */
+    val jumps: JumpHistory = JumpHistory(),
 ) {
     val isPlaying: Boolean get() = status == PlaybackStatus.Playing || status == PlaybackStatus.Preparing || status == PlaybackStatus.CatchingUp
 }
@@ -72,19 +107,38 @@ interface PlaybackController {
 
     fun previous()
 
-    /** Moves to [sentenceId] (resolved to a playable one); play/pause is kept. */
+    /** A note is being written: reading waits if it plays ([NotePause]). */
+    fun waitForNote()
+
+    /** The note is written: reading goes on if it had to wait, unless somebody pressed play or pause meanwhile or moved in the book. */
+    fun goOnAfterNote()
+
+    /** The app is out of sight with the note open: reading doesn't go on by itself any more, except after a phone call. */
+    fun noteOutOfSight()
+
+    /** The book was left with the note open: reading doesn't go on by itself any more. */
+    fun forgetNote()
+
+    /** Moves to [sentenceId] (resolved to a playable one); play/pause is kept. A far jump can be taken back ([goBack]). */
     fun jumpTo(sentenceId: Int)
 
+    /** To where the listening was before the last jumps ([JumpHistory.backTo]). There is no way back from there. */
+    fun goBack()
+
+    /** The speed for every book from now on. */
     fun setSpeed(speed: PlaybackSpeed)
 
     fun setVoice(voiceId: String)
 
-    fun setReadSkipped(readSkipped: Boolean)
+    fun setReadAloud(readAloud: ReadAloud)
 
     fun setSleepTimer(timer: SleepTimer)
 
     /** File 23: the current book plays from its audiobook file or from speech made on the phone. */
     fun setAudioSource(source: AudioSource)
+
+    /** The book has another name now: the lock screen and the notification show it at once. Nothing for a book that isn't open. */
+    fun retitle(documentId: String, title: String)
 
     /** Stops and forgets the current book (remove from library). */
     fun stop()

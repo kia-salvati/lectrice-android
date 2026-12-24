@@ -12,7 +12,7 @@ class EngineRebuildTest {
         id = id, documentId = "doc", voiceId = "af_heart", speed = PlaybackSpeed.X1, engineId = "engine", range = null, rangeLabel = null,
         title = "The Kettle Ledger", status = status, pausedBy = pausedBy, assembling = false, error = null, sentencesDone = 10,
         sentencesTotal = 100, partsDone = 0, partsTotal = 2, secondsLeft = null, fileBytes = null, filePath = null, sharedUri = null,
-        waitingForEngine = false,
+        waitingForEngine = false, waitingForOtherSpeech = false,
     )
 
     @Test

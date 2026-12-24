@@ -23,10 +23,14 @@ import app.lectrice.core.designsystem.motionSpring
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-internal enum class ReaderSheet { None, Player, Chapters, Speed, Sleep, AudioSource }
+/** [Find] is the Chapters sheet, opened in its field. [isForListening]: also over the lock screen (file 06 §3.6). */
+internal enum class ReaderSheet(val isForListening: Boolean = false) { None(true), Player, Chapters, Find, Speed(true), Sleep(true), AudioSource }
+
+/** The menu of a held sentence, at a place in the window. */
+internal class HeldSentence(val sentenceId: Int, val at: Offset)
 
 /**
- * The reader's screen state: which sheet is open, follow-scroll, the collapsed pill and the Listen view. The values
+ * The reader's screen state: which sheet or figure is open, follow-scroll, the collapsed pill and the Listen view. The values
  * handed in are saved with the screen, so the reader and the Listen view come back after the process was killed.
  */
 @Stable
@@ -36,11 +40,12 @@ internal class ReaderScreenState(
     listenOpen: MutableState<Boolean>,
     collapsed: MutableState<Boolean>,
     follow: MutableState<Boolean>,
-    voiceFailedHidden: MutableState<Boolean>,
+    bannerHidden: MutableState<Boolean>,
     hintShown: MutableState<Boolean>,
+    openFigure: MutableState<Int?>,
+    openPage: MutableState<Int?>,
     private val scope: CoroutineScope,
     private val reducedMotion: State<Boolean>,
-    private val onListenViewChanged: State<(Boolean) -> Unit>,
 ) {
     var sheet by sheet
     var exportOpen by exportOpen
@@ -48,18 +53,36 @@ internal class ReaderScreenState(
         private set
     var collapsed by collapsed
     var follow by follow
-    var voiceFailedHidden by voiceFailedHidden
+    var bannerHidden by bannerHidden
     var hintShown by hintShown
+
+    /** The block id of the figure the viewer shows, if any. */
+    var openFigure by openFigure
+
+    /** The PDF page the page viewer shows, if any. */
+    var openPage by openPage
+
+    /** A picture or a page is over everything else. */
+    val isViewerOpen: Boolean get() = this.openFigure != null || this.openPage != null
 
     // A restored screen comes back with the Listen view already open, so it starts fully open instead of at the pill.
     val listenProgress = Animatable(if (listenOpen.value) 1f else 0f)
 
     /** The Listen view has finished opening and hides everything under it. */
     val listenFullyOpen by derivedStateOf { this.listenOpen && listenProgress.value >= 1f }
+
+    /** On the screen is only what a locked phone may offer. A sheet or a viewer left open is more than that. */
+    val showsOnlyListening: Boolean get() = listenFullyOpen && sheet.isForListening && !isViewerOpen && held == null
+
     var origin by mutableStateOf(Offset.Zero)
     var pillBounds by mutableStateOf<Rect?>(null)
     var lastTouchMs by mutableLongStateOf(System.currentTimeMillis())
     var locked by mutableStateOf(false)
+    var backFocused by mutableStateOf(false)
+
+    /** A keyboard is on the message about a bookmark. */
+    var messageFocused by mutableStateOf(false)
+    var held by mutableStateOf<HeldSentence?>(null)
 
     /** The slow-phone tip's measured height: the text list gets that much extra bottom padding so the tip never covers it. */
     var tipHeight: Dp by mutableStateOf(0.dp)
@@ -67,7 +90,6 @@ internal class ReaderScreenState(
     fun openListen() {
         if (listenOpen) return
         listenOpen = true
-        onListenViewChanged.value(true)
         scope.launch {
             listenProgress.snapTo(0f)
             if (reducedMotion.value) listenProgress.snapTo(1f) else listenProgress.animateTo(1f, motionSpring(reducedMotion.value))
@@ -81,15 +103,19 @@ internal class ReaderScreenState(
             if (reducedMotion.value) listenProgress.snapTo(0f) else listenProgress.animateTo(0f, motionSpring(reducedMotion.value))
             listenOpen = false
             collapsed = false
-            onListenViewChanged.value(false)
         }
     }
 
     /** Leaves the Listen view at once, without its closing animation (the screen is going away). */
     fun dropListen() {
-        if (!listenOpen) return
         listenOpen = false
-        onListenViewChanged.value(false)
+    }
+
+    /** From the text, a sheet or the note of a missing picture. Closing it leads back to the text, or to the Listen view. */
+    fun seePage(pageIndex: Int) {
+        closeSheet()
+        openFigure = null
+        openPage = pageIndex
     }
 
     fun closeSheet() {
@@ -99,16 +125,17 @@ internal class ReaderScreenState(
 }
 
 @Composable
-internal fun rememberReaderScreenState(onListenViewChanged: (Boolean) -> Unit): ReaderScreenState {
+internal fun rememberReaderScreenState(): ReaderScreenState {
     val sheet = rememberSaveable { mutableStateOf(ReaderSheet.None) }
     val exportOpen = rememberSaveable { mutableStateOf(false) }
     val listenOpen = rememberSaveable { mutableStateOf(false) }
     val collapsed = rememberSaveable { mutableStateOf(false) }
     val follow = rememberSaveable { mutableStateOf(true) }
-    val voiceFailedHidden = rememberSaveable { mutableStateOf(false) }
+    val bannerHidden = rememberSaveable { mutableStateOf(false) }
     val hintShown = rememberSaveable { mutableStateOf(false) }
+    val openFigure = rememberSaveable { mutableStateOf<Int?>(null) }
+    val openPage = rememberSaveable { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
     val reducedMotion = rememberUpdatedState(LocalReducedMotion.current)
-    val listenChanged = rememberUpdatedState(onListenViewChanged)
-    return remember { ReaderScreenState(sheet, exportOpen, listenOpen, collapsed, follow, voiceFailedHidden, hintShown, scope, reducedMotion, listenChanged) }
+    return remember { ReaderScreenState(sheet, exportOpen, listenOpen, collapsed, follow, bannerHidden, hintShown, openFigure, openPage, scope, reducedMotion) }
 }

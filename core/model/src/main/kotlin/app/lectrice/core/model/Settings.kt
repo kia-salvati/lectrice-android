@@ -13,6 +13,8 @@ enum class TextSize(val paragraphSp: Int) {
 
     companion object {
         val DEFAULT = L
+
+        fun nearest(sp: Int): TextSize = entries.minBy { kotlin.math.abs(it.paragraphSp - sp) }
     }
 }
 
@@ -27,12 +29,25 @@ enum class ReadAheadMinutes(val minutes: Int) {
     }
 }
 
+/** What playback reads besides the text: code, tables and captions instead of their cue, and footnotes. */
+data class ReadAloud(val skippedBlocks: Boolean = false, val footnotes: Boolean = false)
+
+/** The computer's own switches from a backup; null: none has told. */
+data class ComputerSettings(val stayAwake: Boolean? = null, val letterKeys: Boolean? = null)
+
 data class AppSettings(
     val theme: ThemeSetting = ThemeSetting.System,
     val textSize: TextSize = TextSize.DEFAULT,
-    val defaultVoiceId: String = Voices.DEFAULT_VOICE_ID,
-    val defaultSpeed: PlaybackSpeed = PlaybackSpeed.DEFAULT,
-    val readSkipped: Boolean = false,
+    /**
+     * The voice the user picked last, in the reader or in Settings: every book is read in it. Kept also while the model
+     * in use lacks it ([Voices.usable]).
+     */
+    val voiceId: String = Voices.DEFAULT_VOICE_ID,
+    /** The speed the user set last, in the reader or in Settings: every book is read at it. */
+    val speed: PlaybackSpeed = PlaybackSpeed.DEFAULT,
+    val readAloud: ReadAloud = ReadAloud(),
+    /** After a pause of 5 minutes or more, Play starts a sentence earlier. */
+    val stepBack: Boolean = true,
     val readAhead: ReadAheadMinutes = ReadAheadMinutes.DEFAULT,
     val sentenceOnLockScreen: Boolean = true,
     val listenOverLockScreen: Boolean = false,
@@ -47,20 +62,14 @@ data class AppSettings(
     val listenHintSeen: Boolean = false,
     /** The notification permission was asked once (file 17 §3.2); never again. */
     val notificationAsked: Boolean = false,
+    /** Of no use on the phone. They go on into its own backups, so a computer finds them there again. */
+    val ofComputer: ComputerSettings = ComputerSettings(),
 )
-
-/** Per-book listening choices (file 16). */
-data class BookListening(val voiceId: String, val speed: PlaybackSpeed)
 
 interface SettingsStore {
     val settings: StateFlow<AppSettings>
 
     fun update(change: (AppSettings) -> AppSettings)
-
-    /** The book's own voice and speed, else the defaults. */
-    fun bookListening(documentId: String): BookListening
-
-    fun setBookListening(documentId: String, listening: BookListening)
 
     /** Where the book's audio comes from (file 23); [AudioSource.Generated] until the user picks the audiobook. */
     fun audioSource(documentId: String): AudioSource

@@ -5,7 +5,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use lectrice_ffi::{CoreConfig, EngineConfig, EngineStatus, KokoroVariant, LectriceCore, LogLevel, LogSink, SpeakArgs};
+use lectrice_ffi::{CoreConfig, EngineConfig, EngineStatus, KokoroVariant, LectriceCore, LogLevel, LogSink, ReadAloudRecord, SpeakArgs};
+
+const TEXT_ONLY: ReadAloudRecord = ReadAloudRecord { skipped_blocks: false, footnotes: false };
 
 const PAGES: [&[(u32, &str)]; 2] = [
     &[
@@ -90,14 +92,14 @@ fn imports_an_invented_pdf_and_speaks_its_first_sentence() {
     let pdf_path = work.path().join("boats.pdf");
     std::fs::write(&pdf_path, invented_pdf()).unwrap();
     let sink = Arc::new(CollectingSink::default());
-    let core = LectriceCore::new(config(work.path()), sink.clone()).unwrap();
+    let core = LectriceCore::new(config(work.path()), sink.clone(), None).unwrap();
     assert_eq!(core.engine_status(), EngineStatus::Missing);
 
-    let imported = core.import_pdf(pdf_path.display().to_string(), "boats.pdf".into()).unwrap();
+    let imported = core.import_pdf(pdf_path.display().to_string(), "boats.pdf".into(), None).unwrap();
     assert_eq!(imported.summary.page_count, 2);
     assert!(imported.summary.sentence_count >= 6, "got {} sentences", imported.summary.sentence_count);
-    let document = core.get_document(imported.summary.id.clone(), false).unwrap();
-    let order = core.playback_order(imported.summary.id.clone(), false).unwrap();
+    let document = core.get_document(imported.summary.id.clone(), false, None).unwrap();
+    let order = core.playback_order(imported.summary.id.clone(), TEXT_ONLY).unwrap();
     assert_eq!(order.len() as u32, imported.summary.sentence_count);
     assert!(!document.blocks.is_empty());
 
@@ -108,7 +110,7 @@ fn imports_an_invented_pdf_and_speaks_its_first_sentence() {
     assert_eq!(core.list_voices().unwrap().voices.len(), 28);
 
     let args =
-        SpeakArgs { document_id: imported.summary.id, sentence_id: order[1], voice_id: "af_heart".into(), rate: 1.0, read_skipped: false, plan_ahead: true };
+        SpeakArgs { document_id: imported.summary.id, sentence_id: order[1], voice_id: "af_heart".into(), rate: 1.0, read_aloud: TEXT_ONLY, plan_ahead: true };
     let spoken = core.speak_sentence(args).unwrap();
     assert!(spoken.duration_ms > 1000, "got {} ms", spoken.duration_ms);
     assert_eq!(&spoken.wav[..4], b"RIFF");
@@ -126,7 +128,7 @@ fn imports_an_invented_pdf_and_speaks_its_first_sentence() {
 #[ignore = "needs the Kokoro model and pdfium from the sibling lectrice checkout"]
 fn bench_reports_one_sample_per_text() {
     let work = tempfile::tempdir().unwrap();
-    let core = LectriceCore::new(config(work.path()), Arc::new(CollectingSink::default())).unwrap();
+    let core = LectriceCore::new(config(work.path()), Arc::new(CollectingSink::default()), None).unwrap();
     let model_dir = sibling("LECTRICE_MODEL_DIR", "models/kokoro-int8-multi-lang-v1_0").display().to_string();
     let status = core.reload_engine(EngineConfig::Kokoro { model_dir, variant: KokoroVariant::Int8, num_threads: 4, provider: "cpu".into(), engine_id: None });
     assert!(matches!(status, EngineStatus::Ready { .. }), "{status:?}");

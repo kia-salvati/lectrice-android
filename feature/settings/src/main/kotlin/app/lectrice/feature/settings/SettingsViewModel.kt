@@ -10,6 +10,7 @@ import app.lectrice.core.model.ReadAheadMinutes
 import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.TextSize
 import app.lectrice.core.model.ThemeSetting
+import app.lectrice.core.model.VoiceModelInfo
 import app.lectrice.core.model.VoiceRepository
 import app.lectrice.core.model.VoiceSamplePlayer
 import app.lectrice.core.model.suspendRunCatching
@@ -23,6 +24,9 @@ import kotlinx.coroutines.launch
 interface SettingsPlatform {
     /** "Full quality · 370 MB · in use" */
     suspend fun modelSummary(): String
+
+    /** The voice model in use; null while none is installed. */
+    suspend fun activeModel(): VoiceModelInfo?
 
     /** "1.2 GB used · 23.4 GB free" */
     suspend fun storageSummary(): String
@@ -57,7 +61,7 @@ class SettingsViewModel(
     init {
         viewModelScope.launch {
             settings.settings.collect { s ->
-                state.update { it.copy(settings = s, defaultVoiceSummary = it.voices.firstOrNull { v -> v.id == s.defaultVoiceId }?.summary ?: it.defaultVoiceSummary) }
+                state.update { it.copy(settings = s, defaultVoiceSummary = it.voices.firstOrNull { v -> v.id == s.voiceId }?.summary ?: it.defaultVoiceSummary) }
             }
         }
         viewModelScope.launch { samples.state.collect { sample -> state.update { it.copy(voiceSample = sample) } } }
@@ -69,10 +73,11 @@ class SettingsViewModel(
     fun refresh() {
         viewModelScope.launch {
             val list = suspendRunCatching { voices.listVoices() }.getOrDefault(emptyList())
-            val voiceId = settings.settings.value.defaultVoiceId
+            val voiceId = settings.settings.value.voiceId
             state.update { it.copy(voices = list, defaultVoiceSummary = list.firstOrNull { v -> v.id == voiceId }?.summary ?: "Heart · US · female") }
         }
         viewModelScope.launch { state.update { it.copy(modelSummary = suspendRunCatching { platform.modelSummary() }.getOrDefault("—")) } }
+        viewModelScope.launch { state.update { it.copy(activeModel = suspendRunCatching { platform.activeModel() }.getOrNull()) } }
         viewModelScope.launch { state.update { it.copy(storageSummary = suspendRunCatching { platform.storageSummary() }.getOrDefault("—")) } }
     }
 
@@ -80,13 +85,16 @@ class SettingsViewModel(
 
     override fun setTextSize(size: TextSize) = settings.update { it.copy(textSize = size) }
 
-    override fun setDefaultVoice(voiceId: String) = settings.update { it.copy(defaultVoiceId = voiceId) }
+    override fun setDefaultVoice(voiceId: String) = settings.update { it.copy(voiceId = voiceId) }
 
     override fun playVoiceSample(voiceId: String) = samples.play(voiceId)
 
-    override fun setDefaultSpeed(speed: PlaybackSpeed) = settings.update { it.copy(defaultSpeed = speed) }
+    override fun setSpeed(speed: PlaybackSpeed) = settings.update { it.copy(speed = speed) }
 
-    override fun setReadSkipped(readSkipped: Boolean) = settings.update { it.copy(readSkipped = readSkipped) }
+    override fun setStepBack(on: Boolean) = settings.update { it.copy(stepBack = on) }
+
+    override fun setReadSkipped(readSkipped: Boolean) = settings.update { it.copy(readAloud = it.readAloud.copy(skippedBlocks = readSkipped)) }
+    override fun setReadFootnotes(readFootnotes: Boolean) = settings.update { it.copy(readAloud = it.readAloud.copy(footnotes = readFootnotes)) }
 
     override fun setReadAhead(minutes: ReadAheadMinutes) = settings.update { it.copy(readAhead = minutes) }
 

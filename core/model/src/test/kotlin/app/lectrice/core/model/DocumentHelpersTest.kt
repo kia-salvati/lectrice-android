@@ -61,4 +61,19 @@ class DocumentHelpersTest {
         assertEquals("Ch. 1 · The Long Book", labels.mediaArtist("The Long Book"))
         assertEquals("33 % of chapter 1", labels.listenProgress(50))
     }
+
+    @Test
+    fun `the page count follows only a page label that is the PDF page's number`() {
+        fun labels(pageLabel: String, pdfPage: Int) = PlaceLabels(pageLabel, pdfPage, 4, null, null, null, null, null)
+
+        assertEquals("Page 3 of 4", labels("3", 3).chapterLineTitle())
+        assertEquals("Page 11 · PDF page 1 of 4", labels("11", 1).chapterLineTitle())
+        assertEquals(listOf(StatusPart("p. 3 of 4")), labels("3", 3).pillLocation(hasToc = false))
+        assertEquals(listOf(StatusPart("p. 11")), labels("11", 1).pillLocation(hasToc = false))
+    }
+
+    @Test
+    fun `one page is counted in the singular`() {
+        assertEquals(listOf("1 page", "2 pages"), listOf(1, 2).map(Pages::count))
+    }
 }

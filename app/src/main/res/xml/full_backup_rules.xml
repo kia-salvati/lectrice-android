@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 10 and 11, where allowBackup="false" ends every backup and transfer. For a phone maker's own tool that asks only for these rules. -->
+<full-backup-content>
+    <include domain="file" path="new-phone/" requireFlags="deviceToDeviceTransfer" />
+</full-backup-content>

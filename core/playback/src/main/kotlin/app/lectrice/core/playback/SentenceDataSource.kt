@@ -8,8 +8,10 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import app.lectrice.core.data.EngineHost
 import app.lectrice.core.data.RustCore
+import app.lectrice.core.data.toRecord
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
+import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.TimedSentence
 import uniffi.lectrice_ffi.SpeakArgs
 import java.io.IOException
@@ -18,7 +20,7 @@ import java.io.IOException
 class SpeechParams {
     @Volatile var voiceId: String = ""
     @Volatile var rate: Float = 1f
-    @Volatile var readSkipped: Boolean = false
+    @Volatile var readAloud: ReadAloud = ReadAloud()
 
     /** False while the read-ahead governor is Off (file 08 §3.3). */
     @Volatile var planAhead: Boolean = true
@@ -61,7 +63,7 @@ class GeneratedSpeech(private val core: RustCore, private val engine: EngineHost
             throw SpeechIOException(LectriceError(if (engine.activeModel() == null) ErrorName.ModelMissing else ErrorName.SpeechEngineUnavailable))
         }
         val spoken = try {
-            core.blocking("speak_sentence") { it.speakSentence(SpeakArgs(documentId, sentenceId.toUInt(), params.voiceId, params.rate, params.readSkipped, params.planAhead)) }
+            core.blocking("speak_sentence") { it.speakSentence(SpeakArgs(documentId, sentenceId.toUInt(), params.voiceId, params.rate, params.readAloud.toRecord(), params.planAhead)) }
         } catch (error: LectriceError) {
             throw SpeechIOException(error)
         }

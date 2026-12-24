@@ -8,17 +8,149 @@
     <string name="common_try_again">Try again</string>
     <string name="common_something_wrong">Something went wrong.</string>
 
+    <!-- backup -->
+    <string name="backup_error_invalid">This isn’t a Lectrice backup, or it is damaged. Choose a file that Lectrice saved as a backup.</string>
+    <string name="backup_error_too_new">This backup was made by a newer Lectrice. Update this app, then restore it.</string>
+    <string name="backup_error_unreadable">The file couldn’t be opened. If it’s in a cloud folder, download it first and try again.</string>
+    <string name="backup_error_storage_full">Your phone is out of space. Free up space and try again.</string>
+    <string name="backup_error_storage">The backup couldn’t be written there. Try again, or save it in another folder.</string>
+
+    <string name="backup_error_make">Lectrice couldn’t put the backup together. Try again.</string>
+    <string name="backup_error_cancelled">You stopped it while the file was being written.</string>
+    <string name="backup_file_unchanged">The file you chose is as it was before.</string>
+    <string name="backup_file_kept">The file you chose may be damaged now. Lectrice kept a copy of what was in it. Tap “Save the older backup…” to put it in a file again.</string>
+    <string name="backup_error_open">The backup couldn’t be opened. Try again.</string>
+    <string name="backup_error_restore_full">Not everything could be restored: your phone is out of space. Free up space, then press Restore again.</string>
+    <string name="backup_error_restore">Not everything could be restored. Press Restore again. What came back already stays.</string>
+    <string name="backup_title">Backup</string>
+    <string name="backup_save">Save a backup…</string>
+    <string name="backup_save_sub">Places, bookmarks with their notes, names and settings. No PDFs.\nThe file shows which books you read, and your notes.</string>
+    <string name="backup_save_older">Save the older backup…</string>
+    <string name="backup_save_older_sub">A new backup couldn’t be saved over it. Lectrice kept a copy until your next backup.</string>
+    <string name="backup_older_saved_title">Older backup saved</string>
+    <string name="backup_older_saved">It is in the file you chose.</string>
+    <string name="backup_cancelling">Cancelling…</string>
+    <string name="backup_restore">Restore…</string>
+    <string name="backup_restore_sub">From a file made by Lectrice on any device</string>
+    <string name="backup_saved_title">Backup saved</string>
+    <string name="backup_not_saved_title">The backup wasn’t saved</string>
+    <string name="backup_not_opened_title">The backup wasn’t opened</string>
+    <string name="backup_saved_empty">There are no books in it yet, only your settings.</string>
+    <plurals name="backup_saved_books">
+        <item quantity="one">%1$d book is in it.</item>
+        <item quantity="other">%1$d books are in it.</item>
+    </plurals>
+    <plurals name="backup_saved_books_left_out">
+        <item quantity="one">%1$d book is not in the file: it can’t be read, or there was no room for it.</item>
+        <item quantity="other">%1$d books are not in the file: they can’t be read, or there was no room for them.</item>
+    </plurals>
+    <plurals name="backup_saved_waiting_left_out">
+        <item quantity="one">For %1$d book without its PDF there was no room in the file.</item>
+        <item quantity="other">For %1$d books without their PDF there was no room in the file.</item>
+    </plurals>
+    <string name="backup_ask_title">Restore this backup?</string>
+    <string name="backup_ask_restore">Restore</string>
+    <string name="backup_restoring">Restoring…</string>
+    <string name="backup_ask_rules">When a book has a place here and in the backup, the newer one is kept. Of two different notes at one bookmark, the one changed later is kept. Everything else that is here stays.</string>
+    <string name="backup_ask_settings">Use the settings from the backup too</string>
+    <string name="backup_made">Made on %1$s.</string>
+    <string name="backup_made_computer">Made on %1$s on a computer.</string>
+    <string name="backup_made_phone">Made on %1$s on a phone.</string>
+    <plurals name="backup_books_here">
+        <item quantity="one">%1$d book is here: place, bookmarks and notes come back</item>
+        <item quantity="other">%1$d books are here: place, bookmarks and notes come back</item>
+    </plurals>
+    <plurals name="backup_books_missing">
+        <item quantity="one">%1$d book is missing: place, bookmarks and notes come back when you open its PDF</item>
+        <item quantity="other">%1$d books are missing: place, bookmarks and notes come back when you open their PDF</item>
+    </plurals>
+    <plurals name="backup_books_with_nothing">
+        <item quantity="one">%1$d book has no place, bookmark or name to bring back</item>
+        <item quantity="other">%1$d books have no place, bookmark or name to bring back</item>
+    </plurals>
+    <string name="backup_books_none">There are no books in it</string>
+    <plurals name="backup_books_damaged">
+        <item quantity="one">%1$d book in the file can’t be read and is left out</item>
+        <item quantity="other">%1$d books in the file can’t be read and are left out</item>
+    </plurals>
+    <string name="backup_restored_title">Backup restored</string>
+    <string name="backup_restored_partly_title">Not everything was restored</string>
+    <string name="backup_restored_nothing">There was nothing new in it.</string>
+    <plurals name="backup_report_failed">
+        <item quantity="one">%1$d book could not be changed and is as before. Restore the backup again to try once more</item>
+        <item quantity="other">%1$d books could not be changed and are as before. Restore the backup again to try once more</item>
+    </plurals>
+    <plurals name="backup_report_updated">
+        <item quantity="one">%1$d book restored</item>
+        <item quantity="other">%1$d books restored</item>
+    </plurals>
+    <plurals name="backup_report_unchanged">
+        <item quantity="one">%1$d book had everything already</item>
+        <item quantity="other">%1$d books had everything already</item>
+    </plurals>
+    <plurals name="backup_report_waiting">
+        <item quantity="one">%1$d book waits for its PDF: open it, and it continues at the old place</item>
+        <item quantity="other">%1$d books wait for their PDF: open it, and they continue at the old place</item>
+    </plurals>
+    <plurals name="backup_report_nothing">
+        <item quantity="one">%1$d book had no place, bookmark or name to bring back</item>
+        <item quantity="other">%1$d books had no place, bookmark or name to bring back</item>
+    </plurals>
+    <string name="backup_report_open_book">The open book kept its place</string>
+    <string name="backup_report_settings">The settings from the backup are in use</string>
+    <plurals name="backup_report_bookmarks_left_out">
+        <item quantity="one">%1$d bookmark was left out: there is no room for more</item>
+        <item quantity="other">%1$d bookmarks were left out: there is no room for more</item>
+    </plurals>
+    <plurals name="backup_report_notes_left_out">
+        <item quantity="one">%1$d note was left out: there is no room for more. Its bookmark is kept</item>
+        <item quantity="other">%1$d notes were left out: there is no room for more. Their bookmarks are kept</item>
+    </plurals>
+    <plurals name="backup_report_notes_replaced">
+        <item quantity="one">%1$d note here was replaced by the one in the backup, which was changed later</item>
+        <item quantity="other">%1$d notes here were replaced by the ones in the backup, which were changed later</item>
+    </plurals>
+    <plurals name="backup_report_notes_not_used">
+        <item quantity="one">%1$d note in the backup was not used: its bookmark has another one here</item>
+        <item quantity="other">%1$d notes in the backup were not used: their bookmarks have others here</item>
+    </plurals>
+    <plurals name="backup_report_left_out">
+        <item quantity="one">%1$d book was left out: too many wait for their PDF already. Open some of those PDFs, then restore the backup again</item>
+        <item quantity="other">%1$d books were left out: too many wait for their PDF already. Open some of those PDFs, then restore the backup again</item>
+    </plurals>
+
+    <plurals name="backup_waiting">
+        <item quantity="one">%1$d book waits for its PDF.</item>
+        <item quantity="other">%1$d books wait for their PDF.</item>
+    </plurals>
+    <string name="backup_forget">Forget</string>
+    <plurals name="backup_forget_title">
+        <item quantity="one">Forget this book?</item>
+        <item quantity="other">Forget these %1$d books?</item>
+    </plurals>
+    <plurals name="backup_forget_body">
+        <item quantity="one">The saved place, the bookmarks with their notes and the name of %1$d book that waits for its PDF will be gone. The books in your library stay as they are.</item>
+        <item quantity="other">The saved places, bookmarks with their notes, and names of %1$d books that wait for their PDF will be gone. The books in your library stay as they are.</item>
+    </plurals>
+    <string name="backup_not_forgotten_title">Nothing was forgotten</string>
+    <string name="backup_error_forget">The books that wait for their PDF are still there. Try again.</string>
+
     <!-- T1 -->
     <string name="settings_title">Settings</string>
     <string name="settings_listening">Listening</string>
     <string name="settings_reading">Reading</string>
     <string name="settings_voice_model">Voice model</string>
+    <string name="settings_voice_model_in_use">Voice model: %1$s</string>
     <string name="settings_storage">Storage</string>
     <string name="settings_battery">Battery</string>
     <string name="settings_about">About</string>
     <string name="settings_default_voice">Default voice</string>
-    <string name="settings_default_speed">Default speed</string>
+    <string name="settings_speed">Speed</string>
+    <string name="settings_speed_value">%1$s · for all books</string>
+    <string name="settings_step_back">Step back after a long pause</string>
+    <string name="settings_step_back_sub">After 5 minutes, Play starts a sentence earlier</string>
     <string name="settings_read_code">Read code &amp; tables aloud</string>
+    <string name="settings_read_footnotes">Read footnotes aloud</string>
     <string name="settings_read_ahead">Read ahead</string>
     <string name="settings_read_ahead_value">%1$d min of listening</string>
     <string name="settings_lock_sentence">Sentence on the lock screen</string>
@@ -40,14 +172,13 @@
     <string name="settings_hear_voice">Hear %1$s</string>
     <string name="settings_voice_making">Making a sample of %1$s</string>
     <string name="settings_voice_playing">Playing a sample of %1$s</string>
-    <string name="settings_speed_a11y">Speed</string>
     <string name="settings_theme_a11y">Theme</string>
 
     <!-- S1 -->
     <string name="welcome_mark">L</string>
     <string name="welcome_title">Lectrice</string>
     <string name="welcome_tagline">Your PDFs, read aloud.</string>
-    <string name="welcome_point_clean">Cleans up the text: no running headers, page numbers or footnotes.</string>
+    <string name="welcome_point_clean">Cleans up the text: no running headers or page numbers. Footnotes stay as small notes.</string>
     <string name="welcome_point_voice">Reads with a natural voice that runs on this phone.</string>
     <string name="welcome_point_offline">Works offline. Your books never leave your device.</string>
     <string name="welcome_get_voice">Get the voice</string>
@@ -62,13 +193,14 @@
     <string name="choose_disabled">Choose a model</string>
     <string name="choose_download">Download %1$s</string>
     <string name="choose_import">Import from a file…</string>
-    <string name="metered_title">You’re on mobile data</string>
-    <string name="metered_body">This download is %1$s and may use your data plan. If you wait for Wi-Fi, it starts by itself when you connect.</string>
-    <string name="metered_wait">Wait for Wi-Fi</string>
-    <string name="metered_now">Download now</string>
+    <string name="choose_importing">Checking and installing the file…</string>
+    <string name="choose_importing_model">Installing %1$s…</string>
     <string name="import_failed_title">This file isn’t a Lectrice voice model.</string>
-    <string name="import_failed_body">Pick the .tar.bz2 file you downloaded for Lectrice.</string>
+    <string name="import_failed_body">Pick the .tar.bz2 file you downloaded for Lectrice. If this is that file, its download may be incomplete: download it again.</string>
+    <string name="import_install_failed">The voice couldn’t be installed from this file. Restart Lectrice and try again.</string>
     <string name="import_unreadable">This file couldn’t be opened.</string>
+    <string name="import_already_title">The %1$s voice (%2$s) is already installed</string>
+    <string name="import_already_body">Nothing was changed. Choose it in the list above to use it.</string>
     <string name="space_short">Not enough space. The voice needs %1$s free. Free up space and try again.</string>
     <string name="space_short_unknown">Not enough space. Free up space and try again.</string>
 
@@ -83,8 +215,10 @@
     <string name="download_meanwhile">Meanwhile, open a PDF</string>
     <string name="download_waiting_network">Waiting for a network. The download continues on its own.</string>
     <string name="download_waiting_wifi">Waiting for Wi-Fi. The download starts by itself when you connect.</string>
-    <string name="download_damaged">Part of the download was damaged. Retrying…</string>
-    <string name="download_failed">The download failed. Check your connection and try again.</string>
+    <string name="download_damaged">The download was damaged, so Lectrice stopped. Check your connection and try again.</string>
+    <string name="download_failed">The download stopped: the connection broke off, or the server didn’t send the file. What was loaded is kept, so “Try again” goes on from there.</string>
+    <string name="download_install_failed">The download is complete, but installing the voice failed. Try again; it won’t be downloaded again.</string>
+    <string name="download_retrying_soon">The download got stuck, or the connection or the server has a problem. Lectrice tries again by itself.</string>
 
     <!-- S4 -->
     <string name="ready_title">The voice is ready</string>
@@ -132,7 +266,9 @@
     <string name="storage_book_clear">Clear this book’s audio · %1$s</string>
     <string name="storage_book_remove">Remove from library</string>
     <string name="storage_remove_title">Remove “%1$s”?</string>
-    <string name="storage_remove_body">This removes the book, its reading place and its audio from this phone, and frees about %1$s. You can open the PDF again later.</string>
+    <string name="storage_remove_body">This removes the book with its reading place, its bookmarks and notes, any name you gave it and its audio from this phone, and frees about %1$s. You can open the PDF again later.</string>
+    <string name="storage_remove_exports_stay_one">Its exported audiobook stays. You can delete it below, under Exported audiobooks.</string>
+    <string name="storage_remove_exports_stay_many">Its exported audiobooks stay. You can delete them below, under Exported audiobooks.</string>
     <string name="storage_remove_confirm">Remove</string>
     <string name="storage_export_sheet">Exported audiobook</string>
     <string name="storage_export_open">Open</string>
@@ -171,7 +307,7 @@
     <string name="helper_help">Needs Lectrice open on the computer, with ‘Let my phone use this computer’ turned on.</string>
     <string name="helper_your_computer">Your computer</string>
     <string name="helper_attention_model">Your computer needs this phone’s voice model to help. Open Lectrice on the computer to download it.</string>
-    <string name="helper_attention_model_named">Your computer needs the %1$s voice (%2$s) to help. Open Lectrice on the computer to download it.</string>
+    <string name="helper_attention_model_named">Your computer needs the %1$s voice (%2$s, %3$s) to help. Open Lectrice on the computer to download it.</string>
     <string name="helper_attention_forgot">%1$s forgot this phone. Pair again.</string>
     <string name="helper_mismatch">Lectrice on the computer and on this phone don’t match. Update the older one.</string>
     <string name="helper_retry">Retry</string>

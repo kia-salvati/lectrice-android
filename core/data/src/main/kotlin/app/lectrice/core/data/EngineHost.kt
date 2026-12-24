@@ -1,5 +1,7 @@
 package app.lectrice.core.data
 
+import app.lectrice.core.model.ModelInstallState
+import app.lectrice.core.model.Progress
 import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.VoiceAvailability
 import app.lectrice.core.model.VoiceState
@@ -8,9 +10,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -26,12 +32,18 @@ class EngineHost(
     private val factory: EngineFactory,
     private val settings: SettingsStore,
     private val scope: CoroutineScope,
+    /** What Android says is free; null when unknown. */
+    private val availableMemory: () -> Long?,
 ) : VoiceAvailability {
     /** Held while the engine loads or unloads; the loaded model is also read without it ([loadedModel]), hence volatile. */
     private val mutex = Mutex()
-    private val voiceState = MutableStateFlow(initialState())
+    /** What [followDownload] saw last; the voice's state goes back to it whenever no voice is installed. */
+    @Volatile private var download: VoiceState.Downloading? = null
+    private val voiceState = MutableStateFlow(stateWithoutEngine())
     @Volatile private var loadedModelId: String? = null
     @Volatile private var loadedThreads: Int? = null
+    /** The model the core still holds, also while [loadedModelId] is cleared to make the next [ensureLoaded] load again. */
+    private var inMemory: ModelSpec? = null
     /** [users] and [idleTimer] are guarded by `synchronized(this)`. */
     private var idleTimer: Job? = null
     private var users = 0
@@ -46,12 +58,30 @@ class EngineHost(
      */
     val assembled: StateFlow<Long?> = assembledLoad.asStateFlow()
 
-    /** Downloads report here (file 01); the model page and the library banner read it. */
-    fun setDownloading(percent: Int?) {
-        voiceState.value = when {
-            percent != null && models.installed().isEmpty() -> VoiceState.Downloading(percent)
-            else -> initialState()
+    private val voiceChanged = MutableStateFlow(0L)
+
+    /** Goes up when loading may work that didn't before: a voice was installed, chosen or made new, or one loaded after a failure. */
+    val voiceChanges: StateFlow<Long> = voiceChanged.asStateFlow()
+
+    /**
+     * Shows a download as the voice's state while no voice is installed (file 01; the library banner reads it). Paused, it
+     * is still under way; failed, finished or cancelled, it isn't.
+     */
+    suspend fun followDownload(progress: Flow<DownloadProgress?>) {
+        progress.map(::asVoiceState).distinctUntilChanged().collect { seen ->
+            download = seen
+            voiceState.update { current ->
+                if (current is VoiceState.Downloading || (seen != null && models.installed().isEmpty())) stateWithoutEngine() else current
+            }
         }
+    }
+
+    private fun asVoiceState(progress: DownloadProgress?): VoiceState.Downloading? = when (progress?.state) {
+        is ModelInstallState.Downloading, ModelInstallState.Installing -> {
+            val paused = (progress.state as? ModelInstallState.Downloading)?.paused == true
+            VoiceState.Downloading(Progress.percentDone(progress.doneBytes, progress.totalBytes), progress.spec.info.title, paused)
+        }
+        else -> null
     }
 
     /** The model the user listens with: the setting if installed, else the first installed one. */
@@ -78,8 +108,18 @@ class EngineHost(
     suspend fun ensureLoadedForExport(spec: ModelSpec? = null): String? = withContext(Dispatchers.IO) {
         mutex.withLock {
             val model = spec ?: activeModel()
-            if (model != null && models.isInstalled(model)) loadLocked(model, exportThreads()) else null
+            if (model == null || models.isInstalled(model)) loadLocked(model, exportThreads()) else null
         }
+    }
+
+    /**
+     * Whether it makes sense to load a voice now. Not without one, and not after one failed, until [voiceChanges] or [retry]: a
+     * try costs seconds of full load. Too little memory costs nothing to ask for and passes by itself.
+     */
+    fun canLoad(): Boolean = loadedModelId != null || when (val now = voiceState.value) {
+        VoiceState.Installed -> true
+        is VoiceState.Failed -> now.lowMemory
+        is VoiceState.Downloading, VoiceState.NotInstalled -> false
     }
 
     /** The model whose engine is loaded now, if any. */
@@ -88,28 +128,46 @@ class EngineHost(
     fun ensureLoadedBlocking(): String? = kotlinx.coroutines.runBlocking { ensureLoaded() }
 
     private fun loadLocked(model: ModelSpec?, threads: Int = threads()): String? {
-        val spec = model ?: return null.also { voiceState.value = VoiceState.NotInstalled }
+        val spec = model ?: return null.also { voiceState.value = stateWithoutEngine() }
         if (loadedModelId == spec.info.id && loadedThreads == threads) return spec.info.engineId
+        // The core lets the loaded engine go before it loads the new one. A refusal leaves the loaded one in place.
+        val available = availableMemory()
+        Log.i(SCOPE, "memory before loading id=${spec.info.id} available=$available held=${inMemory?.info?.id}")
+        if (!EngineMemory.fits(available, spec, inMemory)) {
+            Log.w(SCOPE, "not enough memory for the engine")
+            if (inMemory == spec) {
+                loadedModelId = spec.info.id
+                voiceState.value = VoiceState.Installed
+                return spec.info.engineId
+            }
+            voiceState.value = VoiceState.Failed(lowMemory = true)
+            return null
+        }
         val started = System.nanoTime()
         val status = core.blocking("reload_engine") { it.reloadEngine(factory.config(spec, threads)) }
         return when (status) {
             is EngineStatus.Ready -> {
                 loadedModelId = spec.info.id
+                inMemory = spec
                 loadedThreads = threads
+                val isBack = voiceState.value != VoiceState.Installed
                 voiceState.value = VoiceState.Installed
                 assembledLoad.value = ++loads
+                if (isBack) voiceChanged.update { it + 1 }
                 Log.i(SCOPE, "engine loaded id=${status.engineId} threads=$threads ms=${(System.nanoTime() - started) / NANOS_PER_MS}")
                 status.engineId
             }
             is EngineStatus.Failed -> {
                 loadedModelId = null
+                inMemory = null
                 assembledLoad.value = null
-                voiceState.value = VoiceState.Failed
+                voiceState.value = VoiceState.Failed()
                 Log.w(SCOPE, "engine failed ${status.error.name}")
                 null
             }
             EngineStatus.Missing, EngineStatus.Unloaded -> {
                 loadedModelId = null
+                inMemory = null
                 assembledLoad.value = null
                 voiceState.value = VoiceState.NotInstalled
                 null
@@ -145,6 +203,7 @@ class EngineHost(
         if (loadedModelId == null || synchronized(this) { users > 0 }) return@withLock
         core.blocking("unload_engine") { it.unloadEngine() }
         loadedModelId = null
+        inMemory = null
         assembledLoad.value = null
         Log.i(SCOPE, "engine unloaded ($reason)")
     }
@@ -152,7 +211,8 @@ class EngineHost(
     /** The user picked another model, or a download finished: the next [ensureLoaded] loads it. */
     suspend fun modelChanged() = mutex.withLock {
         loadedModelId = null
-        voiceState.value = initialState()
+        voiceState.value = stateWithoutEngine()
+        voiceChanged.update { it + 1 }
     }
 
     override fun retry() {
@@ -162,7 +222,7 @@ class EngineHost(
         }
     }
 
-    private fun initialState(): VoiceState = if (models.installed().isEmpty()) VoiceState.NotInstalled else VoiceState.Installed
+    private fun stateWithoutEngine(): VoiceState = if (models.installed().isNotEmpty()) VoiceState.Installed else download ?: VoiceState.NotInstalled
 
     private companion object {
         const val SCOPE = "Engine"

@@ -64,4 +64,12 @@ class GovernorAndWindowTest {
         assertEquals(0 to 120, window.start to window.end)
         assertTrue(window.advance(100).appendCount == 0)
     }
+
+    @Test
+    fun aRebuildKeepsThePlayingItemAndRenewsTheOthers() {
+        val window = PlaylistWindow(orderSize = 1000)
+        assertEquals(PlaylistWindow.Kept(before = 50 until 100, after = 101 until 250), window.rebuildKeeping(100))
+        assertEquals(50 to 250, window.start to window.end)
+        assertEquals(PlaylistWindow.Kept(before = 0 until 0, after = 1 until 3), PlaylistWindow(orderSize = 3).rebuildKeeping(0))
+    }
 }

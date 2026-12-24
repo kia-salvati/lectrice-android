@@ -4,9 +4,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import app.lectrice.core.model.AppSettings
 import app.lectrice.core.model.AudioSource
-import app.lectrice.core.model.BookListening
+import app.lectrice.core.model.ComputerSettings
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.ReadAheadMinutes
+import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.TextSize
 import app.lectrice.core.model.ThemeSetting
@@ -23,6 +24,10 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
     private val prefs: SharedPreferences = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
     private val books: SharedPreferences = context.getSharedPreferences(BOOKS_FILE, Context.MODE_PRIVATE)
 
+    init {
+        moveBookSpeeds()
+    }
+
     private val state = MutableStateFlow(read())
 
     override val settings: StateFlow<AppSettings> = state.asStateFlow()
@@ -35,18 +40,6 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
         state.value = next
     }
 
-    override fun bookListening(documentId: String): BookListening {
-        val defaults = state.value
-        return BookListening(
-            voiceId = books.getString(VOICE_PREFIX + documentId, null) ?: defaults.defaultVoiceId,
-            speed = if (books.contains(SPEED_PREFIX + documentId)) PlaybackSpeed.fromPercent(books.getInt(SPEED_PREFIX + documentId, 0)) else defaults.defaultSpeed,
-        )
-    }
-
-    override fun setBookListening(documentId: String, listening: BookListening) {
-        books.edit().putString(VOICE_PREFIX + documentId, listening.voiceId).putInt(SPEED_PREFIX + documentId, listening.speed.percent).apply()
-    }
-
     override fun audioSource(documentId: String): AudioSource =
         AudioSource.entries.firstOrNull { it.name == books.getString(SOURCE_PREFIX + documentId, null) } ?: AudioSource.Generated
 
@@ -57,7 +50,20 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
     override fun setSlowTipShown(documentId: String) = books.edit().putBoolean(SLOW_TIP_PREFIX + documentId, true).apply()
 
     override fun forgetBook(documentId: String) {
-        books.edit().remove(VOICE_PREFIX + documentId).remove(SPEED_PREFIX + documentId).remove(SLOW_TIP_PREFIX + documentId).remove(SOURCE_PREFIX + documentId).apply()
+        books.edit().remove(VOICE_PREFIX + documentId).remove(SLOW_TIP_PREFIX + documentId).remove(SOURCE_PREFIX + documentId).apply()
+    }
+
+    /**
+     * Until v0.1.0 each book had a speed of its own. The one of the book played last is what the user hears today, so it
+     * becomes the speed of every book; without one, the old default stays. Saved before the old ones go, so a killed app
+     * only does it again.
+     */
+    private fun moveBookSpeeds() {
+        val old = books.all.keys.filter { it.startsWith(SPEED_PREFIX) }
+        if (old.isEmpty()) return
+        val lastPlayed = SPEED_PREFIX + books.getString(LAST_PLAYED, null)
+        if (lastPlayed in old) prefs.edit().putInt(SPEED, books.getInt(lastPlayed, 0)).apply()
+        books.edit().apply { old.forEach(::remove) }.apply()
     }
 
     private fun read(): AppSettings {
@@ -65,9 +71,13 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
         return AppSettings(
             theme = enumOr(prefs.getString(THEME, null), defaults.theme),
             textSize = enumOr(prefs.getString(TEXT_SIZE, null), defaults.textSize),
-            defaultVoiceId = prefs.getString(DEFAULT_VOICE, null) ?: defaults.defaultVoiceId,
-            defaultSpeed = PlaybackSpeed.fromPercent(prefs.getInt(DEFAULT_SPEED, defaults.defaultSpeed.percent)),
-            readSkipped = prefs.getBoolean(READ_SKIPPED, defaults.readSkipped),
+            voiceId = prefs.getString(VOICE, null) ?: defaults.voiceId,
+            speed = PlaybackSpeed.fromStored(prefs.getInt(SPEED, defaults.speed.percent)),
+            readAloud = ReadAloud(
+                skippedBlocks = prefs.getBoolean(READ_SKIPPED, defaults.readAloud.skippedBlocks),
+                footnotes = prefs.getBoolean(READ_FOOTNOTES, defaults.readAloud.footnotes),
+            ),
+            stepBack = prefs.getBoolean(STEP_BACK, defaults.stepBack),
             readAhead = ReadAheadMinutes.fromMinutes(prefs.getInt(READ_AHEAD, defaults.readAhead.minutes)),
             sentenceOnLockScreen = prefs.getBoolean(LOCK_SENTENCE, defaults.sentenceOnLockScreen),
             listenOverLockScreen = prefs.getBoolean(LISTEN_OVER_LOCK, defaults.listenOverLockScreen),
@@ -78,6 +88,7 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
             pillHintSeen = prefs.getBoolean(PILL_HINT, false),
             listenHintSeen = prefs.getBoolean(LISTEN_HINT, false),
             notificationAsked = prefs.getBoolean(NOTIFICATION_ASKED, false),
+            ofComputer = ComputerSettings(stayAwake = knownBoolean(COMPUTER_STAY_AWAKE), letterKeys = knownBoolean(COMPUTER_LETTER_KEYS)),
         )
     }
 
@@ -85,9 +96,11 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
         prefs.edit()
             .putString(THEME, settings.theme.name)
             .putString(TEXT_SIZE, settings.textSize.name)
-            .putString(DEFAULT_VOICE, settings.defaultVoiceId)
-            .putInt(DEFAULT_SPEED, settings.defaultSpeed.percent)
-            .putBoolean(READ_SKIPPED, settings.readSkipped)
+            .putString(VOICE, settings.voiceId)
+            .putInt(SPEED, settings.speed.percent)
+            .putBoolean(READ_SKIPPED, settings.readAloud.skippedBlocks)
+            .putBoolean(READ_FOOTNOTES, settings.readAloud.footnotes)
+            .putBoolean(STEP_BACK, settings.stepBack)
             .putInt(READ_AHEAD, settings.readAhead.minutes)
             .putBoolean(LOCK_SENTENCE, settings.sentenceOnLockScreen)
             .putBoolean(LISTEN_OVER_LOCK, settings.listenOverLockScreen)
@@ -97,9 +110,15 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
             .putBoolean(PILL_HINT, settings.pillHintSeen)
             .putBoolean(LISTEN_HINT, settings.listenHintSeen)
             .putBoolean(NOTIFICATION_ASKED, settings.notificationAsked)
+            .putKnown(COMPUTER_STAY_AWAKE, settings.ofComputer.stayAwake)
+            .putKnown(COMPUTER_LETTER_KEYS, settings.ofComputer.letterKeys)
             .apply()
         books.edit().putString(LAST_PLAYED, settings.lastPlayedDocumentId).apply()
     }
+
+    private fun knownBoolean(key: String): Boolean? = if (prefs.contains(key)) prefs.getBoolean(key, false) else null
+
+    private fun SharedPreferences.Editor.putKnown(key: String, value: Boolean?) = if (value == null) remove(key) else putBoolean(key, value)
 
     private inline fun <reified T : Enum<T>> enumOr(name: String?, default: T): T = enumValues<T>().firstOrNull { it.name == name } ?: default
 
@@ -108,9 +127,11 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
         const val BOOKS_FILE = "books"
         const val THEME = "theme"
         const val TEXT_SIZE = "textSize"
-        const val DEFAULT_VOICE = "defaultVoice"
-        const val DEFAULT_SPEED = "defaultSpeed"
+        const val VOICE = "defaultVoice"
+        const val SPEED = "defaultSpeed"
         const val READ_SKIPPED = "readSkipped"
+        const val READ_FOOTNOTES = "readFootnotes"
+        const val STEP_BACK = "stepBack"
         const val READ_AHEAD = "readAhead"
         const val LOCK_SENTENCE = "lockScreenSentence"
         const val LISTEN_OVER_LOCK = "listenOverLock"
@@ -121,7 +142,11 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
         const val PILL_HINT = "hint.pill"
         const val LISTEN_HINT = "hint.listen"
         const val NOTIFICATION_ASKED = "notificationAsked"
+        const val COMPUTER_STAY_AWAKE = "computer.stayAwake"
+        const val COMPUTER_LETTER_KEYS = "computer.letterKeys"
+        /** Until v0.1.0 each book had a voice of its own; only removed now. */
         const val VOICE_PREFIX = "voice."
+        /** Only read once ([moveBookSpeeds]). */
         const val SPEED_PREFIX = "speed."
         const val SLOW_TIP_PREFIX = "slowTip."
         const val SOURCE_PREFIX = "source."

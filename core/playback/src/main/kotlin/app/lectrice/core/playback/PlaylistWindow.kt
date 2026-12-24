@@ -19,6 +19,15 @@ class PlaylistWindow(private val orderSize: Int) {
         return position - start
     }
 
+    /**
+     * A fresh window around [position] whose item stays in the player (it is playing): the positions to put before it
+     * and after it. Nothing of the playing sentence is heard twice.
+     */
+    fun rebuildKeeping(position: Int): Kept {
+        rebuildAround(position)
+        return Kept(before = start until position, after = position + 1 until end)
+    }
+
     fun contains(position: Int): Boolean = position in start until end
 
     /**
@@ -40,6 +49,8 @@ class PlaylistWindow(private val orderSize: Int) {
     data class Change(val appendFrom: Int, val appendCount: Int, val dropFromFront: Int) {
         val isEmpty: Boolean get() = appendCount == 0 && dropFromFront == 0
     }
+
+    data class Kept(val before: IntRange, val after: IntRange)
 
     companion object {
         const val BEHIND = 50

@@ -7,7 +7,9 @@ import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.AudiobookKind
 import app.lectrice.core.model.AudiobookMode
 import app.lectrice.core.model.AudiobookRepository
+import app.lectrice.core.model.CopyNotSaved
 import app.lectrice.core.model.Document
+import app.lectrice.core.model.DownloadNetwork
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.ExportEstimate
 import app.lectrice.core.model.ExportRepository
@@ -20,6 +22,7 @@ import app.lectrice.core.model.PauseReason
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.Progress
+import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.Sizes
 import app.lectrice.core.model.SystemPauseCause
@@ -28,13 +31,18 @@ import app.lectrice.core.model.Voice
 import app.lectrice.core.model.VoiceModelRepository
 import app.lectrice.core.model.VoiceRepository
 import app.lectrice.core.model.VoiceSampleState
+import app.lectrice.core.model.Voices
 import app.lectrice.core.model.suspendRunCatching
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -42,6 +50,8 @@ import kotlinx.coroutines.launch
 data class QualityRow(
     val modelId: String,
     val name: String,
+    /** "Kokoro 82M v1.0 · original, 32-bit" */
+    val buildLine: String,
     /** "In use · 169 MB", "Installed · 384 MB", "Not downloaded" */
     val subtitle: String,
     val installed: Boolean,
@@ -81,11 +91,11 @@ sealed interface ExportPage {
     /** E2 running / waiting / paused by the user, E3 paused by the system, E5/E5b out of space, failed. */
     data class Progress(val export: AudioExport, val kind: ProgressKind, val summary: String, val detail: String, val neededBytes: Long?, val freeBytes: Long?) : ExportPage
 
-    /** E4 */
-    data class Done(val export: AudioExport, val summary: String, val saved: Boolean) : ExportPage
+    /** E4. [made] is what the file is, not what the page has picked: "Heart · Fast · 1.1×". */
+    data class Done(val export: AudioExport, val made: String, val summary: String, val saved: Boolean, /** Deleted or moved by another app. */ val isFileGone: Boolean = false) : ExportPage
 }
 
-enum class ProgressKind { Running, WaitingOtherExport, WaitingEngine, PausedByUser, PausedTimeLimit, PausedHeat, PausedBattery, OutOfSpaceParts, OutOfSpaceAssemble, Failed }
+enum class ProgressKind { Running, WaitingOtherExport, WaitingEngine, PausedByUser, PausedTimeLimit, PausedHeat, PausedBattery, PausedNoVoice, OutOfSpaceParts, OutOfSpaceAssemble, Failed }
 
 data class ExportUiState(
     val page: ExportPage = ExportPage.Loading,
@@ -96,17 +106,21 @@ data class ExportUiState(
     /** "This export uses the full-quality model. While you listen, it waits and continues when you stop." */
     val qualityNote: String? = null,
     val speed: PlaybackSpeed = PlaybackSpeed.X1,
-    val readSkipped: Boolean = false,
+    val readAloud: ReadAloud = ReadAloud(),
     val footer: ExportFooter? = null,
     val rangeChoices: List<RangeChoice> = emptyList(),
     val rangeFrom: Int = 0,
     val rangeTo: Int = 0,
     val confirmCancel: Boolean = false,
+    /** The voice model whose download would use mobile data. */
+    val askMobileData: MobileDataQuestion? = null,
     val message: ExportMessage? = null,
+    /** The open book is set to play from its audiobook file. */
+    val isListeningFromFile: Boolean = false,
     val voiceSample: VoiceSampleState = VoiceSampleState(),
-    /** File 23 S1: "Listen from this file" worked; the page closes back to the reader. */
-    val close: Boolean = false,
 )
+
+data class MobileDataQuestion(val modelId: String, val modelTitle: String, val bytes: Long)
 
 /** The export page's snackbar. */
 sealed interface ExportMessage {
@@ -118,6 +132,9 @@ sealed interface ExportMessage {
 
     /** `StorageFull` "Your phone is out of space.", `VoiceUnknown` "That voice isn't available.", else "Something went wrong." */
     data class Failed(val name: ErrorName) : ExportMessage
+
+    /** "Save as…": [isFileDamaged] is said, because the person chose to overwrite that file. */
+    data class CopyNotSaved(val name: ErrorName, val isFileDamaged: Boolean) : ExportMessage
 }
 
 interface ExportActions {
@@ -125,8 +142,11 @@ interface ExportActions {
     fun playSample(voiceId: String)
     fun setModel(modelId: String)
     fun downloadModel(modelId: String)
+    fun confirmMobileData(network: DownloadNetwork)
+    fun dismissMobileData()
     fun setSpeed(speed: PlaybackSpeed)
     fun setReadSkipped(readSkipped: Boolean)
+    fun setReadFootnotes(readFootnotes: Boolean)
     fun start()
     fun openPart()
     fun backToChoose()
@@ -145,11 +165,16 @@ interface ExportActions {
     fun messageShown()
     /** File 23 S1 (E4 done): link this file to the book and listen from it. */
     fun listenFromFile()
+    /** The file is gone: the book goes on in speech made on this phone. */
+    fun usePhoneVoice()
+    /** The page is on the screen again: what became of the file meanwhile? */
+    fun pageOpened()
 }
 
 /** What the export page needs from the platform. */
 interface ExportPlatform {
     fun share(export: AudioExport)
+    /** Throws [CopyNotSaved]. */
     suspend fun copyTo(export: AudioExport, uri: String)
     fun openStorage(requestedBytes: Long?)
     fun playSample(voiceId: String)
@@ -173,15 +198,30 @@ class ExportViewModel(
     private val state = MutableStateFlow(ExportUiState())
     val uiState: StateFlow<ExportUiState> = state.asStateFlow()
 
+    private val closings = MutableSharedFlow<Unit>()
+
+    /**
+     * File 23 S1: "Listen from this file" worked, so the page closes back to the reader. An event and no state: this view model lives
+     * as long as the book is open, and the page that is opened next must stay.
+     */
+    val closeRequests: SharedFlow<Unit> = closings.asSharedFlow()
+
     private var estimate: ExportEstimate? = null
     private var estimateJob: Job? = null
     private var choosing = true
 
     init {
-        val listening = settings.bookListening(document.id)
         val active = models.statuses.value.firstOrNull { it.inUse }?.model?.id ?: models.statuses.value.firstOrNull()?.model?.id.orEmpty()
-        state.update { it.copy(voiceId = listening.voiceId, modelId = active, readSkipped = settings.settings.value.readSkipped) }
-        viewModelScope.launch { state.update { it.copy(voices = suspendRunCatching { voices.listVoices() }.getOrDefault(emptyList())) } }
+        state.update { it.copy(voiceId = settings.settings.value.voiceId, modelId = active, readAloud = settings.settings.value.readAloud) }
+        viewModelScope.launch {
+            val list = suspendRunCatching { voices.listVoices() }.getOrDefault(emptyList())
+            val picked = state.value.voiceId
+            state.update { it.copy(voices = list, voiceId = Voices.usable(it.voiceId, list)) }
+            if (state.value.voiceId != picked) recompute()
+        }
+        viewModelScope.launch {
+            playback.state.map { it.documentId == document.id && it.source == AudioSource.Audiobook }.collect { fromFile -> state.update { it.copy(isListeningFromFile = fromFile) } }
+        }
         viewModelScope.launch { platform.sampleState.collect { sample -> state.update { it.copy(voiceSample = sample) } } }
         viewModelScope.launch {
             combine(exports.exports, exports.systemPauseCause, models.statuses, models.download) { list, causes, _, _ -> list to causes }.collect { (list, causes) ->
@@ -204,17 +244,21 @@ class ExportViewModel(
     }
 
     private suspend fun showRecord(export: AudioExport, cause: SystemPauseCause?) {
+        val known = state.value.voices.ifEmpty { suspendRunCatching { voices.listVoices() }.getOrDefault(emptyList()) }
+        val voiceName = known.firstOrNull { it.id == export.voiceId }?.name ?: export.voiceId
+        val modelName = models.statuses.value.firstOrNull { it.model.engineId == export.engineId }?.model?.name
+        val made = listOfNotNull(voiceName, modelName, export.speed.label).joinToString(" · ")
         if (export.status == ExportStatus.Done) {
             choosing = false
             val length = Progress.formatDuration(((export.fileBytes ?: 0) / ExportSpace.BYTES_PER_SECOND).toDouble())
             val summary = listOfNotNull(export.rangeLabel, length, Sizes.format(export.fileBytes ?: 0), "M4B").joinToString(" · ")
-            state.update { it.copy(page = ExportPage.Done(export, summary, saved = export.sharedUri != null)) }
+            val isFileGone = (state.value.page as? ExportPage.Done)?.let { it.export == export && it.isFileGone } == true
+            state.update { it.copy(page = ExportPage.Done(export, made, summary, saved = export.sharedUri != null, isFileGone)) }
+            lookForFile()
             return
         }
         val kind = kind(export, cause)
-        val voiceName = state.value.voices.firstOrNull { it.id == export.voiceId }?.name ?: export.voiceId
-        val modelName = models.statuses.value.firstOrNull { it.model.engineId == export.engineId }?.model?.name.orEmpty()
-        val summary = listOfNotNull(voiceName, modelName.ifEmpty { null }, export.speed.label, export.rangeLabel).joinToString(" · ")
+        val summary = listOfNotNull(made, export.rangeLabel).joinToString(" · ")
         val detail = when (kind) {
             ProgressKind.Running -> "Part ${export.partsDone + 1} of ${export.partsTotal}" + (export.secondsLeft?.let { " · about ${Progress.formatDuration(it.toDouble())} left" } ?: "")
             else -> "${export.percent} %"
@@ -223,14 +267,27 @@ class ExportViewModel(
         state.update { it.copy(page = ExportPage.Progress(export, kind, summary, detail, needed, free)) }
     }
 
+    /** Any app can delete a file in Audiobooks, and nobody tells. */
+    private fun lookForFile() {
+        val export = (state.value.page as? ExportPage.Done)?.export ?: return
+        val uri = export.file ?: return
+        viewModelScope.launch { showFileGone(export, !audiobooks.canRead(uri)) }
+    }
+
+    private fun showFileGone(export: AudioExport, isGone: Boolean) = state.update {
+        val page = it.page as? ExportPage.Done
+        if (page?.export == export) it.copy(page = page.copy(isFileGone = isGone)) else it
+    }
+
     private fun kind(export: AudioExport, cause: SystemPauseCause?): ProgressKind = when {
         export.status == ExportStatus.Failed -> ProgressKind.Failed
-        export.waitingForEngine || export.pausedBy == PauseReason.EngineSwitch -> ProgressKind.WaitingEngine
+        export.isWaiting || export.pausedBy == PauseReason.EngineSwitch -> ProgressKind.WaitingEngine
         export.status == ExportStatus.Queued && exports.exports.value.any { it.status == ExportStatus.Running && it.id != export.id } -> ProgressKind.WaitingOtherExport
         export.status == ExportStatus.Paused && export.pausedBy == PauseReason.User -> ProgressKind.PausedByUser
         export.status == ExportStatus.Paused && export.pausedBy == PauseReason.StorageFull -> if (export.assembling) ProgressKind.OutOfSpaceAssemble else ProgressKind.OutOfSpaceParts
         export.status == ExportStatus.Paused && cause == SystemPauseCause.Heat -> ProgressKind.PausedHeat
         export.status == ExportStatus.Paused && cause == SystemPauseCause.Battery -> ProgressKind.PausedBattery
+        export.status == ExportStatus.Paused && cause == SystemPauseCause.NoVoice -> ProgressKind.PausedNoVoice
         export.status == ExportStatus.Paused -> ProgressKind.PausedTimeLimit
         else -> ProgressKind.Running
     }
@@ -243,19 +300,21 @@ class ExportViewModel(
 
     private fun qualityRows(): List<QualityRow> = models.statuses.value.map { status ->
         val download = models.download.value?.takeIf { it.modelId == status.model.id && it.state is ModelInstallState.Downloading }
+        val percent = download?.let { Progress.percentDone(it.doneBytes, it.totalBytes) }
         val installed = status.state == ModelInstallState.Installed
         QualityRow(
             modelId = status.model.id,
             name = status.model.name,
+            buildLine = status.model.buildLine,
             subtitle = when {
                 status.inUse -> "In use · ${Sizes.format(status.model.installedBytes)}"
                 installed -> "Installed · ${Sizes.format(status.model.installedBytes)}"
-                download != null -> "Downloading · ${(download.doneBytes * PERCENT / download.totalBytes.coerceAtLeast(1)).toInt()} %"
+                percent != null -> "Downloading · $percent %"
                 else -> "Not downloaded"
             },
             installed = installed,
             downloadLabel = if (!installed && download == null) "Download · ${Sizes.format(status.model.downloadBytes)}" else null,
-            downloadPercent = download?.let { (it.doneBytes * PERCENT / it.totalBytes.coerceAtLeast(1)).toInt() },
+            downloadPercent = percent,
         )
     }
 
@@ -355,7 +414,7 @@ class ExportViewModel(
         documentId = document.id,
         voiceId = current.voiceId,
         modelId = current.modelId,
-        readSkipped = current.readSkipped,
+        readAloud = current.readAloud,
         speed = current.speed,
         range = range,
         rangeLabel = range?.let { rangeLabel(current.rangeFrom, current.rangeTo) },
@@ -374,7 +433,20 @@ class ExportViewModel(
         recompute()
     }
 
-    override fun downloadModel(modelId: String) = models.startDownload(modelId, wifiOnly = false)
+    override fun downloadModel(modelId: String) {
+        val status = models.statuses.value.firstOrNull { it.model.id == modelId } ?: return
+        if (!models.needsNetworkChoice(modelId)) return models.startDownload(modelId, network = null)
+        val done = (status.state as? ModelInstallState.Downloading)?.doneBytes ?: 0
+        state.update { it.copy(askMobileData = MobileDataQuestion(modelId, status.model.title, status.model.downloadBytes - done)) }
+    }
+
+    override fun confirmMobileData(network: DownloadNetwork) {
+        val question = state.value.askMobileData ?: return
+        dismissMobileData()
+        models.startDownload(question.modelId, network)
+    }
+
+    override fun dismissMobileData() = state.update { it.copy(askMobileData = null) }
 
     override fun setSpeed(speed: PlaybackSpeed) {
         state.update { it.copy(speed = speed) }
@@ -382,7 +454,12 @@ class ExportViewModel(
     }
 
     override fun setReadSkipped(readSkipped: Boolean) {
-        state.update { it.copy(readSkipped = readSkipped) }
+        state.update { it.copy(readAloud = it.readAloud.copy(skippedBlocks = readSkipped)) }
+        recompute()
+    }
+
+    override fun setReadFootnotes(readFootnotes: Boolean) {
+        state.update { it.copy(readAloud = it.readAloud.copy(footnotes = readFootnotes)) }
         recompute()
     }
 
@@ -463,7 +540,13 @@ class ExportViewModel(
 
     override fun saveAs(uri: String) {
         val done = state.value.page as? ExportPage.Done ?: return
-        viewModelScope.launch { suspendRunCatching { platform.copyTo(done.export, uri) }.onFailure { state.update { it.copy(message = ExportMessage.Failed(ErrorName.Internal)) } } }
+        viewModelScope.launch {
+            try {
+                platform.copyTo(done.export, uri)
+            } catch (error: CopyNotSaved) {
+                state.update { it.copy(message = ExportMessage.CopyNotSaved(error.name, error.isFileDamaged)) }
+            }
+        }
     }
 
     override fun makeAnother() = showChoose()
@@ -478,8 +561,8 @@ class ExportViewModel(
     override fun messageShown() = state.update { it.copy(message = null) }
 
     override fun listenFromFile() {
-        val done = state.value.page as? ExportPage.Done ?: return
-        val uri = done.export.filePath ?: done.export.sharedUri ?: return
+        val export = (state.value.page as? ExportPage.Done)?.export ?: return
+        val uri = export.file ?: return
         viewModelScope.launch {
             try {
                 val link = audiobooks.link(document.id, uri, AudiobookKind.OwnExport)
@@ -488,12 +571,19 @@ class ExportViewModel(
                     return@launch
                 }
                 playback.setAudioSource(AudioSource.Audiobook)
-                state.update { it.copy(close = true) }
+                closings.emit(Unit)
             } catch (error: LectriceError) {
-                state.update { it.copy(message = ExportMessage.Failed(error.name)) }
+                if (error.name == ErrorName.FileUnreadable) showFileGone(export, isGone = true) else state.update { it.copy(message = ExportMessage.Failed(error.name)) }
             }
         }
     }
+
+    override fun usePhoneVoice() {
+        playback.setAudioSource(AudioSource.Generated)
+        viewModelScope.launch { closings.emit(Unit) }
+    }
+
+    override fun pageOpened() = lookForFile()
 
     private fun launchExport(block: suspend (AudioExport) -> Unit) {
         val export = (state.value.page as? ExportPage.Progress)?.export ?: return
@@ -502,7 +592,6 @@ class ExportViewModel(
 
     private companion object {
         const val DEBOUNCE_MS = 150L
-        const val PERCENT = 100
         const val MS_PER_SECOND = 1000.0
         /** Parts hold about 10 listening-minutes at 1× (core ExportSettings). */
         const val PART_SECONDS = 600.0

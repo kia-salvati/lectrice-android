@@ -9,6 +9,7 @@ import app.lectrice.core.data.EngineHost
 import app.lectrice.core.data.Log
 import app.lectrice.core.data.ModelInstaller
 import app.lectrice.core.data.ModelSpec
+import app.lectrice.core.model.DownloadNetwork
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.ExportStatus
 import app.lectrice.core.model.LectriceError
@@ -16,12 +17,16 @@ import app.lectrice.core.model.ModelInstallState
 import app.lectrice.core.model.PauseReason
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.SettingsStore
+import app.lectrice.core.model.SystemPauseCause
+import app.lectrice.core.model.VoiceState
 import app.lectrice.core.model.suspendRunCatching
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
@@ -46,28 +51,39 @@ class WorkCenter(
             Log.i(SCOPE, "prepare requested runnable=$runnable")
             if (runnable) startService()
         }
+        scope.launch { engine.followDownload(installer.progress) }
+        scope.launch { engine.state.collect { prepare.showWhatIsMissing() } }
+        scope.launch { engine.voiceChanges.drop(1).collect { goOnWithVoice() } }
     }
     private val downloadError = MutableStateFlow<ErrorName?>(null)
     val lastDownloadError: StateFlow<ErrorName?> = downloadError.asStateFlow()
 
     val download: StateFlow<DownloadProgress?> get() = installer.progress
 
-    /** Starts or resumes a model download (file 01 §3.4). [wifiOnly]: "Wait for Wi-Fi". */
-    fun startDownload(spec: ModelSpec, wifiOnly: Boolean) {
-        if (downloadJob?.isActive == true) return
+    /**
+     * Starts or resumes a model download (file 01 §3.4); another model's is paused for it, unless that is being installed already.
+     * [network] null: nobody was asked about mobile data now.
+     */
+    fun startDownload(spec: ModelSpec, network: DownloadNetwork?) {
+        val wifiOnly = (network ?: installer.networkChoice(spec)) != DownloadNetwork.Any
+        val running = installer.progress.value?.takeIf { isDownloading }
+        if (running != null && (running.spec == spec || running.state == ModelInstallState.Installing)) return
+        downloadJob?.cancel()
         downloadError.value = null
         installer.publish(DownloadProgress(spec, installer.downloadedBytes(spec), spec.info.downloadBytes, null, ModelInstallState.Downloading(installer.downloadedBytes(spec), spec.info.downloadBytes, false, false, false), wifiOnly))
-        engine.setDownloading(0)
         downloadJob = scope.launch {
             try {
-                installer.install(spec, wifiOnly)
+                installer.install(spec, network)
                 installer.publish(DownloadProgress(spec, spec.info.downloadBytes, spec.info.downloadBytes, null, ModelInstallState.Installed, wifiOnly))
                 if (engine.activeModel() == spec || settings.settings.value.activeModelId == null) settings.update { it.copy(activeModelId = spec.info.id) }
                 engine.modelChanged()
-            } catch (error: LectriceError) {
-                downloadError.value = error.name
-                installer.publish(DownloadProgress(spec, installer.downloadedBytes(spec), spec.info.downloadBytes, null, ModelInstallState.Failed(error.name), wifiOnly))
-                engine.setDownloading(null)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                // Anything unforeseen is shown too: uncaught here, it would close the app.
+                val name = (error as? LectriceError)?.name ?: ErrorName.Internal
+                downloadError.value = name
+                installer.publish(DownloadProgress(spec, installer.downloadedBytes(spec), spec.info.downloadBytes, null, ModelInstallState.Failed(name), wifiOnly))
                 Log.w(SCOPE, "download failed", error)
             }
         }
@@ -78,14 +94,13 @@ class WorkCenter(
     fun pauseDownload() {
         downloadJob?.cancel()
         val current = installer.progress.value ?: return
-        installer.publish(current.copy(state = ModelInstallState.Downloading(current.doneBytes, current.totalBytes, paused = true, waitingForNetwork = false, waitingForWifi = false)))
+        installer.publish(current.copy(bytesPerSecond = null, state = ModelInstallState.Downloading(current.doneBytes, current.totalBytes, paused = true, waitingForNetwork = false, waitingForWifi = false)))
     }
 
     fun cancelDownload() {
         downloadJob?.cancel()
         installer.progress.value?.spec?.let(installer::discard)
         installer.publish(null)
-        engine.setDownloading(null)
     }
 
     val isDownloading: Boolean get() = downloadJob?.isActive == true
@@ -108,9 +123,24 @@ class WorkCenter(
         scope.launch {
             suspendRunCatching { exports.refresh() }
             if (exports.exports.value.any { it.status == ExportStatus.Paused && it.pausedBy == PauseReason.System }) exports.resumeSystemPaused()
-            // Prepare also starts here: the charger may have been plugged in while the app was closed.
-            if (hasRunnableExport() || prepare.hasWork()) startService()
+            if (hasRunnableExport()) startService()
+            // The charger may have been plugged in while the app was closed.
+            goOnPreparing()
         }
+    }
+
+    /** The app came to the front, or the charger or the computer is there: what waited is tried again, also a voice that failed. */
+    fun goOnPreparing() {
+        prepare.tryAgain()
+        if (prepare.needsVoice() && engine.state.value is VoiceState.Failed) engine.retry()
+        if (prepare.hasWork()) startService()
+    }
+
+    /** A voice may load that couldn't before. */
+    private suspend fun goOnWithVoice() {
+        prepare.tryAgain()
+        if (SystemPauseCause.NoVoice in exports.systemPauseCause.value.values) exports.resumeSystemPaused()
+        if (hasRunnableExport() || prepare.hasWork()) startService()
     }
 
     /** Listening is active: playing, or paused for less than a minute (file 10 §3.6). */

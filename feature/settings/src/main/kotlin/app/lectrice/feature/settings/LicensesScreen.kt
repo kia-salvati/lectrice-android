@@ -9,12 +9,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,20 +61,20 @@ fun LicensesScreen(onBack: () -> Unit) {
 private fun LicenseTextScreen(component: LicensedComponent, onBack: () -> Unit) {
     val c = LectriceTheme.colors
     val context = LocalContext.current
-    var text by rememberSaveable(component.name) { mutableStateOf("") }
-    LaunchedEffect(component) {
-        if (text.isEmpty()) {
-            text = withContext(Dispatchers.IO) {
-                component.files.joinToString("\n\n\n") { file -> context.assets.open("$ASSET_FOLDER/$file").bufferedReader().use { it.readText() } }
-            }
+    // Not saved with the screen: a text can be 400 kB, too much for the state Android keeps.
+    val paragraphs by produceState(emptyList<String>(), component) {
+        value = withContext(Dispatchers.IO) {
+            component.files.flatMap { file -> context.assets.open("$ASSET_FOLDER/$file").bufferedReader().use { it.readText() }.split("\n\n") }
         }
     }
     Box(Modifier.fillMaxSize().background(c.bg)) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            TopBar(component.name, onBack, stringResource(R.string.common_back))
-            Text(component.license, Modifier.padding(horizontal = 16.dp), style = LectriceTheme.type.bodyS, color = c.fg2)
-            Text(text, Modifier.padding(16.dp), style = LectriceTheme.type.bodyS)
-            Spacer(Modifier.navigationBarsPadding().height(32.dp))
+        LazyColumn(Modifier.fillMaxSize()) {
+            item {
+                TopBar(component.name, onBack, stringResource(R.string.common_back))
+                Text(component.license, Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), style = LectriceTheme.type.bodyS, color = c.fg2)
+            }
+            items(paragraphs) { paragraph -> Text(paragraph, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = LectriceTheme.type.bodyS) }
+            item { Spacer(Modifier.navigationBarsPadding().height(32.dp)) }
         }
         StatusBarScrim(Modifier.align(Alignment.TopCenter))
     }

@@ -42,7 +42,6 @@ import app.lectrice.core.designsystem.ChevronRight
 import app.lectrice.core.designsystem.Equalizer
 import app.lectrice.core.designsystem.LectriceIcon
 import app.lectrice.core.designsystem.LectriceIcons
-import app.lectrice.core.designsystem.LectriceSwitch
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.ListRow
 import app.lectrice.core.designsystem.RadioMark
@@ -51,8 +50,10 @@ import app.lectrice.core.designsystem.SegmentedControl
 import app.lectrice.core.designsystem.SheetBottomSpacer
 import app.lectrice.core.designsystem.SheetHeader
 import app.lectrice.core.designsystem.StatusBarScrim
+import app.lectrice.core.designsystem.SpeedControl
 import app.lectrice.core.designsystem.Spinner
 import app.lectrice.core.designsystem.StepSlider
+import app.lectrice.core.designsystem.SwitchRow
 import app.lectrice.core.designsystem.Text
 import app.lectrice.core.designsystem.TopBar
 import app.lectrice.core.model.PlaybackSpeed
@@ -61,12 +62,13 @@ import app.lectrice.core.model.TextSize
 import app.lectrice.core.model.ThemeSetting
 import app.lectrice.core.model.Voice
 import app.lectrice.core.model.VoiceSampleState
+import app.lectrice.core.model.Voices
 
 private enum class SettingsSheet { None, Voice, Speed, ReadAhead }
 
 /** T1 (file 11 §3.1). Which sheet is open is screen state; every value comes from [state]. */
 @Composable
-fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, onBack: () -> Unit) {
+fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, onBack: () -> Unit, backup: BackupStep, hasOlderBackup: Boolean, waitingBooks: Int, backupActions: BackupActions, backupPickers: BackupPickers) {
     val c = LectriceTheme.colors
     var sheet by rememberSaveable { mutableStateOf(SettingsSheet.None) }
     BackHandler(enabled = sheet != SettingsSheet.None) { sheet = SettingsSheet.None }
@@ -77,19 +79,18 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, onBack: () 
 
             SectionHeader(stringResource(R.string.settings_listening))
             ListRow(stringResource(R.string.settings_default_voice), subtitle = state.defaultVoiceSummary, onClick = { sheet = SettingsSheet.Voice }, trailing = { ChevronRight() })
-            ListRow(stringResource(R.string.settings_default_speed), subtitle = settings.defaultSpeed.label, onClick = { sheet = SettingsSheet.Speed }, trailing = { ChevronRight() })
-            val readCode = stringResource(R.string.settings_read_code)
-            ListRow(readCode, trailing = { LectriceSwitch(settings.readSkipped, actions::setReadSkipped, contentDescription = readCode) })
+            ListRow(stringResource(R.string.settings_speed), subtitle = stringResource(R.string.settings_speed_value, settings.speed.label), onClick = { sheet = SettingsSheet.Speed }, trailing = { ChevronRight() })
+            SwitchRow(stringResource(R.string.settings_step_back), settings.stepBack, actions::setStepBack, subtitle = stringResource(R.string.settings_step_back_sub))
+            SwitchRow(stringResource(R.string.settings_read_code), settings.readAloud.skippedBlocks, actions::setReadSkipped)
+            SwitchRow(stringResource(R.string.settings_read_footnotes), settings.readAloud.footnotes, actions::setReadFootnotes)
             ListRow(
                 stringResource(R.string.settings_read_ahead),
                 subtitle = stringResource(R.string.settings_read_ahead_value, settings.readAhead.minutes),
                 onClick = { sheet = SettingsSheet.ReadAhead },
                 trailing = { ChevronRight() },
             )
-            val lockSentence = stringResource(R.string.settings_lock_sentence)
-            ListRow(lockSentence, subtitle = stringResource(R.string.settings_lock_sentence_sub), trailing = { LectriceSwitch(settings.sentenceOnLockScreen, actions::setSentenceOnLockScreen, contentDescription = lockSentence) })
-            val lockStage = stringResource(R.string.settings_lock_stage)
-            ListRow(lockStage, subtitle = stringResource(R.string.settings_lock_stage_sub), trailing = { LectriceSwitch(settings.listenOverLockScreen, actions::setListenOverLockScreen, contentDescription = lockStage) })
+            SwitchRow(stringResource(R.string.settings_lock_sentence), settings.sentenceOnLockScreen, actions::setSentenceOnLockScreen, subtitle = stringResource(R.string.settings_lock_sentence_sub))
+            SwitchRow(stringResource(R.string.settings_lock_stage), settings.listenOverLockScreen, actions::setListenOverLockScreen, subtitle = stringResource(R.string.settings_lock_stage_sub))
 
             SectionHeader(stringResource(R.string.settings_reading))
             TextSizeControl(settings.textSize, actions::setTextSize)
@@ -103,10 +104,12 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, onBack: () 
             )
 
             SectionHeader(stringResource(R.string.settings_voice_model))
-            ListRow(state.modelSummary, onClick = actions::openModelPage, trailing = { ChevronRight() })
+            ListRow(state.modelSummary, subtitle = state.activeModel?.buildLine, onClick = actions::openModelPage, trailing = { ChevronRight() })
 
             SectionHeader(stringResource(R.string.settings_storage))
             ListRow(stringResource(R.string.settings_storage), subtitle = state.storageSummary ?: stringResource(R.string.common_loading), onClick = actions::openStorage, trailing = { ChevronRight() })
+
+            BackupSection(backup, hasOlderBackup, waitingBooks, backupPickers, backupActions)
 
             SectionHeader(stringResource(R.string.helper_title))
             ListRow(stringResource(R.string.helper_title), subtitle = state.helperSummary, leadingIcon = LectriceIcons.Computer, onClick = actions::openComputerHelper, trailing = { ChevronRight() })
@@ -129,10 +132,11 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, onBack: () 
         StatusBarScrim(Modifier.align(Alignment.TopCenter))
         when (sheet) {
             SettingsSheet.None -> Unit
-            SettingsSheet.Voice -> VoiceSheet(state.voices, settings.defaultVoiceId, state.voiceSample, onPick = { actions.setDefaultVoice(it); sheet = SettingsSheet.None }, onSample = actions::playVoiceSample, onDismiss = { sheet = SettingsSheet.None })
-            SettingsSheet.Speed -> SpeedSheet(settings.defaultSpeed, onPick = { actions.setDefaultSpeed(it); sheet = SettingsSheet.None }, onDismiss = { sheet = SettingsSheet.None })
+            SettingsSheet.Voice -> VoiceSheet(state.voices, state.activeModel?.title, Voices.usable(settings.voiceId, state.voices), state.voiceSample, onPick = { actions.setDefaultVoice(it); sheet = SettingsSheet.None }, onSample = actions::playVoiceSample, onDismiss = { sheet = SettingsSheet.None })
+            SettingsSheet.Speed -> SpeedSheet(settings.speed, actions::setSpeed, onDismiss = { sheet = SettingsSheet.None })
             SettingsSheet.ReadAhead -> ReadAheadSheet(settings.readAhead, onPick = { actions.setReadAhead(it); sheet = SettingsSheet.None }, onDismiss = { sheet = SettingsSheet.None })
         }
+        BackupDialogs(backup, backupActions)
     }
 }
 
@@ -158,12 +162,13 @@ private fun TextSizeControl(size: TextSize, onChange: (TextSize) -> Unit) {
 }
 
 @Composable
-private fun VoiceSheet(voices: List<Voice>, selectedId: String, sample: VoiceSampleState, onPick: (String) -> Unit, onSample: (String) -> Unit, onDismiss: () -> Unit) {
+private fun VoiceSheet(voices: List<Voice>, modelTitle: String?, selectedId: String, sample: VoiceSampleState, onPick: (String) -> Unit, onSample: (String) -> Unit, onDismiss: () -> Unit) {
     val c = LectriceTheme.colors
     val title = stringResource(R.string.settings_default_voice)
     BottomSheet(onDismiss, contentDescription = title, fullHeight = true, halfDetent = true) {
         SheetHeader(title)
         LazyColumn(Modifier.fillMaxSize()) {
+            modelTitle?.let { item("model") { Text(stringResource(R.string.settings_voice_model_in_use, it), Modifier.padding(horizontal = 16.dp), style = LectriceTheme.type.bodyS, color = c.fg2) } }
             voices.groupBy { it.longSummary }.forEach { (group, members) ->
                 item(group) { SectionHeader(group) }
                 items(members, key = { it.id }) { voice ->
@@ -208,17 +213,10 @@ private fun SampleButton(voice: Voice, phase: VoiceSampleState.Phase, tint: Colo
 }
 
 @Composable
-private fun SpeedSheet(speed: PlaybackSpeed, onPick: (PlaybackSpeed) -> Unit, onDismiss: () -> Unit) {
-    val title = stringResource(R.string.settings_default_speed)
+private fun SpeedSheet(speed: PlaybackSpeed, onChange: (PlaybackSpeed) -> Unit, onDismiss: () -> Unit) {
+    val title = stringResource(R.string.settings_speed)
     BottomSheet(onDismiss, contentDescription = title) {
-        SheetHeader(title)
-        SegmentedControl(
-            options = PlaybackSpeed.entries.map { it.label },
-            selectedIndex = speed.ordinal,
-            onSelect = { onPick(PlaybackSpeed.entries[it]) },
-            modifier = Modifier.padding(horizontal = 16.dp),
-            contentDescription = stringResource(R.string.settings_speed_a11y),
-        )
+        SpeedControl(title, speed, onChange, Modifier.padding(horizontal = 16.dp), onShortcut = { onChange(it); onDismiss() })
         SheetBottomSpacer()
     }
 }

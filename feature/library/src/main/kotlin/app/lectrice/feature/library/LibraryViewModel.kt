@@ -5,8 +5,11 @@ import androidx.lifecycle.viewModelScope
 import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.AudiobookImport
 import app.lectrice.core.model.AudiobookRepository
+import app.lectrice.core.model.BookNames
 import app.lectrice.core.model.Covers
 import app.lectrice.core.model.DocumentSummary
+import app.lectrice.core.model.ExportRepository
+import app.lectrice.core.model.ExportStatus
 import app.lectrice.core.model.ImportOutcome
 import app.lectrice.core.model.ImportQueue
 import app.lectrice.core.model.IncomingFiles
@@ -15,6 +18,7 @@ import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.LibraryNotice
 import app.lectrice.core.model.LibraryNotices
 import app.lectrice.core.model.LibraryRepository
+import app.lectrice.core.model.NameChange
 import app.lectrice.core.model.Pages
 import app.lectrice.core.model.PdfSource
 import app.lectrice.core.model.PlaceLabels
@@ -30,6 +34,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -53,6 +60,7 @@ class LibraryViewModel(
     private val audiobooks: AudiobookRepository,
     private val incoming: IncomingFiles,
     private val notices: LibraryNotices,
+    private val exports: ExportRepository,
     private val now: () -> Long = { System.currentTimeMillis() / MS_PER_SECOND },
 ) : ViewModel(), LibraryActions {
     private val state = MutableStateFlow(LibraryUiState())
@@ -62,20 +70,30 @@ class LibraryViewModel(
     private var total = 0
     private var cardSummary: DocumentSummary? = null
     private var loadJob: Job? = null
+    /** The user had time to read the message about an earlier file ([messageSeen]). */
+    private var isMessageSeen = false
 
     init {
         viewModelScope.launch { imports.jobs.collect { jobs -> state.update { it.copy(imports = jobs.map { job -> ImportRow(job.key, job.displayName, job.running) }) } } }
         viewModelScope.launch { imports.results.collect(::onImportOutcome) }
         viewModelScope.launch {
             incoming.waiting.collect { waiting ->
-                state.update { it.copy(incomingConfirm = waiting.firstOrNull()?.let { file -> IncomingConfirm(file.key, file.displayName, file.kind == IncomingKind.Audiobook) }) }
+                val file = waiting.firstOrNull()
+                if (file != null && file.key != state.value.incomingConfirm?.key) dropSeenMessage()
+                state.update { it.copy(incomingConfirm = file?.let { IncomingConfirm(file.key, file.displayName, file.kind == IncomingKind.Audiobook) }) }
             }
         }
         viewModelScope.launch { voice.state.collect { voiceState -> state.update { it.copy(banner = banner(voiceState)) } } }
         viewModelScope.launch {
             notices.notice.collect { notice ->
-                if (notice == LibraryNotice.BookGone) state.update { it.copy(snackbar = LibrarySnackbar.BookGone) }
-                notice?.let(notices::consume)
+                val snackbar = when (notice) {
+                    null -> return@collect
+                    LibraryNotice.BookGone -> LibrarySnackbar.BookGone
+                    LibraryNotice.BookDamaged -> LibrarySnackbar.BookDamaged
+                    LibraryNotice.NoteNotSaved -> LibrarySnackbar.NoteNotSaved
+                }
+                state.update { it.copy(snackbar = snackbar) }
+                notices.consume(notice)
             }
         }
         viewModelScope.launch {
@@ -83,6 +101,20 @@ class LibraryViewModel(
                 state.update { current -> current.copy(continueCard = current.continueCard?.let { it.copy(playing = playing.documentId == it.documentId && playing.isPlaying) }) }
             }
         }
+        viewModelScope.launch {
+            removal.pending.collect { removed ->
+                state.update { current ->
+                    when {
+                        removed.isNotEmpty() -> current.copy(snackbar = LibrarySnackbar.Removed(removed.map { it.title }))
+                        // Nothing is left to bring back: they are deleted, or here again.
+                        current.snackbar is LibrarySnackbar.Removed -> current.copy(snackbar = null)
+                        else -> current
+                    }
+                }
+            }
+        }
+        // The time left on the card is at the listening speed, which can change in Settings and in the reader.
+        viewModelScope.launch { settings.settings.map { it.speed }.distinctUntilChanged().drop(1).collect { cardSummary?.let(::fillCard) } }
         reload()
     }
 
@@ -90,7 +122,11 @@ class LibraryViewModel(
     fun reload() {
         loadJob?.cancel()
         summaries.clear()
-        loadJob = viewModelScope.launch { loadPage(offset = 0) }
+        loadJob = viewModelScope.launch {
+            loadPage(offset = 0)
+            suspendRunCatching { library.listDamaged() }.onSuccess { books -> state.update { it.copy(damaged = DamagedLine.of(books)) } }
+            suspendRunCatching { library.countWaiting() }.onSuccess { count -> state.update { it.copy(waitingBooks = count) } }
+        }
     }
 
     override fun loadMore() {
@@ -137,24 +173,28 @@ class LibraryViewModel(
                 recent = summaries.filter { it.id != card?.id }.map(::row),
             )
         }
-        if (card != null && card.id != cardSummary?.id) fillCard(card)
+        // Again when the book moved on (back from the reader), so the card shows the place it is at now.
+        if (card != null && card != cardSummary) fillCard(card)
         cardSummary = card
     }
 
     /** Loads the card's document only, for its location and time left (file 02 §3.2). */
     private fun fillCard(summary: DocumentSummary) {
         viewModelScope.launch {
+            // Loading an outdated book cleans it again, which takes long: that waits until the person opens it.
+            val overview = suspendRunCatching { library.overview(summary.id) }.getOrNull()
+            if (overview == null || overview.isOutdated) return@launch
             val document = suspendRunCatching { library.getDocument(summary.id, markOpened = false) }.getOrNull() ?: return@launch
-            val listening = settings.bookListening(summary.id)
-            val order = PlaybackOrder(library.playbackOrder(summary.id, settings.settings.value.readSkipped), document)
+            val speed = settings.settings.value.speed
+            val order = PlaybackOrder(library.playbackOrder(summary.id, settings.settings.value.readAloud), document)
             val finished = order.isFinishedAt(summary.lastSentenceId) || Progress.isFinished(Progress.percentRead(summary.lastSentenceId, summary.sentenceCount))
             // A finished book shows where it ended (its saved place can be past the last sentence that is read).
             val sentence = (if (finished) order.lastSentenceId else order.startingSentenceId(summary.lastSentenceId)) ?: return@launch
-            val labels = PlaceLabels.of(document, order, sentence, listening.speed.rate, Pages.labelLookup(document.pages))
+            val labels = PlaceLabels.of(document, order, sentence, speed.rate, Pages.labelLookup(document.pages))
             state.update { current ->
                 current.copy(continueCard = current.continueCard?.takeIf { it.documentId == summary.id }?.copy(
                     location = labels.cardLocation(),
-                    timeLeft = if (finished) null else Progress.formatTimeLeft(order.secondsLeft(sentence, listening.speed.rate)),
+                    timeLeft = if (finished) null else Progress.formatTimeLeft(order.secondsLeft(sentence, speed.rate)),
                     finished = finished,
                     playLabel = if (finished) CardPlayLabel.Again(summary.title) else CardPlayLabel.FromPage(summary.title, labels.pageLabel),
                 ))
@@ -167,7 +207,7 @@ class LibraryViewModel(
         title = summary.title,
         initials = Covers.initials(summary.title),
         hue = Covers.hue(summary.title),
-        meta = "${summary.pageCount} pages · opened ${Progress.formatRelativeTime(summary.lastOpenedAtEpochS, now())}",
+        meta = "${Pages.count(summary.pageCount)} · opened ${Progress.formatRelativeTime(summary.lastOpenedAtEpochS, now())}",
         percent = percent,
         finished = Progress.isFinished(percent),
     ) }
@@ -180,16 +220,21 @@ class LibraryViewModel(
         if (playing.documentId == card.documentId) playback.togglePlayPause() else navigation.openReader(card.documentId, play = true)
     }
 
-    override fun pickedPdf(uri: String) {
-        if (!imports.enqueue(PdfSource(uri))) state.update { it.copy(snackbar = LibrarySnackbar.ImportsFull) }
+    override fun pickedPdf(uri: String) = importPdf(PdfSource(uri))
+
+    private fun importPdf(source: PdfSource) {
+        dropSeenMessage()
+        if (!imports.enqueue(source)) state.update { it.copy(snackbar = LibrarySnackbar.ImportsFull) }
     }
+
+    override fun cancelImport(key: Long) = imports.cancel(key)
 
     override fun pickedAudiobook(uri: String) = importAudiobook(uri, fromAnotherApp = false)
 
     override fun acceptIncoming(key: Long) {
         val file = incoming.take(key) ?: return
         when (file.kind) {
-            IncomingKind.Pdf -> pickedPdf(file.uri)
+            IncomingKind.Pdf -> importPdf(PdfSource(file.uri, file.displayName))
             IncomingKind.Audiobook -> importAudiobook(file.uri, fromAnotherApp = true)
         }
     }
@@ -199,11 +244,12 @@ class LibraryViewModel(
     }
 
     private fun importAudiobook(uri: String, fromAnotherApp: Boolean) {
+        dropSeenMessage()
         viewModelScope.launch {
             try {
                 when (val outcome = audiobooks.import(uri, fromAnotherApp)) {
                     is AudiobookImport.Linked -> state.update { it.copy(snackbar = LibrarySnackbar.AudiobookLinked(outcome.link.documentId, outcome.title)) }
-                    AudiobookImport.BookMissing -> state.update { it.copy(audiobookBookMissing = AudiobookBookMissing) }
+                    AudiobookImport.BookMissing -> showMessage { it.copy(audiobookBookMissing = AudiobookBookMissing) }
                     AudiobookImport.Foreign -> state.update { it.copy(snackbar = LibrarySnackbar.AudiobookForeign) }
                 }
             } catch (error: LectriceError) {
@@ -232,11 +278,32 @@ class LibraryViewModel(
                 if (outcome.result.alreadyInLibrary) state.update { it.copy(snackbar = LibrarySnackbar.AlreadyInLibrary) }
                 navigation.openReader(outcome.result.summary.id, play = false)
             }
-            is ImportOutcome.Failed -> state.update { it.copy(importError = ImportError(outcome.error.name, outcome.displayName, outcome.error.bytes)) }
+            ImportOutcome.Cancelled -> reload()
+            is ImportOutcome.Failed -> showMessage { it.copy(importErrors = (it.importErrors + ImportError(outcome.error.name, outcome.displayName, outcome.error.bytes)).distinct()) }
         }
     }
 
-    override fun dismissImportError() = state.update { it.copy(importError = null) }
+    override fun dismissImportErrors() = state.update { it.copy(importErrors = emptyList()) }
+
+    override fun messageSeen() {
+        isMessageSeen = true
+    }
+
+    private fun showMessage(change: (LibraryUiState) -> LibraryUiState) {
+        val before = state.value
+        state.update(change)
+        // The same words again are on screen already: nothing new to read.
+        if (state.value != before) isMessageSeen = false
+    }
+
+    /**
+     * What went wrong with one file is old news once the user goes on to the next, so it doesn't wait for an OK then. A book that
+     * opens by itself after it, because it was waiting in the queue, takes nothing away.
+     * A message nobody could read yet (the app was in the background, or a question covered it) stays.
+     */
+    private fun dropSeenMessage() {
+        if (isMessageSeen) state.update { it.copy(importErrors = emptyList(), audiobookBookMissing = null) }
+    }
 
     override fun openBookSheet(documentId: String) {
         val summary = summaries.firstOrNull { it.id == documentId } ?: return
@@ -260,23 +327,72 @@ class LibraryViewModel(
         }
     }
 
+    override fun askRename(documentId: String) {
+        val summary = summaries.firstOrNull { it.id == documentId } ?: return
+        val rename = RenameBook(documentId, summary.title.ifEmpty { BookNames.pdfOwn(summary) }, BookNames.pdfOwn(summary).takeIf { BookNames.hasOwn(summary) })
+        state.update { it.copy(bookSheet = null, rename = rename) }
+    }
+
+    override fun cancelRename() = state.update { it.copy(rename = null) }
+
+    override fun rename(typed: String) {
+        val summary = summaries.firstOrNull { it.id == state.value.rename?.documentId } ?: return cancelRename()
+        when (val change = BookNames.change(summary, typed)) {
+            NameChange.None -> cancelRename()
+            is NameChange.To -> saveName(summary.id, change.name)
+        }
+    }
+
+    override fun usePdfName() {
+        state.value.rename?.let { saveName(it.documentId, null) }
+    }
+
+    private fun saveName(documentId: String, name: String?) {
+        if (state.value.rename?.isSaving == true) return
+        state.update { it.copy(rename = it.rename?.copy(isSaving = true, problem = null)) }
+        viewModelScope.launch {
+            try {
+                val renamed = library.rename(documentId, name)
+                playback.retitle(documentId, renamed.title)
+                summaries.replaceAll { if (it.id == documentId) renamed else it }
+                publishList()
+                state.update { it.copy(rename = null, snackbar = LibrarySnackbar.Renamed(renamed.title)) }
+                // An export that isn't finished takes the new name.
+                suspendRunCatching { exports.refresh() }
+            } catch (error: LectriceError) {
+                state.update { it.copy(rename = it.rename?.copy(isSaving = false, problem = error.name)) }
+            }
+        }
+    }
+
     override fun askRemove(documentId: String) {
         val sheet = state.value.bookSheet
         val summary = summaries.firstOrNull { it.id == documentId } ?: return
-        val playing = playback.state.value
-        state.update {
-            it.copy(
-                bookSheet = null,
-                removeConfirm = RemoveConfirm(
-                    documentId = documentId,
-                    title = summary.title,
-                    freesBytes = sheet?.let { s -> (s.libraryBytes ?: 0) + (s.audioBytes ?: 0) },
-                    isPlaying = playing.documentId == documentId && playing.isPlaying,
-                    hasRunningExport = false,
-                    exportCount = 0,
-                    exportBytes = 0,
-                ),
-            )
+        viewModelScope.launch {
+            suspendRunCatching { exports.refresh() }
+            val freesBytes = if (sheet?.libraryBytes != null) {
+                sheet.libraryBytes + (sheet.audioBytes ?: 0)
+            } else {
+                suspendRunCatching { library.storageUsage() }.getOrNull()?.documents?.firstOrNull { it.documentId == documentId }?.let { it.libraryBytes + it.cacheBytes }
+            }
+            val ofBook = exports.exports.value.filter { it.documentId == documentId }
+            // Files saved to Audiobooks are outside Lectrice and never touched (file 21 §3.1).
+            val finished = ofBook.filter { it.status == ExportStatus.Done && it.sharedUri == null }
+            val playing = playback.state.value
+            state.update {
+                it.copy(
+                    bookSheet = null,
+                    removeConfirm = RemoveConfirm(
+                        documentId = documentId,
+                        title = summary.title,
+                        freesBytes = freesBytes,
+                        isPlaying = playing.documentId == documentId && playing.isPlaying,
+                        hasRunningExport = ofBook.any { export -> export.isUnfinished },
+                        exportCount = finished.size,
+                        exportBytes = finished.sumOf { export -> export.fileBytes ?: 0 },
+                    ),
+                )
+            }
         }
     }
 
@@ -291,7 +407,6 @@ class LibraryViewModel(
                 summaries.removeAll { it.id == confirm.documentId }
                 total = (total - 1).coerceAtLeast(0)
                 publishList()
-                state.update { it.copy(snackbar = LibrarySnackbar.Removed(confirm.title)) }
             } catch (error: LectriceError) {
                 state.update { it.copy(snackbar = LibrarySnackbar.Error(error.name)) }
             }
@@ -320,7 +435,7 @@ class LibraryViewModel(
         when (state.value.banner) {
             LibraryBanner.VoiceNotInstalled -> navigation.openModelSetup()
             is LibraryBanner.Downloading -> navigation.openDownload()
-            LibraryBanner.EngineFailed -> voice.retry()
+            is LibraryBanner.EngineFailed -> voice.retry()
             null -> Unit
         }
     }
@@ -329,8 +444,8 @@ class LibraryViewModel(
 
     private fun banner(voiceState: VoiceState): LibraryBanner? = when (voiceState) {
         VoiceState.NotInstalled -> LibraryBanner.VoiceNotInstalled
-        is VoiceState.Downloading -> LibraryBanner.Downloading(voiceState.percent)
-        VoiceState.Failed -> LibraryBanner.EngineFailed
+        is VoiceState.Downloading -> LibraryBanner.Downloading(voiceState.percent, voiceState.modelTitle, voiceState.paused)
+        is VoiceState.Failed -> LibraryBanner.EngineFailed(voiceState.lowMemory)
         VoiceState.Installed -> null
     }
 

@@ -1,5 +1,6 @@
 //! uniffi records for exports (file 10) and their mappers.
 
+use crate::records::ReadAloudRecord;
 use lectrice_app::exports::{ExportEstimate, PartOffset, TocOffset};
 use lectrice_domain::{AudioExport, ExportLocation, ExportStage, ExportStatus, PauseReason};
 
@@ -48,6 +49,8 @@ pub struct AudioExportRecord {
     /// The shared (MediaStore) URI once saved to Audiobooks.
     pub shared_uri: Option<String>,
     pub waiting_for_engine: bool,
+    /// Running, but other speech has gone first for ten seconds.
+    pub waiting_for_other_speech: bool,
 }
 
 impl From<AudioExport> for AudioExportRecord {
@@ -92,6 +95,7 @@ impl From<AudioExport> for AudioExportRecord {
             file_path,
             shared_uri,
             waiting_for_engine: export.waiting_for_engine,
+            waiting_for_other_speech: export.waiting_for_other_speech,
         }
     }
 }
@@ -167,7 +171,7 @@ impl From<ExportEstimate> for ExportEstimateRecord {
 pub struct ExportRequest {
     pub document_id: String,
     pub voice_id: String,
-    pub read_skipped: bool,
+    pub read_aloud: ReadAloudRecord,
     pub speed_percent: u16,
     /// `None` = the loaded engine.
     pub engine_id: Option<String>,

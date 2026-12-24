@@ -4,9 +4,13 @@ import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.AudiobookKind
 import app.lectrice.core.model.AudiobookMode
 import app.lectrice.core.model.BlockKind
+import app.lectrice.core.model.BookmarkState
+import app.lectrice.core.model.FigureImage
+import app.lectrice.core.model.PageView
 import app.lectrice.core.model.PrepareScope
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.PlaybackSpeed
+import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.VoiceSampleState
 import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.SleepTimer
@@ -32,7 +36,12 @@ data class ReaderBlock(
     /** Page chips: before the block (code/table), or before a sentence (sentence id → chip). */
     val chipBeforeBlock: PageChip?,
     val chipsBeforeSentence: Map<Int, PageChip>,
+    /** Figures only: what to draw. */
+    val figure: ReaderFigure? = null,
 )
+
+/** A figure as the reader draws it. Without an [image] a short note names [pageLabel] instead. */
+data class ReaderFigure(val image: FigureImage?, val caption: String?, val pageLabel: String, val pdfPage: Int)
 
 /** "p. 265"; TalkBack also says "PDF page 279" when [pdfPage] differs from the label. */
 data class PageChip(val label: String, val pdfPage: Int)
@@ -46,10 +55,70 @@ data class OutlineRow(
     val sentenceId: Int,
     /** On the current path: accent bar + weight 600. */
     val onPath: Boolean,
-    /** Search match range in [title] (bold), when searching. */
-    val matchStart: Int? = null,
-    val matchEnd: Int? = null,
 )
+
+/** One bookmark in the Chapters sheet. */
+data class BookmarkRow(
+    val sentenceId: Int,
+    /** Shown before [firstWords]. */
+    val note: String?,
+    /** Of the sentence, or of the code or table whose cue is marked. */
+    val firstWords: String,
+    val pageLabel: String?,
+    /** Deleted a moment ago: the line offers it back. */
+    val isDeleted: Boolean,
+) {
+    /** Without the note, which is private. */
+    override fun toString() = "BookmarkRow(sentenceId=$sentenceId, hasNote=${note != null}, isDeleted=$isDeleted)"
+}
+
+/** The open sheet of one bookmark. */
+data class NoteUi(
+    val sentenceId: Int,
+    val pageLabel: String,
+    /** Of the sentence. */
+    val firstWords: String,
+    /** As it is kept; null without one. */
+    val note: String?,
+    val isWriting: Boolean,
+    /** In code points ([app.lectrice.core.model.NoteText]). */
+    val maxChars: Int,
+    /** Why what is typed isn't saved. */
+    val problem: ErrorName?,
+    /** Another number: the sheet comes up again. */
+    val opening: Int,
+) {
+    /** Without the note, which is private. */
+    override fun toString() = "NoteUi(sentenceId=$sentenceId, isWriting=$isWriting, problem=$problem)"
+}
+
+/** One place the search found: a chapter's title, or some words around the match, in the text or in a note. */
+data class FoundRow(val sentenceId: Int, val before: String, val matched: String, val after: String, val pageLabel: String) {
+    /** Without the words, which can be from a note. */
+    override fun toString() = "FoundRow(sentenceId=$sentenceId)"
+}
+
+/** What the Chapters sheet's field finds. */
+data class FindUi(
+    val query: String = "",
+    /** As the text is compared with it, to mark the words on the page. Empty: nothing is looked for. */
+    val foldedQuery: String = "",
+    val chapters: List<FoundRow> = emptyList(),
+    /** Bookmarks, by their note. */
+    val notes: List<FoundRow> = emptyList(),
+    val places: List<FoundRow> = emptyList(),
+    /** How many places there are in the text; null until the first answer. */
+    val total: Int? = null,
+    /** There are more than anyone counted. */
+    val isCountCut: Boolean = false,
+    val isSearching: Boolean = false,
+    val isFailed: Boolean = false,
+) {
+    val isEmpty: Boolean get() = total == 0 && chapters.isEmpty() && notes.isEmpty() && !isSearching
+}
+
+/** A sentence that isn't read aloud (a caption, a line of code) to bring into view; the reading place is elsewhere. */
+data class LookAt(val blockIndex: Int, val sentenceId: Int)
 
 /** What the pill and the player show about the current place. */
 data class PlayerInfo(
@@ -83,7 +152,7 @@ data class PlayerInfo(
     val canPreviousSection: Boolean,
     val canNextSection: Boolean,
     val voice: Voice?,
-    val readSkipped: Boolean,
+    val readAloud: ReadAloud,
     /** File 23: the book's linked audiobook (the sheet's "Audio" row and the B2 sheet); null when it has none. */
     val audiobook: AudiobookUi? = null,
 )
@@ -100,7 +169,7 @@ data class AudiobookUi(
     val duration: String,
     val voiceName: String?,
     /** The speed the file was made at, when not 1×. */
-    val madeAt: PlaybackSpeed?,
+    val madeAt: String?,
     val kind: AudiobookKind,
     /** How the text follows it: each sentence / chapters (another version of the book) / not at all. */
     val mode: AudiobookMode,
@@ -130,7 +199,10 @@ data class ListenInfo(
 
 sealed interface ReaderBanner {
     /** R9: the voice couldn't start. */
-    data object VoiceFailed : ReaderBanner
+    data class VoiceFailed(val lowMemory: Boolean = false) : ReaderBanner
+
+    /** The book plays from an audiobook file that was deleted or moved. The action goes on in speech made on this phone. */
+    data object AudiobookMissing : ReaderBanner
 
     /**
      * R7 (file 12 §3.3): slower than the listening speed. [best] = the highest speed that plays smoothly (null: none,
@@ -151,8 +223,18 @@ sealed interface ReaderContent {
         val title: String,
         val blocks: List<ReaderBlock>,
         val outline: List<OutlineRow>,
+        val pageCount: Int,
+        /** PDF page → the number printed on it, where they differ or are known. */
+        val pageLabels: Map<Int, String>,
     ) : ReaderContent
 }
+
+/** The way back after a jump: "Back to p. 37". Later it is a line in the Chapters sheet and an action of the pill. */
+data class BackUi(
+    val pageLabel: String,
+    /** The first 10 seconds: the button is shown. */
+    val isOffered: Boolean,
+)
 
 data class ReaderUiState(
     val content: ReaderContent = ReaderContent.Loading,
@@ -160,11 +242,17 @@ data class ReaderUiState(
     val currentSentenceId: Int? = null,
     /** Index of the block holding [currentSentenceId]. */
     val currentBlockIndex: Int? = null,
+    /** The PDF page of [currentSentenceId], from 1. */
+    val currentPage: Int? = null,
+    /** Null when there is nowhere to go back to. */
+    val back: BackUi? = null,
     /** Bumped on every jump the reader should follow (tap, chapter, section, slider, back to current): turns follow-scroll on. */
     val followRequest: Int = 0,
     val player: PlayerInfo? = null,
     val listen: ListenInfo? = null,
     val voices: List<Voice> = emptyList(),
+    /** The voice model in use: "Fast · Kokoro 82M v1.0"; null while none is installed. */
+    val voiceModel: String? = null,
     val banner: ReaderBanner? = null,
     val voiceMissing: Boolean = false,
     val pillHintSeen: Boolean = true,
@@ -176,7 +264,25 @@ data class ReaderUiState(
     val voiceSample: VoiceSampleState = VoiceSampleState(),
     /** File 24 §11.2: the computer helper's line in the player sheet and the pill's mark; null when no computer helps. */
     val helper: HelperLineUi? = null,
-)
+    /** In the order of the book. */
+    val bookmarks: List<BookmarkRow> = emptyList(),
+    /** Block index → its bookmarked sentences, and whether they have a note. */
+    val marks: Map<Int, Map<Int, BookmarkState>> = emptyMap(),
+    /** The sheet of a bookmark, over everything else. */
+    val note: NoteUi? = null,
+    /** What was just done to a bookmark, with its way back. */
+    val bookmarkMessage: BookmarkMessage? = null,
+    /** Said once by TalkBack. */
+    val notice: BookmarkNotice? = null,
+    val find: FindUi = FindUi(),
+    /** Once: brought into view instead of the current sentence. */
+    val lookAt: LookAt? = null,
+    /** The PDF page that is looked at ([PageActions.showPage]). */
+    val page: PageView? = null,
+) {
+    /** The current sentence's. */
+    val bookmark: BookmarkState get() = marks[currentBlockIndex]?.get(currentSentenceId) ?: BookmarkState.Empty
+}
 
 /** The player sheet's computer-helper row and the pill's `computer` mark (file 24 §11.2, design option A). */
 data class HelperLineUi(
@@ -208,6 +314,12 @@ sealed interface PrepareSummary {
     /** "Waits for the charger" */
     data object WaitsForCharger : PrepareSummary
 
+    /** "Waits for the voice" */
+    data object WaitsForVoice : PrepareSummary
+
+    /** "Stopped. Lectrice tries again later." */
+    data object Stopped : PrepareSummary
+
     /** "Preparing · 40 %", or "Preparing on {computer} · 40 %" while the computer makes it. */
     data class Preparing(val percent: Int, val computer: String?) : PrepareSummary
 
@@ -219,10 +331,16 @@ sealed interface ReaderMessage {
     /** File 24 §2, once per session: "Your computer isn't reachable. The phone carries on by itself." */
     data object ComputerLost : ReaderMessage
 
-    /** "Lectrice will prepare this chapter while the phone charges." */
+    /** "Lectrice prepares this chapter while the phone charges. ⋯ shows how far it is." */
     data object PrepareQueued : ReaderMessage
 
     data object BookGone : ReaderMessage
+
+    /** Play, while the audiobook file can't be read ([ReaderBanner.AudiobookMissing]). */
+    data object AudiobookMissing : ReaderMessage
+
+    /** Adding its PDF again repairs it. */
+    data object BookDamaged : ReaderMessage
 
     data class SentenceSkipped(val name: ErrorName) : ReaderMessage
 
@@ -232,6 +350,58 @@ sealed interface ReaderMessage {
      * the text, so it can't be played here yet.", else "The audiobook couldn't be opened."
      */
     data class AudiobookFailed(val name: ErrorName) : ReaderMessage
+
+    /** The place in the book can't be saved. Said once, until it works again. */
+    data class PlaceNotSaved(val name: ErrorName) : ReaderMessage
+
+    /** The last change to a bookmark didn't work and was taken back. */
+    data class BookmarkFailed(val name: ErrorName) : ReaderMessage
+
+    data object BookmarksNotLoaded : ReaderMessage
+}
+
+interface BookmarkActions {
+    /** Marks the sentence, or opens the sheet of its bookmark; null: the current one. */
+    fun pressBookmark(sentenceId: Int? = null)
+    /** A message offers it back. */
+    fun removeBookmark(sentenceId: Int)
+    /** In the list, whose line offers it back. */
+    fun deleteBookmark(sentenceId: Int)
+    fun undoDeleteBookmark()
+    fun noticeSpoken()
+    /** The two buttons of [ReaderUiState.bookmarkMessage]. */
+    fun addNote()
+    fun undoBookmark()
+    /** Nobody can see the message, or it has the focus: its time stands still meanwhile. */
+    fun holdBookmarkMessage(isHeld: Boolean)
+}
+
+/** The sheet of one bookmark. */
+interface NoteActions {
+    fun openNote(sentenceId: Int)
+    fun editNote()
+    /** The cursor is in the field: reading waits. */
+    fun writingNote()
+    fun writeNote(text: String)
+    /** Saves what is typed; the sheet stays open if that isn't possible. */
+    fun closeNote()
+    /** "Remove bookmark", with its note. */
+    fun removeNotedBookmark()
+    /** The app is out of sight with the sheet open. */
+    fun noteOutOfSight()
+    /** What is open, with what is typed by now: for the field as it comes up, and to outlive the process. */
+    fun keptNote(): NoteDraft?
+    fun restoreNote(kept: NoteDraft)
+}
+
+interface FindActions {
+    fun find(query: String)
+    fun retryFind()
+    fun loadMoreFound()
+    /** A jump to any sentence of the shown text. One that isn't read aloud is shown itself; the reading place is the next that is. */
+    fun goToPlace(sentenceId: Int)
+    /** [ReaderUiState.lookAt] is in view. */
+    fun looked()
 }
 
 /** The Prepare row's choices. */
@@ -251,14 +421,30 @@ interface AudiobookSourceActions {
     fun removeAudiobookLink()
 }
 
+/** The pages of the PDF as pictures. */
+interface PageActions {
+    /** [pageIndex] from 1. Again after a failure: another try. */
+    fun showPage(pageIndex: Int)
+    /** The shown page with more pixels, for looking closer. */
+    fun sharpenPage()
+    /** Nobody looks any more: the picture goes, and so does a page that is being drawn. */
+    fun closePage()
+}
+
 /** What the reader, its pill, sheets and the Listen view can ask for. */
-interface ReaderActions : PrepareActions, AudiobookSourceActions {
+interface ReaderActions : PrepareActions, AudiobookSourceActions, BookmarkActions, NoteActions, FindActions, PageActions {
     fun playPause()
     fun next()
     fun previous()
     fun nextSection()
     fun previousSection()
     fun jumpToSentence(sentenceId: Int)
+    /** Jumps there and plays. */
+    fun playFrom(sentenceId: Int)
+    /** To where the listening was before the last jumps. There is no way back from there. */
+    fun goBack()
+    /** The Back button is covered or has the focus: its time stands still meanwhile. */
+    fun holdBackOffer(isHeld: Boolean)
     /** A tap on a code/table/caption block or a heading block as a whole (file 04 §3.5). */
     fun tapBlock(blockIndex: Int)
     /** Book slider release at [fraction] 0–1. */
@@ -269,8 +455,8 @@ interface ReaderActions : PrepareActions, AudiobookSourceActions {
     fun setVoice(voiceId: String)
     fun playVoiceSample(voiceId: String)
     fun setReadSkipped(readSkipped: Boolean)
+    fun setReadFootnotes(readFootnotes: Boolean)
     fun setSleep(timer: SleepTimer)
-    fun searchOutline(query: String): List<OutlineRow>
     fun pillHintDone()
     fun listenHintDone()
     fun bannerAction()
@@ -280,4 +466,6 @@ interface ReaderActions : PrepareActions, AudiobookSourceActions {
     fun openModelSetup()
     /** The helper row (or its "Fix") opens Settings → Computer helper. */
     fun openComputerHelper()
+    /** The file of one of this book's figures (PNG or JPEG); null when it can't be read. */
+    suspend fun figureBytes(imageId: String): ByteArray?
 }

@@ -7,7 +7,7 @@ enum class ExportStatus { Queued, Running, Paused, Done, Failed, Cancelled }
 enum class PauseReason { User, System, StorageFull, EngineSwitch }
 
 /** Why the work service paused an export for the system (file 10 §3.7), so E3 can say it. */
-enum class SystemPauseCause { TimeLimit, Heat, Battery }
+enum class SystemPauseCause { TimeLimit, Heat, Battery, NoVoice }
 
 data class AudioExport(
     val id: String,
@@ -33,8 +33,16 @@ data class AudioExport(
     /** The MediaStore URI once saved to Audiobooks. */
     val sharedUri: String?,
     val waitingForEngine: Boolean,
+    /** Running, but other speech goes first for the moment. */
+    val waitingForOtherSpeech: Boolean,
 ) {
+    /** Nothing of it is made while somebody listens. It goes on by itself. */
+    val isWaiting: Boolean get() = waitingForEngine || waitingForOtherSpeech
+
     val isUnfinished: Boolean get() = status == ExportStatus.Queued || status == ExportStatus.Running || status == ExportStatus.Paused
+
+    /** Where a finished one is: a path, or a URI once it was saved to Audiobooks. */
+    val file: String? get() = filePath ?: sharedUri
 
     val percent: Int get() = if (sentencesTotal == 0) 0 else (sentencesDone * PERCENT / sentencesTotal).coerceIn(0, PERCENT)
 
@@ -48,7 +56,7 @@ data class ExportRequest(
     val documentId: String,
     val voiceId: String,
     val modelId: String,
-    val readSkipped: Boolean,
+    val readAloud: ReadAloud,
     val speed: PlaybackSpeed,
     val range: IntRange? = null,
     val rangeLabel: String? = null,
@@ -67,6 +75,9 @@ data class ExportEstimate(
 )
 
 data class PartOffset(val firstSentence: Int, val pageLabel: String, val audioMs1xBefore: Long)
+
+/** "Save as…" didn't work. [isFileDamaged]: the file had something in it before, which is lost or cut off now. */
+class CopyNotSaved(name: ErrorName, val isFileDamaged: Boolean, cause: Throwable? = null) : LectriceError(name, cause)
 
 interface ExportRepository {
     /** Every export of every book, newest first; refreshed by the work service while jobs run. */

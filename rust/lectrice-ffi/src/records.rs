@@ -1,9 +1,9 @@
 //! uniffi records (camelCase in Kotlin) and their mappers from the core's types.
 
-use lectrice_app::documents::ImportedPdf;
+use lectrice_app::documents::{DocumentOverview, ImportedPdf};
 use lectrice_app::library::{PurgeReport, StorageUsage};
 use lectrice_app::speech::{SpeechStats, VoiceList as CoreVoiceList};
-use lectrice_domain::{self as domain, AudioEviction, Document, DocumentSummary, Page, SentenceId};
+use lectrice_domain::{self as domain, AudioEviction, DamagedBook, Document, DocumentSummary, Page, SentenceId, Timestamp};
 use lectrice_infra::KokoroVariant as CoreKokoroVariant;
 
 use crate::errors::CoreErrorInfo;
@@ -63,14 +63,17 @@ pub enum EngineStatus {
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct DocumentSummaryRecord {
     pub id: String,
+    /// The name the person gave the book, else the PDF's own.
     pub title: String,
+    pub pdf_title: String,
     pub source_file_name: String,
     pub page_count: u32,
     pub sentence_count: u32,
-    pub cleaner_version: u32,
     pub added_at_epoch_s: i64,
     pub last_opened_at_epoch_s: i64,
     pub last_sentence_id: Option<u32>,
+    /// When the last sentence was read aloud; `None` when the person only moved there.
+    pub listened_at_epoch_ms: Option<i64>,
 }
 
 impl From<DocumentSummary> for DocumentSummaryRecord {
@@ -78,14 +81,43 @@ impl From<DocumentSummary> for DocumentSummaryRecord {
         Self {
             id: summary.id.to_string(),
             title: summary.title,
+            pdf_title: summary.pdf_title,
             source_file_name: summary.source_file_name,
             page_count: summary.page_count,
             sentence_count: summary.sentence_count,
-            cleaner_version: summary.cleaner_version,
             added_at_epoch_s: summary.added_at.timestamp(),
             last_opened_at_epoch_s: summary.last_opened_at.timestamp(),
             last_sentence_id: summary.last_sentence_id.map(|id| id.0),
+            listened_at_epoch_ms: summary.listened_at.map(|at| at.timestamp_millis()),
         }
+    }
+}
+
+/// One book without opening it.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct DocumentOverviewRecord {
+    pub summary: DocumentSummaryRecord,
+    /// Opening the book cleans it again first, which takes seconds.
+    pub is_outdated: bool,
+}
+
+impl From<DocumentOverview> for DocumentOverviewRecord {
+    fn from(overview: DocumentOverview) -> Self {
+        Self { summary: overview.summary.into(), is_outdated: overview.is_outdated }
+    }
+}
+
+/// A book that can't be listed, with what its files still say about it: to name the PDF that repairs it.
+#[derive(Clone, uniffi::Record)]
+pub struct DamagedBookRecord {
+    pub id: String,
+    pub title: Option<String>,
+    pub source_file_name: Option<String>,
+}
+
+impl From<DamagedBook> for DamagedBookRecord {
+    fn from(book: DamagedBook) -> Self {
+        Self { id: book.id.to_string(), title: book.title, source_file_name: book.source_file_name }
     }
 }
 
@@ -112,10 +144,12 @@ pub struct DocumentRecord {
     pub toc: Vec<TocEntryRecord>,
     pub blocks: Vec<BlockRecord>,
     pub last_sentence_id: Option<u32>,
+    /// See [`DocumentSummaryRecord::listened_at_epoch_ms`].
+    pub listened_at_epoch_ms: Option<i64>,
 }
 
 impl DocumentRecord {
-    pub fn new(document: Document, last_sentence_id: Option<SentenceId>) -> Self {
+    pub fn new(document: Document, last_sentence_id: Option<SentenceId>, listened_at: Option<Timestamp>) -> Self {
         Self {
             id: document.id.to_string(),
             title: document.title,
@@ -125,6 +159,7 @@ impl DocumentRecord {
             toc: document.toc.into_iter().map(TocEntryRecord::from).collect(),
             blocks: document.blocks.into_iter().map(BlockRecord::from).collect(),
             last_sentence_id: last_sentence_id.map(|id| id.0),
+            listened_at_epoch_ms: listened_at.map(|at| at.timestamp_millis()),
         }
     }
 }
@@ -156,9 +191,12 @@ pub enum BlockKind {
     Paragraph,
     ListItem,
     Note,
+    /// Starts with its mark, which is never spoken.
+    Footnote,
     Code,
     Table,
     Caption,
+    Figure,
 }
 
 impl From<domain::BlockKind> for BlockKind {
@@ -168,9 +206,11 @@ impl From<domain::BlockKind> for BlockKind {
             domain::BlockKind::Paragraph => Self::Paragraph,
             domain::BlockKind::ListItem => Self::ListItem,
             domain::BlockKind::Note => Self::Note,
+            domain::BlockKind::Footnote => Self::Footnote,
             domain::BlockKind::Code => Self::Code,
             domain::BlockKind::Table => Self::Table,
             domain::BlockKind::Caption => Self::Caption,
+            domain::BlockKind::Figure => Self::Figure,
         }
     }
 }
@@ -185,6 +225,23 @@ pub struct BlockRecord {
     pub text: Option<String>,
     pub sentences: Vec<SentenceRecord>,
     pub cue: Option<SentenceRecord>,
+    /// Figures only; `None` when the picture could not be made.
+    pub image: Option<FigureImageRecord>,
+}
+
+/// `width` and `height` are the file's pixels; `column_share` (0-1) is how much of the text column the figure filled.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FigureImageRecord {
+    pub id: String,
+    pub width: u32,
+    pub height: u32,
+    pub column_share: f32,
+}
+
+impl From<domain::FigureImage> for FigureImageRecord {
+    fn from(image: domain::FigureImage) -> Self {
+        Self { id: image.id.into(), width: image.width, height: image.height, column_share: image.column_share }
+    }
 }
 
 impl From<domain::Block> for BlockRecord {
@@ -198,6 +255,7 @@ impl From<domain::Block> for BlockRecord {
             text: block.text,
             sentences: block.sentences.into_iter().map(SentenceRecord::from).collect(),
             cue: block.cue.map(SentenceRecord::from),
+            image: block.image.map(FigureImageRecord::from),
         }
     }
 }
@@ -262,6 +320,19 @@ impl From<CoreVoiceList> for VoiceList {
     }
 }
 
+/// What playback reads besides the text: code, tables and captions instead of their cue, and footnotes.
+#[derive(Debug, Clone, Copy, uniffi::Record)]
+pub struct ReadAloudRecord {
+    pub skipped_blocks: bool,
+    pub footnotes: bool,
+}
+
+impl From<ReadAloudRecord> for domain::ReadAloud {
+    fn from(ReadAloudRecord { skipped_blocks, footnotes }: ReadAloudRecord) -> Self {
+        Self { skipped_blocks, footnotes }
+    }
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct SpeakArgs {
     pub document_id: String,
@@ -269,7 +340,7 @@ pub struct SpeakArgs {
     pub voice_id: String,
     /// The listener's speed; audio is always made at 1x, the speed sizes the read-ahead.
     pub rate: f32,
-    pub read_skipped: bool,
+    pub read_aloud: ReadAloudRecord,
     /// False while the read-ahead governor is Off, and for the player's own preloads (spec 08 §3.3).
     pub plan_ahead: bool,
 }
@@ -394,6 +465,6 @@ impl From<SpeechStats> for SpeechStatsRecord {
     }
 }
 
-fn to_u32(value: usize) -> u32 {
+pub(crate) fn to_u32(value: usize) -> u32 {
     u32::try_from(value).unwrap_or(u32::MAX)
 }

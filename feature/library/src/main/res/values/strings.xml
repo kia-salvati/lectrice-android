@@ -15,25 +15,47 @@
     <string name="library_row_a11y_not_started">%1$s, not started, %2$s</string>
     <string name="library_import_reading">Reading… cleaning text</string>
     <string name="library_import_waiting">Waiting…</string>
+    <string name="library_import_cancel">Cancel</string>
+    <string name="library_import_cancel_a11y">Cancel, %1$s</string>
     <string name="library_empty_title">Open a PDF to start listening</string>
     <string name="library_empty_body">Lectrice cleans up the text and reads it aloud with a voice that runs on this phone. Nothing leaves your device.</string>
     <string name="library_empty_limits">PDFs with a text layer, up to 200 MB</string>
 
     <string name="library_banner_voice_missing">Voice not installed. You can read now and listen after the download.</string>
     <string name="library_banner_download">Download</string>
-    <string name="library_banner_downloading">Downloading the voice · %1$d %%</string>
+    <string name="library_banner_downloading">Downloading the voice: %1$s · %2$d %%</string>
+    <string name="library_banner_paused">Voice download paused: %1$s · %2$d %%</string>
     <string name="library_banner_details">Details</string>
+    <string name="library_banner_low_memory">There isn’t enough free memory for the voice. Close other apps, then try again, or pick a smaller voice model in Settings.</string>
     <string name="library_banner_engine_failed">The voice couldn’t start. Try again, or download it again in Settings.</string>
     <string name="library_banner_try_again">Try again</string>
     <string name="library_list_failed">Something went wrong.</string>
 
+    <plurals name="library_waiting_books">
+        <item quantity="one">%1$d book from a backup waits for its PDF. Open the PDF, and the book continues at the old place.</item>
+        <item quantity="other">%1$d books from a backup wait for their PDFs. Open the PDFs, and the books continue at the old place.</item>
+    </plurals>
+    <string name="library_damaged">“%1$s” can’t be read. Add “%2$s” again to repair it.</string>
+    <string name="library_damaged_no_file">“%1$s” can’t be read. Add its PDF again to repair it.</string>
+    <string name="library_damaged_no_title">One book can’t be read. Add “%1$s” again to repair it.</string>
+    <string name="library_damaged_nameless">One book can’t be read. Add its PDF again to repair it.</string>
+    <string name="library_damaged_many">Some books can’t be read. Add their PDFs again to repair them.</string>
+    <string name="library_damaged_many_files">Some books can’t be read. Add their PDFs again to repair them: %1$s.</string>
+    <string name="library_damaged_many_more">Some books can’t be read. Add their PDFs again to repair them: %1$s and others.</string>
+    <string name="library_damaged_file">“%1$s”</string>
+
     <string name="library_error_title">Can’t read this PDF</string>
+    <string name="library_error_title_several">Can’t read these PDFs</string>
     <string name="library_error_no_text">“%1$s” is a scanned image with no text inside, so there’s nothing to read aloud. Lectrice can’t read scans yet.</string>
     <string name="library_error_encrypted">“%1$s” is password-protected. Save an unprotected copy in another app and try again.</string>
     <string name="library_error_too_large">“%1$s” is %2$s. Lectrice opens PDFs up to 200 MB.</string>
     <string name="library_error_too_large_unknown">“%1$s” is larger than 200 MB, the most Lectrice opens.</string>
     <string name="library_error_invalid">“%1$s” looks damaged or isn’t a PDF.</string>
+    <string name="library_error_empty">“%1$s” is empty. Download or copy it again and try once more.</string>
     <string name="library_error_too_complex">“%1$s” is too long or too complex to open on this phone.</string>
+    <string name="library_error_read_failed">“%1$s” needed more memory or time than Lectrice allows for a PDF, so reading it was stopped.</string>
+    <string name="library_error_reader_missing">A part of Lectrice that reads PDFs is missing. Reinstall Lectrice and try again.</string>
+    <string name="library_error_memory">There isn’t enough free memory to open “%1$s” now. Close other apps and try again.</string>
     <string name="library_error_storage_full">Your phone is out of space. Free up about %1$s and try again.</string>
     <string name="library_error_storage_full_unknown">Your phone is out of space. Free up space and try again.</string>
     <string name="library_error_unreadable">“%1$s” couldn’t be opened. If it’s in a cloud folder, download it first and try again.</string>
@@ -42,13 +64,24 @@
 
     <string name="library_snack_already">Already in your library. Continuing where you left off.</string>
     <string name="library_snack_removed">Removed “%1$s”.</string>
+    <plurals name="library_snack_removed_many">
+        <item quantity="one">Removed %1$d book.</item>
+        <item quantity="other">Removed %1$d books.</item>
+    </plurals>
+    <string name="library_snack_undo_all">Undo all</string>
     <string name="library_snack_undo">Undo</string>
     <string name="library_snack_storage_full">Your phone is out of space.</string>
     <string name="library_snack_audiobook_linked">Linked to “%1$s”.</string>
     <string name="library_snack_listen">Listen</string>
     <string name="library_snack_audiobook_foreign">This audiobook wasn’t made by Lectrice, so it can’t follow the text. Playing it comes in a later version.</string>
 
+    <string name="library_snack_audiobook_unreadable">This file isn’t an audiobook Lectrice can play. Pick an M4B file that Lectrice made.</string>
+    <string name="library_snack_audiobook_other_book">This audiobook doesn’t follow the text of any book here. Add its PDF first.</string>
+    <string name="library_snack_file_unreadable">This file couldn’t be opened. Pick it again, or copy it to this phone first.</string>
+    <string name="library_snack_file_too_large">This file is too large. Lectrice takes audiobooks of up to 2 GB.</string>
     <string name="library_snack_book_gone">That book isn’t in the library any more.</string>
+    <string name="library_snack_book_damaged">This book’s saved data is damaged. Add its PDF again to repair it.</string>
+    <string name="library_snack_note_not_saved">The note you were writing isn’t saved yet. Open its book again to go on with it.</string>
     <string name="library_snack_imports_full">Too many files are waiting. Try again when these are done.</string>
 
     <string name="incoming_title_pdf">Import “%1$s”?</string>
@@ -72,14 +105,24 @@
     <string name="book_sheet_meta_loading">…</string>
     <string name="book_sheet_clear">Clear this book’s audio</string>
     <string name="book_sheet_clear_size">Clear this book’s audio · %1$s</string>
+    <string name="book_sheet_rename">Rename…</string>
     <string name="book_sheet_remove">Remove from library</string>
 
+    <string name="rename_title">Rename this book</string>
+    <string name="rename_confirm">Rename</string>
+    <string name="rename_use_pdf_name">Use the PDF’s own name</string>
+    <string name="rename_error_space">The name couldn’t be saved: your phone is out of space. Free some space, then try again.</string>
+    <string name="rename_error_invisible">This name has no letters that can be seen.</string>
+    <string name="library_snack_renamed">Renamed to “%1$s”.</string>
+
     <string name="remove_title">Remove “%1$s”?</string>
-    <string name="remove_body">This removes the book, its reading place and its audio from this phone, and frees about %1$s. You can open the PDF again later.</string>
+    <string name="remove_body">This removes the book with its reading place, its bookmarks and notes, any name you gave it and its audio from this phone, and frees about %1$s. You can open the PDF again later.</string>
     <string name="remove_export_cancelled">Its export in progress is cancelled.</string>
     <string name="remove_playback_stops">Playback stops.</string>
     <string name="remove_also_one">Also delete its exported audiobook (%1$s)</string>
     <string name="remove_also_many">Also delete its %1$d exported audiobooks (%2$s)</string>
+    <string name="remove_exports_stay_one">Otherwise it stays in Lectrice, under Settings → Storage.</string>
+    <string name="remove_exports_stay_many">Otherwise they stay in Lectrice, under Settings → Storage.</string>
     <string name="remove_cancel">Cancel</string>
     <string name="remove_confirm">Remove</string>
 </resources>

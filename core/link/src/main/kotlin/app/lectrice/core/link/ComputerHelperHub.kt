@@ -329,7 +329,7 @@ class ComputerHelperHub(
         val link = HelperLinkState.of(coreState, running, peers.enabled && permissionNeeded(), attention)
         if (running) attention = HelperLinkState.remembered(attention, link)
         // The phone opened the link with its own model, so that is the one the computer lacks.
-        val needed = if (link == HelperLink.NeedsAttention(HelperAttention.ModelMissing)) engine.activeModel()?.info?.let { NeededModel(it.name, it.downloadBytes) } else null
+        val needed = if (link == HelperLink.NeedsAttention(HelperAttention.ModelMissing)) engine.activeModel()?.info?.let { NeededModel(it.name, it.modelName, it.downloadBytes) } else null
         mutable.update {
             it.copy(
                 enabled = peers.enabled,

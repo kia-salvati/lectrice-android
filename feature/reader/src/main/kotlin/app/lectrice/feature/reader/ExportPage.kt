@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.lectrice.core.designsystem.Banner
 import app.lectrice.core.designsystem.BannerKind
 import app.lectrice.core.designsystem.BottomSheet
@@ -57,20 +59,23 @@ import app.lectrice.core.designsystem.Divider
 import app.lectrice.core.designsystem.LectriceDialog
 import app.lectrice.core.designsystem.LectriceIcon
 import app.lectrice.core.designsystem.LectriceIconButton
+import app.lectrice.core.designsystem.BesideOrStacked
 import app.lectrice.core.designsystem.LectriceIcons
 import app.lectrice.core.designsystem.LectriceSnackbar
-import app.lectrice.core.designsystem.LectriceSwitch
 import app.lectrice.core.designsystem.LectriceTextButton
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.LinearProgress
 import app.lectrice.core.designsystem.PrimaryButton
+import app.lectrice.core.designsystem.MobileDataDialog
 import app.lectrice.core.designsystem.RadioMark
 import app.lectrice.core.designsystem.SecondaryButton
-import app.lectrice.core.designsystem.SegmentedControl
+import app.lectrice.core.designsystem.SpeedControl
 import app.lectrice.core.designsystem.SheetBottomSpacer
 import app.lectrice.core.designsystem.SheetHeader
 import app.lectrice.core.designsystem.Spinner
+import app.lectrice.core.designsystem.SwitchMark
 import app.lectrice.core.designsystem.Text
+import app.lectrice.core.designsystem.switchable
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.Sizes
 import kotlinx.coroutines.delay
@@ -87,11 +92,13 @@ fun ExportPage(state: ExportUiState, actions: ExportActions, onBack: () -> Unit,
     val page = state.page
     BackHandler {
         when {
+            state.askMobileData != null -> actions.dismissMobileData()
             list != null -> list = null
             page is ExportPage.Part -> actions.backToChoose()
             else -> onBack()
         }
     }
+    LaunchedEffect(Unit) { actions.pageOpened() }
     LaunchedEffect(state.message) {
         if (state.message != null) {
             delay(SNACK_MS)
@@ -141,8 +148,10 @@ fun ExportPage(state: ExportUiState, actions: ExportActions, onBack: () -> Unit,
                 }
                 is ExportPage.Done -> {
                     PageHeader(stringResource(R.string.export_title), onBack)
-                    Text(summary, Modifier.padding(horizontal = LectriceTheme.space.l), style = LectriceTheme.type.bodyS, color = c.fg2)
-                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = LectriceTheme.space.l, top = LectriceTheme.space.s, end = LectriceTheme.space.l)) { DoneBody(page, actions, onSaveAs) }
+                    Text(page.made, Modifier.padding(horizontal = LectriceTheme.space.l), style = LectriceTheme.type.bodyS, color = c.fg2)
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = LectriceTheme.space.l, top = LectriceTheme.space.s, end = LectriceTheme.space.l)) {
+                        if (page.isFileGone) FileGoneBody(page, state.isListeningFromFile, actions) else DoneBody(page, actions, onSaveAs)
+                    }
                 }
             }
         }
@@ -159,6 +168,7 @@ fun ExportPage(state: ExportUiState, actions: ExportActions, onBack: () -> Unit,
                 onDismiss = { list = null },
             )
         }
+        state.askMobileData?.let { MobileDataDialog(it.modelTitle, it.bytes, onAnswer = actions::confirmMobileData, onDismiss = actions::dismissMobileData) }
         if (state.confirmCancel) {
             LectriceDialog(stringResource(R.string.export_cancel_title), stringResource(R.string.export_cancel_body), onDismiss = actions::dismissCancel) {
                 LectriceTextButton(stringResource(R.string.export_cancel_keep), actions::dismissCancel)
@@ -222,13 +232,7 @@ private fun ChooseBody(state: ExportUiState, actions: ExportActions) {
         }
     }
 
-    GroupHeader(stringResource(R.string.export_speed))
-    SegmentedControl(
-        options = PlaybackSpeed.entries.map { it.label },
-        selectedIndex = state.speed.ordinal,
-        onSelect = { actions.setSpeed(PlaybackSpeed.entries[it]) },
-        contentDescription = stringResource(R.string.export_speed_a11y),
-    )
+    SpeedControl(stringResource(R.string.export_speed), state.speed, actions::setSpeed, Modifier.padding(top = LectriceTheme.space.s))
     Text(
         if (state.speed == PlaybackSpeed.X1) stringResource(R.string.export_speed_note_1x) else stringResource(R.string.export_speed_note, state.speed.label),
         Modifier.padding(top = LectriceTheme.space.s),
@@ -236,12 +240,8 @@ private fun ChooseBody(state: ExportUiState, actions: ExportActions) {
         color = c.fg2,
     )
 
-    val readCode = stringResource(R.string.sheet_read_code)
-    Row(Modifier.fillMaxWidth().padding(top = LectriceTheme.space.s).heightIn(min = LectriceTheme.size.touch), horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.l), verticalAlignment = Alignment.CenterVertically) {
-        LectriceIcon(LectriceIcons.MenuBook, null)
-        Text(readCode, Modifier.weight(1f), style = LectriceTheme.type.rowTitle)
-        LectriceSwitch(state.readSkipped, actions::setReadSkipped, contentDescription = readCode)
-    }
+    ExportSwitchRow(LectriceIcons.MenuBook, stringResource(R.string.sheet_read_code), state.readAloud.skippedBlocks, actions::setReadSkipped)
+    ExportSwitchRow(LectriceIcons.Description, stringResource(R.string.sheet_read_footnotes), state.readAloud.footnotes, actions::setReadFootnotes)
 
     Row(Modifier.fillMaxWidth().padding(top = LectriceTheme.space.s, bottom = LectriceTheme.space.l).clip(RoundedCornerShape(12.dp)).background(c.bg).padding(horizontal = LectriceTheme.space.l, vertical = LectriceTheme.space.m), horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.m)) {
         LectriceIcon(LectriceIcons.Info, null, Modifier.padding(top = 2.dp), size = LectriceTheme.size.icon)
@@ -252,14 +252,10 @@ private fun ChooseBody(state: ExportUiState, actions: ExportActions) {
 @Composable
 private fun QualityRowView(row: QualityRow, selected: Boolean, onSelect: () -> Unit, onDownload: () -> Unit) {
     val c = LectriceTheme.colors
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = LectriceTheme.space.s),
-        horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.s),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val choice: @Composable () -> Unit = {
         Row(
             Modifier
-                .weight(1f)
+                .fillMaxWidth()
                 .heightIn(min = LectriceTheme.size.touch)
                 .selectable(selected = selected, enabled = row.installed, role = Role.RadioButton, onClick = onSelect),
             horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.l),
@@ -268,12 +264,19 @@ private fun QualityRowView(row: QualityRow, selected: Boolean, onSelect: () -> U
             RadioMark(selected, enabled = row.installed)
             Column(Modifier.weight(1f)) {
                 Text(row.name, style = LectriceTheme.type.rowTitle)
+                Text(row.buildLine, Modifier.padding(top = 2.dp), style = LectriceTheme.type.rowMeta, color = c.fg2)
                 Text(row.subtitle, Modifier.padding(top = 2.dp), style = LectriceTheme.type.rowMeta, color = c.fg2)
                 row.downloadPercent?.let { LinearProgress(it / PERCENT, Modifier.padding(top = 6.dp)) }
             }
         }
-        row.downloadLabel?.let { LectriceTextButton(it, onDownload) }
     }
+    BesideOrStacked(
+        start = choice,
+        end = { row.downloadLabel?.let { LectriceTextButton(it, onDownload) } },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = LectriceTheme.space.s),
+        gap = LectriceTheme.space.s,
+        minStart = with(LocalDensity.current) { MIN_QUALITY_TEXT.toDp() },
+    )
 }
 
 @Composable
@@ -410,6 +413,7 @@ private fun ProgressBody(page: ExportPage.Progress, actions: ExportActions) {
         ProgressKind.PausedTimeLimit -> StateBanner(BannerKind.Warn, LectriceIcons.Warning, stringResource(R.string.export_paused_android))
         ProgressKind.PausedHeat -> StateBanner(BannerKind.Warn, LectriceIcons.Thermostat, stringResource(R.string.export_paused_heat))
         ProgressKind.PausedBattery -> StateBanner(BannerKind.Warn, LectriceIcons.BatterySaver, stringResource(R.string.export_paused_battery))
+        ProgressKind.PausedNoVoice -> StateBanner(BannerKind.Warn, LectriceIcons.Warning, stringResource(R.string.export_paused_no_voice))
         ProgressKind.OutOfSpaceParts -> StateBanner(BannerKind.Err, LectriceIcons.Error, stringResource(R.string.export_space_parts, export.partsDone, export.partsTotal))
         ProgressKind.OutOfSpaceAssemble -> StateBanner(BannerKind.Err, LectriceIcons.Error, stringResource(R.string.export_space_assemble, export.partsTotal, Sizes.format(((page.neededBytes ?: 0) - (page.freeBytes ?: 0)).coerceAtLeast(0))))
         ProgressKind.Failed -> StateBanner(BannerKind.Err, LectriceIcons.Error, stringResource(R.string.export_failed))
@@ -449,7 +453,7 @@ private fun ProgressBody(page: ExportPage.Progress, actions: ExportActions) {
                 LectriceTextButton(stringResource(R.string.export_battery), { runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } })
             }
         }
-        ProgressKind.PausedHeat, ProgressKind.PausedBattery -> PrimaryButton(stringResource(R.string.export_continue_now), actions::resume)
+        ProgressKind.PausedHeat, ProgressKind.PausedBattery, ProgressKind.PausedNoVoice -> PrimaryButton(stringResource(R.string.export_continue_now), actions::resume)
         ProgressKind.OutOfSpaceParts, ProgressKind.OutOfSpaceAssemble -> {
             val fits = (page.neededBytes ?: 0) <= (page.freeBytes ?: 0)
             PrimaryButton(stringResource(R.string.export_continue), actions::resume, enabled = fits)
@@ -464,6 +468,14 @@ private fun ProgressBody(page: ExportPage.Progress, actions: ExportActions) {
 @Composable
 private fun StateBanner(kind: BannerKind, icon: ImageVector, text: String) {
     Banner(kind, icon, text, Modifier.padding(top = LectriceTheme.space.l))
+}
+
+@Composable
+private fun FileGoneBody(page: ExportPage.Done, isListeningFromFile: Boolean, actions: ExportActions) {
+    StateBanner(BannerKind.Warn, LectriceIcons.Info, stringResource(if (page.saved) R.string.export_gone_saved else R.string.export_gone))
+    PrimaryButton(stringResource(R.string.export_another), actions::makeAnother, Modifier.padding(top = LectriceTheme.space.xl))
+    if (isListeningFromFile) SecondaryButton(stringResource(R.string.audiobook_use_phone_voice), actions::usePhoneVoice, Modifier.padding(top = LectriceTheme.space.m))
+    Spacer(Modifier.navigationBarsPadding().height(LectriceTheme.space.xl))
 }
 
 @Composable
@@ -490,6 +502,20 @@ private fun DoneBody(page: ExportPage.Done, actions: ExportActions, onSaveAs: ()
     Spacer(Modifier.navigationBarsPadding().height(LectriceTheme.space.xl))
 }
 
+/** This page's rows bring no margin of their own, so it isn't a `SwitchRow`. */
+@Composable
+private fun ExportSwitchRow(icon: ImageVector, title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = LectriceTheme.space.s).switchable(checked, onCheckedChange).heightIn(min = LectriceTheme.size.touch),
+        horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.l),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LectriceIcon(icon, null)
+        Text(title, Modifier.weight(1f), style = LectriceTheme.type.rowTitle)
+        SwitchMark(checked)
+    }
+}
+
 /** S1 (file 23): the tonal button on E4, `accentContainer` with the headphones mark. */
 @Composable
 private fun ListenFromFileButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -513,4 +539,6 @@ private fun ListenFromFileButton(onClick: () -> Unit, modifier: Modifier = Modif
 private const val SNACK_MS = 4_000L
 private const val PERCENT = 100f
 private const val CENTRE_ROW_GUESS = 28
+/** The radio mark and about ten letters: with less room than this, the download button goes under the text. */
+private val MIN_QUALITY_TEXT = 140.sp
 private const val SEPARATOR = " · "

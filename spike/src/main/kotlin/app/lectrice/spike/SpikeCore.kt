@@ -111,7 +111,7 @@ class SpikeCore(private val context: Context) {
             cacheMaxMb = CACHE_MAX_MB,
             importMaxMb = IMPORT_MAX_MB,
         )
-        return LectriceCore(config, LogcatSink)
+        return LectriceCore(config, LogcatSink, null)
     }
 
     companion object {

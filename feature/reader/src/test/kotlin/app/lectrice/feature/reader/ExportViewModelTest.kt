@@ -1,9 +1,17 @@
 package app.lectrice.feature.reader
 
+import app.lectrice.core.model.DownloadNetwork
+import app.lectrice.core.model.AudioSource
+import app.lectrice.core.model.CopyNotSaved
+import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.ExportStatus
 import app.lectrice.core.model.PauseReason
+import app.lectrice.core.model.SystemPauseCause
+import app.lectrice.core.model.PlaybackSpeed
+import app.lectrice.core.model.PlaybackState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -11,6 +19,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -22,6 +31,8 @@ class ExportViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private val document = inventedDocument()
     private val platform = FakeExportPlatform()
+    private val playback = FakePlayback()
+    private val audiobooks = FakeAudiobooks()
 
     @Before
     fun setUp() = Dispatchers.setMain(dispatcher)
@@ -29,8 +40,8 @@ class ExportViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun TestScope.viewModel(exports: FakeExports): ExportViewModel {
-        val model = ExportViewModel(document, exports, FakeModels(), FakeVoices(), FakePlayback(), FakeSettings(), platform, FakeAudiobooks())
+    private fun TestScope.viewModel(exports: FakeExports, settings: FakeSettings = FakeSettings(), models: FakeModels = FakeModels()): ExportViewModel {
+        val model = ExportViewModel(document, exports, models, FakeVoices(), playback, settings, platform, audiobooks)
         advanceUntilIdle()
         return model
     }
@@ -59,6 +70,79 @@ class ExportViewModelTest {
     }
 
     @Test
+    fun `an export behind other speech says that it waits, and goes on by itself`() = runTest(dispatcher) {
+        val exports = FakeExports()
+        val running = export(document.id, ExportStatus.Running, done = 40)
+        exports.list.value = listOf(running.copy(waitingForOtherSpeech = true))
+        val model = viewModel(exports)
+        assertEquals(ProgressKind.WaitingEngine, (model.uiState.value.page as ExportPage.Progress).kind)
+        exports.list.value = listOf(running)
+        advanceUntilIdle()
+        assertEquals(ProgressKind.Running, (model.uiState.value.page as ExportPage.Progress).kind)
+    }
+
+    @Test
+    fun `a copy that failed says what became of the file`() = runTest(dispatcher) {
+        val exports = FakeExports()
+        exports.list.value = listOf(export(document.id, ExportStatus.Done, done = 100))
+        val model = viewModel(exports)
+        platform.copyFailure = CopyNotSaved(ErrorName.StorageFull, isFileDamaged = true)
+        model.saveAs("content://drive/1")
+        advanceUntilIdle()
+        assertEquals(ExportMessage.CopyNotSaved(ErrorName.StorageFull, isFileDamaged = true), model.uiState.value.message)
+    }
+
+    @Test
+    fun `an export starts from the listening voice, and its own choice stays with the export`() = runTest(dispatcher) {
+        val settings = FakeSettings()
+        settings.update { it.copy(voiceId = "bf_emma") }
+        val model = viewModel(FakeExports(), settings)
+        assertEquals("bf_emma", model.uiState.value.voiceId)
+
+        model.setVoice("af_heart")
+
+        assertEquals("af_heart", model.uiState.value.voiceId)
+        assertEquals("bf_emma", settings.settings.value.voiceId)
+    }
+
+    @Test
+    fun `an export starts at 1x whatever the listening speed, and takes every step`() = runTest(dispatcher) {
+        val settings = FakeSettings()
+        settings.update { it.copy(speed = PlaybackSpeed.fromPercent(150)) }
+        val exports = FakeExports()
+        val model = viewModel(exports, settings)
+        assertEquals(PlaybackSpeed.X1, model.uiState.value.speed)
+
+        model.setSpeed(PlaybackSpeed.fromPercent(110))
+        advanceUntilIdle()
+        model.start()
+        advanceUntilIdle()
+
+        assertEquals(110, exports.started.single().speed.percent)
+        assertEquals(150, settings.settings.value.speed.percent)
+    }
+
+    @Test
+    fun `a finished export says what it was made with, not what the page has picked`() = runTest(dispatcher) {
+        val exports = FakeExports()
+        exports.list.value = listOf(export(document.id, ExportStatus.Done, done = 100).copy(voiceId = "bf_emma", speed = PlaybackSpeed.fromPercent(110)))
+
+        val model = viewModel(exports)
+
+        assertEquals("af_heart" to PlaybackSpeed.X1, model.uiState.value.run { voiceId to speed })
+        val made = (model.uiState.value.page as ExportPage.Done).made
+        assertTrue(made, made.startsWith("Emma") && made.endsWith("1.1×"))
+    }
+
+    @Test
+    fun `a listening voice the model lacks exports in Heart and stays saved`() = runTest(dispatcher) {
+        val settings = FakeSettings()
+        settings.update { it.copy(voiceId = "af_gone") }
+        assertEquals("af_heart", viewModel(FakeExports(), settings).uiState.value.voiceId)
+        assertEquals("af_gone", settings.settings.value.voiceId)
+    }
+
+    @Test
     fun `an export that doesn't fit is not started`() = runTest(dispatcher) {
         val exports = FakeExports(free = 1_000_000)
         val model = viewModel(exports)
@@ -69,6 +153,75 @@ class ExportViewModelTest {
 
         assertTrue(exports.started.isEmpty())
         assertEquals(0, platform.workStarts)
+    }
+
+    @Test
+    fun `listening from the file closes the open page once, not the one opened next`() = runTest(dispatcher) {
+        val exports = FakeExports()
+        exports.list.value = listOf(export(document.id, ExportStatus.Done, done = 100))
+        val model = viewModel(exports)
+        var closed = 0
+        val page = launch { model.closeRequests.collect { closed++ } }
+        advanceUntilIdle()
+
+        model.listenFromFile()
+        advanceUntilIdle()
+        assertEquals(1, closed)
+        page.cancel()
+
+        val nextPage = launch { model.closeRequests.collect { closed++ } }
+        advanceUntilIdle()
+        assertEquals("the page opened next stays", 1, closed)
+        nextPage.cancel()
+    }
+
+    private val savedExport = export(document.id, ExportStatus.Done, done = 100).copy(filePath = null, sharedUri = SHARED_URI)
+
+    @Test
+    fun `a saved audiobook that was deleted is not called saved, when the page opens and when it is opened again`() = runTest(dispatcher) {
+        val exports = FakeExports()
+        exports.list.value = listOf(savedExport)
+        val model = viewModel(exports)
+        val done = { model.uiState.value.page as ExportPage.Done }
+        assertEquals(true to false, done().saved to done().isFileGone)
+
+        audiobooks.gone += SHARED_URI
+        model.pageOpened()
+        advanceUntilIdle()
+        assertTrue(done().isFileGone)
+        assertTrue("another page of the same book", (viewModel(exports).uiState.value.page as ExportPage.Done).isFileGone)
+    }
+
+    @Test
+    fun `listening from a file that was deleted just now says so and leaves the source as it is`() = runTest(dispatcher) {
+        val exports = FakeExports()
+        exports.list.value = listOf(savedExport)
+        val model = viewModel(exports)
+        audiobooks.gone += SHARED_URI
+
+        model.listenFromFile()
+        advanceUntilIdle()
+
+        assertTrue((model.uiState.value.page as ExportPage.Done).isFileGone)
+        assertEquals(null to AudioSource.Generated, model.uiState.value.message to playback.state.value.source)
+    }
+
+    @Test
+    fun `a book that plays from the deleted file can go on in the phone's own voice`() = runTest(dispatcher) {
+        val exports = FakeExports()
+        exports.list.value = listOf(savedExport)
+        playback.state.value = PlaybackState(documentId = document.id, currentSentenceId = 3, source = AudioSource.Audiobook, audiobookMissing = true)
+        audiobooks.gone += SHARED_URI
+        val model = viewModel(exports)
+        var closed = 0
+        val page = launch { model.closeRequests.collect { closed++ } }
+        advanceUntilIdle()
+
+        model.usePhoneVoice()
+        advanceUntilIdle()
+
+        assertEquals(listOf(AudioSource.Generated, 3, 1), listOf(playback.state.value.source, playback.state.value.currentSentenceId, closed))
+        page.cancel()
     }
 
     @Test
@@ -84,4 +237,35 @@ class ExportViewModelTest {
         assertEquals(listOf("e1"), exports.resumed)
         assertEquals(1, platform.workStarts)
     }
+
+    @Test
+    fun `a voice model is downloaded over mobile data only after a yes`() = runTest(dispatcher) {
+        val models = FakeModels()
+        val model = viewModel(FakeExports(), models = models)
+        model.downloadModel("fast")
+        assertEquals(listOf<Pair<String, DownloadNetwork?>>("fast" to null), models.started)
+
+        models.started.clear()
+        models.asks = true
+        model.downloadModel("fast")
+        model.dismissMobileData()
+        model.downloadModel("fast")
+        assertEquals(MobileDataQuestion("fast", "Fast · Test Model v1", 100_000_000), model.uiState.value.askMobileData)
+        assertEquals(0, models.started.size)
+
+        model.confirmMobileData(DownloadNetwork.WifiOnly)
+        assertEquals(listOf<Pair<String, DownloadNetwork?>>("fast" to DownloadNetwork.WifiOnly), models.started)
+        assertNull(model.uiState.value.askMobileData)
+    }
+
+    @Test
+    fun `an export whose voice can't be loaded says so`() = runTest(dispatcher) {
+        val exports = FakeExports()
+        exports.list.value = listOf(export(document.id, ExportStatus.Paused, done = 30).copy(pausedBy = PauseReason.System))
+        exports.systemPauseCause.value = mapOf("e1" to SystemPauseCause.NoVoice)
+
+        assertEquals(ProgressKind.PausedNoVoice, (viewModel(exports).uiState.value.page as ExportPage.Progress).kind)
+    }
 }
+
+private const val SHARED_URI = "content://media/external/audio/media/7"

@@ -71,6 +71,7 @@ class CoreVoiceSamplePlayer(
             sample.setMediaSource(ProgressiveMediaSource.Factory(factory).createMediaSource(MediaItem.fromUri(Uri.EMPTY)))
             sample.prepare()
             sample.play()
+            book.onSamplePlayed()
             sampleState.value = VoiceSampleState(voiceId, VoiceSampleState.Phase.Playing)
         }
     }

@@ -96,14 +96,15 @@ import app.lectrice.core.designsystem.LectriceIconButton
 import app.lectrice.core.designsystem.LectriceIcons
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.LocalReducedMotion
-import app.lectrice.core.designsystem.SegmentedControl
 import app.lectrice.core.designsystem.SheetBottomSpacer
 import app.lectrice.core.designsystem.SheetHeader
+import app.lectrice.core.designsystem.SpeedControl
 import app.lectrice.core.designsystem.Spinner
 import app.lectrice.core.designsystem.Text
 import app.lectrice.core.designsystem.endFade
 import app.lectrice.core.designsystem.motionSpring
 import app.lectrice.core.model.BlockKind
+import app.lectrice.core.model.BookmarkState
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.SleepTimer
@@ -113,16 +114,16 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** What the Listen view asks of its host besides playback. */
+/** What the Listen view asks of its host besides playback. The host asks to unlock first where that is needed ([ListeningGuard]). */
 internal class ListenHandlers(
     val onClose: () -> Unit,
-    val onSpeed: () -> Unit,
-    val onSleep: () -> Unit,
-    val onChapters: () -> Unit,
-    val onMore: () -> Unit,
+    val onBookmark: (sentenceId: Int, state: BookmarkState) -> Unit,
+    val bookmarkMessage: BookmarkMessageHandlers,
+    val onMessageFocused: (Boolean) -> Unit,
+    val onOpenSheet: (ReaderSheet) -> Unit,
     val onHintDone: () -> Unit,
-    /** Over the lock screen: runs [action] once the user unlocked (file 06 §3.6). */
-    val whenUnlocked: (action: () -> Unit) -> Unit,
+    /** The Back button got the keyboard's focus, or lost it. */
+    val onBackFocused: (Boolean) -> Unit,
 )
 
 /**
@@ -139,6 +140,8 @@ internal fun ListenView(
     pillBounds: Rect?,
     origin: Offset,
     locked: Boolean,
+    /** A sheet is open over it. */
+    isCovered: Boolean,
     backEnabled: Boolean,
     handlers: ListenHandlers,
 ) {
@@ -156,7 +159,7 @@ internal fun ListenView(
         try {
             progress.collect { backProgress = it.progress }
             backProgress = 0f
-            if (locked) handlers.whenUnlocked(handlers.onClose) else handlers.onClose()
+            handlers.onClose()
         } catch (cancelled: CancellationException) {
             backProgress = 0f
             throw cancelled
@@ -199,8 +202,11 @@ internal fun ListenView(
                     ListenTopBar(
                         bookTitle = listen.bookTitle,
                         title = listen.title,
+                        bookmark = state.bookmark,
+                        takesFocus = !isCovered,
                         alpha = contentAlpha,
-                        onBack = { if (locked) handlers.whenUnlocked(handlers.onClose) else handlers.onClose() },
+                        onBookmark = { state.currentSentenceId?.let { handlers.onBookmark(it, state.bookmark) } },
+                        onBack = handlers.onClose,
                         onDrag = { delta -> scope.launch { dragY.snapTo((dragY.value + delta).coerceAtLeast(0f)) } },
                         onRelease = { velocity ->
                             val close = dragY.value > fullHeight * CLOSE_SHARE || velocity >= with(density) { FLING_VELOCITY.toPx() }
@@ -209,7 +215,17 @@ internal fun ListenView(
                     )
                 }
                 val prompter: @Composable ColumnScope.() -> Unit = {
-                    Teleprompter(state, actions, Modifier.weight(1f).alpha(contentAlpha), hint = !state.listenHintSeen, onHintDone = handlers.onHintDone)
+                    val back = state.back?.takeIf { it.isOffered }
+                    // Over a sheet it is drawn there.
+                    val message = state.bookmarkMessage?.takeIf { !isCovered }
+                    Box(Modifier.weight(1f).alpha(contentAlpha)) {
+                        // The hint has the same place and comes back when the buttons are gone.
+                        Teleprompter(state, actions, Modifier.fillMaxSize(), hint = !state.listenHintSeen && back == null && message == null, onHintDone = handlers.onHintDone)
+                        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = LectriceTheme.space.l).padding(bottom = LectriceTheme.space.s), verticalArrangement = Arrangement.spacedBy(LectriceTheme.space.s)) {
+                            if (message != null) BookmarkMessageBar(message, handlers.bookmarkMessage, handlers.onMessageFocused, Modifier.align(Alignment.CenterHorizontally))
+                            if (back != null) BackToPageChip(back.pageLabel, Modifier, onFocused = handlers.onBackFocused, onClick = actions::goBack)
+                        }
+                    }
                 }
                 val zone: @Composable () -> Unit = {
                     ThumbZone(state, actions, scrubber, contentAlpha, narrow = narrow, locked = locked, handlers = handlers)
@@ -244,17 +260,18 @@ internal fun ListenView(
 }
 
 @Composable
-private fun ListenTopBar(bookTitle: String, title: String, alpha: Float, onBack: () -> Unit, onDrag: (Float) -> Unit, onRelease: (velocity: Float) -> Unit) {
+private fun ListenTopBar(bookTitle: String, title: String, bookmark: BookmarkState, takesFocus: Boolean, alpha: Float, onBookmark: () -> Unit, onBack: () -> Unit, onDrag: (Float) -> Unit, onRelease: (velocity: Float) -> Unit) {
     val c = LectriceTheme.colors
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    // A turned phone builds the bar anew, also under a sheet in whose field somebody writes.
+    LaunchedEffect(Unit) { if (takesFocus) runCatching { focus.requestFocus() } }
     Row(
         Modifier
             .fillMaxWidth()
             .statusBarsPadding()
             .heightIn(min = TOP_BAR_HEIGHT)
             .alpha(alpha)
-            .padding(start = LectriceTheme.space.xs, end = LectriceTheme.space.l)
+            .padding(horizontal = LectriceTheme.space.xs)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -280,6 +297,7 @@ private fun ListenTopBar(bookTitle: String, title: String, alpha: Float, onBack:
             Text(bookTitle, style = LectriceTheme.type.bodyS, color = c.fg2, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(title, style = LectriceTheme.type.labelL.copy(lineHeight = 22.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        LectriceIconButton(bookmark.icon(), bookmark.buttonLabel(), onBookmark, tint = if (bookmark == BookmarkState.Empty) c.fg else c.accent)
     }
 }
 
@@ -300,11 +318,12 @@ private fun Teleprompter(state: ReaderUiState, actions: ReaderActions, modifier:
     val glidePx = with(density) { GLIDE_DISTANCE.toPx() }
     val swipePx = with(density) { SWIPE_DISTANCE.toPx() }
     val slop = with(density) { SWIPE_SLOP.toPx() }
-    val readSkipped = player.readSkipped
+    val readSkipped = player.readAloud.skippedBlocks
     val finished = player.status == PlaybackStatus.Finished
     val nextLabel = stringResource(R.string.pill_next)
     val previousLabel = stringResource(R.string.pill_previous)
     val playLabel = stringResource(if (playing) R.string.pill_pause else R.string.pill_play)
+    val backLabel = state.back?.spokenLabel()
 
     fun tap() {
         if (hint) onHintDone()
@@ -359,9 +378,10 @@ private fun Teleprompter(state: ReaderUiState, actions: ReaderActions, modifier:
             .semantics(mergeDescendants = true) {
                 contentDescription = playLabel
                 this.role = Role.Button
-                customActions = listOf(
+                customActions = listOfNotNull(
                     CustomAccessibilityAction(nextLabel) { actions.next(); true },
                     CustomAccessibilityAction(previousLabel) { actions.previous(); true },
+                    backLabel?.let { CustomAccessibilityAction(it) { actions.goBack(); true } },
                 )
             },
     ) {
@@ -505,29 +525,16 @@ private fun ThumbZone(state: ReaderUiState, actions: ReaderActions, scrubber: Sc
             SleepTimer.EndOfChapter -> stringResource(R.string.listen_sleep_chapter)
             is SleepTimer.Minutes -> player.sleepShort ?: stringResource(R.string.listen_sleep)
         }
-        val speedLabel = stringResource(R.string.sheet_speed_a11y, player.speed.label)
+        val speedLabel = stringResource(R.string.sheet_speed_a11y, player.speed.number)
         val tools = listOf(
-            Tool(stringResource(R.string.listen_speed), speedLabel, handlers.onSpeed) { Text(player.speed.label, style = LectriceTheme.type.labelL) },
-            Tool(sleepCaption, stringResource(R.string.sheet_sleep), handlers.onSleep) { LectriceIcon(LectriceIcons.Bedtime, null, tint = if (sleepOn) c.accent else c.fg) },
-            Tool(stringResource(R.string.listen_chapters), stringResource(R.string.listen_chapters), handlers.onChapters) { LectriceIcon(LectriceIcons.Toc, null) },
-            Tool(stringResource(R.string.listen_more), stringResource(R.string.pill_more), { if (locked) handlers.whenUnlocked(handlers.onMore) else handlers.onMore() }) { LectriceIcon(LectriceIcons.MoreHoriz, null) },
+            Tool(stringResource(R.string.listen_speed), speedLabel, { handlers.onOpenSheet(ReaderSheet.Speed) }) { Text(player.speed.label, style = LectriceTheme.type.labelL) },
+            Tool(sleepCaption, stringResource(R.string.sheet_sleep), { handlers.onOpenSheet(ReaderSheet.Sleep) }) { LectriceIcon(LectriceIcons.Bedtime, null, tint = if (sleepOn) c.accent else c.fg) },
+            Tool(stringResource(R.string.listen_chapters), stringResource(R.string.listen_chapters), { handlers.onOpenSheet(ReaderSheet.Chapters) }) { LectriceIcon(LectriceIcons.Toc, null) },
+            Tool(stringResource(R.string.listen_more), stringResource(R.string.pill_more), { handlers.onOpenSheet(ReaderSheet.Player) }) { LectriceIcon(LectriceIcons.MoreHoriz, null) },
         )
-        // At 200 % font the four captions don't fit side by side on any phone width: a 2 × 2 grid of icon-beside-caption cells.
-        val grid = LocalDensity.current.fontScale >= TALL_FONT_SCALE
-        if (grid) {
-            Column(Modifier.fillMaxWidth().alpha(alpha), verticalArrangement = Arrangement.spacedBy(TOOL_GRID_GAP)) {
-                tools.chunked(TOOL_GRID_COLUMNS).forEach { pair ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TOOL_GRID_GAP)) { pair.forEach { ToolCell(it) } }
-                }
-            }
-        } else {
-            Row(Modifier.fillMaxWidth().alpha(alpha), horizontalArrangement = Arrangement.SpaceAround) { tools.forEach { ToolButton(it) } }
-        }
+        ToolRow(tools, Modifier.alpha(alpha))
     }
 }
-
-/** One tool under the transport: its caption, what TalkBack says, and the icon (or "1×") shown above or beside it. */
-private class Tool(val caption: String, val contentDescription: String, val onClick: () -> Unit, val top: @Composable () -> Unit)
 
 @Composable
 private fun ChapterProgress(fraction: Float, ticks: List<Float>, contentDescription: String) {
@@ -580,57 +587,14 @@ private fun RowScope.SectionButton(label: String, icon: ImageVector, iconFirst: 
     }
 }
 
+/** R13s and the sleep sheet: a small sheet with one control. A known speed applies and closes; − and + keep it open. */
 @Composable
-private fun ToolButton(tool: Tool) {
-    val c = LectriceTheme.colors
-    Column(
-        Modifier
-            .width(TOOL_SIZE)
-            .heightIn(min = TOOL_SIZE)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(interactionSource = null, indication = ripple(), role = Role.Button, onClick = tool.onClick)
-            .semantics(mergeDescendants = true) { contentDescription = tool.contentDescription },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(LectriceTheme.space.xs, Alignment.CenterVertically),
-    ) {
-        tool.top()
-        Text(tool.caption, style = LectriceTheme.type.caption, color = c.fg2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-/** A grid cell of the 2 × 2 tools layout: equal width, min 48 dp high, icon left of the caption. */
-@Composable
-private fun RowScope.ToolCell(tool: Tool) {
-    val c = LectriceTheme.colors
-    Row(
-        Modifier
-            .weight(1f)
-            .heightIn(min = TOOL_CELL_MIN_HEIGHT)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(interactionSource = null, indication = ripple(), role = Role.Button, onClick = tool.onClick)
-            .semantics(mergeDescendants = true) { contentDescription = tool.contentDescription }
-            .padding(horizontal = LectriceTheme.space.s),
-        horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.s),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        tool.top()
-        Text(tool.caption, style = LectriceTheme.type.caption, color = c.fg2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-/** R13s and the sleep sheet: a small sheet with one control; a choice applies and closes. */
-@Composable
-internal fun ListenSpeedSheet(speed: PlaybackSpeed, onPick: (PlaybackSpeed) -> Unit, onDismiss: () -> Unit) {
+internal fun ListenSpeedSheet(speed: PlaybackSpeed, onChange: (PlaybackSpeed) -> Unit, onDismiss: () -> Unit) {
     val title = stringResource(R.string.sheet_speed)
     BottomSheet(onDismiss, contentDescription = title) {
-        SheetHeader(title) { LectriceIconButton(LectriceIcons.Close, stringResource(R.string.common_close), onDismiss) }
-        SegmentedControl(
-            options = PlaybackSpeed.entries.map { it.label },
-            selectedIndex = speed.ordinal,
-            onSelect = { onPick(PlaybackSpeed.entries[it]) },
-            modifier = Modifier.padding(horizontal = LectriceTheme.space.l),
-            contentDescription = stringResource(R.string.sheet_speed_a11y, speed.label),
-        )
+        SpeedControl(title, speed, onChange, Modifier.padding(horizontal = LectriceTheme.space.l), onShortcut = { onChange(it); onDismiss() }) {
+            LectriceIconButton(LectriceIcons.Close, stringResource(R.string.common_close), onDismiss)
+        }
         SheetBottomSpacer()
     }
 }
@@ -665,7 +629,6 @@ private const val LONG_SP = 24
 private const val LONG_LINE_SP = 34
 private const val MAX_CURRENT_LINES = 6
 private const val BOX_LINES = 3
-private const val TOOL_GRID_COLUMNS = 2
 private val PILL_RADIUS = 28.dp
 private val BACK_RADIUS = 32.dp
 private val BACK_SHIFT = 24.dp
@@ -681,6 +644,3 @@ private val ZONE_BOTTOM = 40.dp
 private val LOCKED_LIFT = 24.dp
 private val SIDE_BUTTON = 64.dp
 private val PLAY_BUTTON = 88.dp
-private val TOOL_SIZE = 64.dp
-private val TOOL_CELL_MIN_HEIGHT = 48.dp
-private val TOOL_GRID_GAP = 8.dp

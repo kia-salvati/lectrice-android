@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,16 +23,26 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.lectrice.core.designsystem.BesideOrStacked
 import app.lectrice.core.designsystem.Banner
 import app.lectrice.core.designsystem.BannerAction
 import app.lectrice.core.designsystem.BannerKind
@@ -47,6 +58,7 @@ import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.LinearProgress
 import app.lectrice.core.designsystem.PlayButton
 import app.lectrice.core.designsystem.PrimaryButton
+import app.lectrice.core.designsystem.MobileDataDialog
 import app.lectrice.core.designsystem.RadioMark
 import app.lectrice.core.designsystem.SecondaryButton
 import app.lectrice.core.designsystem.SheetBottomSpacer
@@ -110,8 +122,11 @@ private fun BottomButtons(modifier: Modifier = Modifier, content: @Composable Co
 fun ChooseModelScreen(state: ModelSetupUiState, actions: ModelSetupActions, onImportFile: () -> Unit, onBack: () -> Unit) {
     val c = LectriceTheme.colors
     val selected = state.cards.firstOrNull { it.id == state.selectedId }
+    // The stack grows with the import line and the font size, and must never cover the last card.
+    var bottomStackPx by remember { mutableIntStateOf(0) }
+    val bottomSpace = maxOf(CHOOSE_BOTTOM_SPACE, with(LocalDensity.current) { bottomStackPx.toDp() } + LectriceTheme.space.l)
     Box(Modifier.fillMaxSize().background(c.bg)) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(bottom = CHOOSE_BOTTOM_SPACE)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(bottom = bottomSpace)) {
             Box(Modifier.padding(start = LectriceTheme.space.xs, top = LectriceTheme.space.xs)) { LectriceIconButton(LectriceIcons.ArrowBack, stringResource(R.string.common_back), onBack) }
             Column(Modifier.padding(horizontal = LectriceTheme.space.l)) {
                 Text(stringResource(R.string.choose_title), Modifier.padding(top = LectriceTheme.space.l).semantics { heading() }, style = LectriceTheme.type.titleL)
@@ -124,22 +139,33 @@ fun ChooseModelScreen(state: ModelSetupUiState, actions: ModelSetupActions, onIm
                 HintLine(LectriceIcons.Wifi, stringResource(R.string.choose_wifi), Modifier.padding(top = LectriceTheme.space.xs))
             }
         }
-        BottomButtons(Modifier.align(Alignment.BottomCenter)) {
+        BottomButtons(Modifier.align(Alignment.BottomCenter).onSizeChanged { bottomStackPx = it.height }) {
             PrimaryButton(
                 text = selected?.let { stringResource(R.string.choose_download, Sizes.format(it.downloadBytes)) } ?: stringResource(R.string.choose_disabled),
                 onClick = { selected?.let { actions.download(it.id) } },
                 enabled = selected != null,
             )
-            LectriceTextButton(
-                stringResource(R.string.choose_import),
-                onImportFile,
-                Modifier.align(Alignment.CenterHorizontally),
-                enabled = state.download == null && !state.importing,
-                leading = if (state.importing) ({ Spinner() }) else null,
-            )
+            ImportFromFile(state, onImportFile, actions::cancelImport)
         }
         StatusBarScrim(Modifier.align(Alignment.TopCenter))
         state.dialog?.let { SetupDialogView(it, actions) }
+    }
+}
+
+/** "Import from a file…" and, while a file is being installed, the line that says so. */
+@Composable
+private fun ImportFromFile(state: ModelSetupUiState, onImportFile: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        LectriceTextButton(
+            stringResource(R.string.choose_import),
+            onImportFile,
+            enabled = state.canImport,
+            leading = if (state.importing) ({ Spinner() }) else null,
+        )
+        Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+            if (state.importing) Text(state.importingModel?.let { stringResource(R.string.choose_importing_model, it) } ?: stringResource(R.string.choose_importing), style = LectriceTheme.type.bodyS, color = LectriceTheme.colors.fg2, textAlign = TextAlign.Center)
+        }
+        if (state.importing) LectriceTextButton(stringResource(R.string.common_cancel), onCancel, modifier = Modifier.padding(top = LectriceTheme.space.xs))
     }
 }
 
@@ -172,11 +198,20 @@ private fun ModelCardView(card: ModelCard, selected: Boolean? = null, onSelect: 
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.m), verticalAlignment = Alignment.CenterVertically) {
             if (selected != null) RadioMark(on, selectedColor = if (on) c.onAccentContainer else c.accent)
-            Text(card.name, Modifier.weight(1f), style = LectriceTheme.type.titleM, color = fg)
-            if (card.recommended) Text(stringResource(R.string.choose_recommended), style = LectriceTheme.type.label, color = if (on) c.onAccentContainer else c.accent)
-            Text(Sizes.format(card.downloadBytes), style = LectriceTheme.type.labelL.copy(fontWeight = FontWeight.SemiBold), color = fg)
+            BesideOrStacked(
+                start = { Text(card.name, style = LectriceTheme.type.titleM, color = fg) },
+                end = {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.m, Alignment.End), itemVerticalAlignment = Alignment.CenterVertically) {
+                        if (card.recommended) Text(stringResource(R.string.choose_recommended), style = LectriceTheme.type.label, color = if (on) c.onAccentContainer else c.accent)
+                        Text(Sizes.format(card.downloadBytes), style = LectriceTheme.type.labelL.copy(fontWeight = FontWeight.SemiBold), color = fg)
+                    }
+                },
+                modifier = Modifier.weight(1f),
+                gap = LectriceTheme.space.m,
+            )
         }
         val indent = if (selected != null) CARD_INDENT else 0.dp
+        Text(card.buildLine, Modifier.padding(start = indent), style = LectriceTheme.type.bodyS, color = fg2)
         Text(card.description, Modifier.padding(start = indent, top = LectriceTheme.space.xs), style = LectriceTheme.type.body, color = fg)
         Text(card.sizeLine, Modifier.padding(start = indent, top = LectriceTheme.space.xs), style = LectriceTheme.type.bodyS, color = fg2)
         Text(card.speedNote, Modifier.padding(start = indent), style = LectriceTheme.type.bodyS, color = fg2)
@@ -190,14 +225,7 @@ private fun SetupDialogView(dialog: SetupDialog, actions: ModelSetupActions) {
     val c = LectriceTheme.colors
     BackHandler(onBack = actions::dismissDialog)
     when (dialog) {
-        is SetupDialog.MobileData -> LectriceDialog(
-            title = stringResource(R.string.metered_title),
-            body = stringResource(R.string.metered_body, Sizes.format(dialog.downloadBytes)),
-            onDismiss = actions::dismissDialog,
-        ) {
-            LectriceTextButton(stringResource(R.string.metered_wait), { actions.confirmMobileData(true) })
-            LectriceTextButton(stringResource(R.string.metered_now), { actions.confirmMobileData(false) })
-        }
+        is SetupDialog.MobileData -> MobileDataDialog(dialog.modelTitle, dialog.bytes, onAnswer = actions::confirmMobileData, onDismiss = actions::dismissDialog)
         is SetupDialog.Delete -> LectriceDialog(
             title = stringResource(R.string.model_delete_title, dialog.name),
             body = stringResource(R.string.model_delete_body),
@@ -215,7 +243,22 @@ private fun SetupDialogView(dialog: SetupDialog, actions: ModelSetupActions) {
                         LectriceIcon(LectriceIcons.Error, null, tint = c.errFg)
                         Text(title ?: body, Modifier.weight(1f), style = LectriceTheme.type.titleM)
                     }
+                    dialog.modelTitle?.let { Text(it, Modifier.padding(top = LectriceTheme.space.m), style = LectriceTheme.type.body, color = c.fg2) }
                     if (title != null) Text(body, Modifier.padding(top = LectriceTheme.space.m), style = LectriceTheme.type.body)
+                    PrimaryButton(stringResource(R.string.common_ok), actions::dismissDialog, Modifier.padding(top = LectriceTheme.space.xl))
+                    SheetBottomSpacer()
+                }
+            }
+        }
+        is SetupDialog.AlreadyInstalled -> {
+            val title = stringResource(R.string.import_already_title, dialog.name, dialog.modelName)
+            BottomSheet(actions::dismissDialog, contentDescription = title) {
+                Column(Modifier.padding(horizontal = LectriceTheme.space.l)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.m), verticalAlignment = Alignment.CenterVertically) {
+                        LectriceIcon(LectriceIcons.CheckCircle, null, tint = c.okFg)
+                        Text(title, Modifier.weight(1f), style = LectriceTheme.type.titleM)
+                    }
+                    Text(stringResource(R.string.import_already_body), Modifier.padding(top = LectriceTheme.space.m), style = LectriceTheme.type.body)
                     PrimaryButton(stringResource(R.string.common_ok), actions::dismissDialog, Modifier.padding(top = LectriceTheme.space.xl))
                     SheetBottomSpacer()
                 }
@@ -246,6 +289,7 @@ private fun DownloadingView(download: DownloadUi?, actions: ModelSetupActions, o
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(start = LectriceTheme.space.l, top = DOWNLOAD_TOP, end = LectriceTheme.space.l, bottom = DOWNLOAD_BOTTOM_SPACE)) {
             Text(stringResource(R.string.download_title), Modifier.semantics { heading() }, style = LectriceTheme.type.titleL)
+            download?.let { Text(it.modelTitle, Modifier.padding(top = LectriceTheme.space.s), style = LectriceTheme.type.body, color = c.fg2) }
             val installing = download?.installing == true
             LinearProgress(if (installing) null else (download?.percent ?: 0) / PERCENT, Modifier.padding(top = 32.dp), big = true)
             val label = when {
@@ -257,17 +301,18 @@ private fun DownloadingView(download: DownloadUi?, actions: ModelSetupActions, o
             Text(label, Modifier.padding(top = LectriceTheme.space.m), style = LectriceTheme.type.labelL)
             download?.speedLine?.let { Text(it, Modifier.padding(top = LectriceTheme.space.xs), style = LectriceTheme.type.bodyS, color = c.fg2) }
             if (download != null) DownloadBanner(download, Modifier.padding(top = LectriceTheme.space.l))
-            InfoCard(stringResource(R.string.download_reassure), Modifier.padding(top = LectriceTheme.space.xl))
+            // Only while it really goes on by itself: not under "stopped" or "Paused".
+            if (download == null || (download.error == null && !download.paused)) InfoCard(stringResource(R.string.download_reassure), Modifier.padding(top = LectriceTheme.space.xl))
         }
         BottomButtons(Modifier.align(Alignment.BottomCenter)) {
             LectriceTextButton(stringResource(R.string.download_meanwhile), onOpenPdf, Modifier.align(Alignment.CenterHorizontally))
             Row(horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.s), verticalAlignment = Alignment.CenterVertically) {
                 when {
-                    download?.error != null -> PrimaryButton(stringResource(R.string.common_try_again), actions::retry, Modifier.weight(1f))
-                    download?.paused == true -> PrimaryButton(stringResource(R.string.download_resume), actions::resume, Modifier.weight(1f))
+                    download?.error != null -> PrimaryButton(stringResource(R.string.common_try_again), { actions.resume(download.modelId) }, Modifier.weight(1f))
+                    download?.paused == true -> PrimaryButton(stringResource(R.string.download_resume), { actions.resume(download.modelId) }, Modifier.weight(1f))
                     else -> SecondaryButton(stringResource(R.string.download_pause), actions::pause, Modifier.weight(1f), enabled = download != null && !download.installing)
                 }
-                LectriceTextButton(stringResource(R.string.download_cancel), actions::cancel)
+                LectriceTextButton(stringResource(R.string.download_cancel), { download?.let { actions.cancel(it.modelId) } })
             }
         }
     }
@@ -281,6 +326,7 @@ private fun DownloadBanner(download: DownloadUi, modifier: Modifier) {
         download.error != null -> Banner(BannerKind.Err, LectriceIcons.Error, stringResource(download.error.downloadFailedMessage()), modifier)
         download.waitingForWifi -> Banner(BannerKind.Warn, LectriceIcons.Warning, stringResource(R.string.download_waiting_wifi), modifier)
         download.waitingForNetwork -> Banner(BannerKind.Warn, LectriceIcons.Warning, stringResource(R.string.download_waiting_network), modifier)
+        download.retryingSoon -> Banner(BannerKind.Warn, LectriceIcons.Warning, stringResource(R.string.download_retrying_soon), modifier)
     }
 }
 
@@ -291,6 +337,7 @@ private fun ReadyView(state: ModelSetupUiState, actions: ModelSetupActions, onOp
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(start = LectriceTheme.space.l, top = WELCOME_TOP, end = LectriceTheme.space.l, bottom = BOTTOM_BUTTONS_SPACE)) {
             LectriceIcon(LectriceIcons.CheckCircle, null, tint = c.okFg, size = 48.dp)
             Text(stringResource(R.string.ready_title), Modifier.padding(top = LectriceTheme.space.l).semantics { heading() }, style = LectriceTheme.type.titleL)
+            state.readyModel?.let { Text(it, Modifier.padding(top = LectriceTheme.space.s), style = LectriceTheme.type.body, color = c.fg2) }
             LectriceCard(Modifier.padding(top = LectriceTheme.space.xl).fillMaxWidth()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.l), verticalAlignment = Alignment.CenterVertically) {
                     val samplePhase = state.voiceSample.phaseOf(Voices.DEFAULT_VOICE_ID)
@@ -318,7 +365,7 @@ private fun ReadyView(state: ModelSetupUiState, actions: ModelSetupActions, onOp
 // ===== T2 =====
 
 @Composable
-fun ModelPageScreen(state: ModelSetupUiState, actions: ModelSetupActions, onBack: () -> Unit) {
+fun ModelPageScreen(state: ModelSetupUiState, actions: ModelSetupActions, onImportFile: () -> Unit, onBack: () -> Unit) {
     val c = LectriceTheme.colors
     Box(Modifier.fillMaxSize().background(c.bg)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -328,6 +375,7 @@ fun ModelPageScreen(state: ModelSetupUiState, actions: ModelSetupActions, onBack
                     ModelCardView(card) { ModelCardState(card, state.download?.takeIf { it.modelId == card.id }, actions) }
                 }
             }
+            ImportFromFile(state, onImportFile, actions::cancelImport, Modifier.padding(start = LectriceTheme.space.l, top = LectriceTheme.space.m, end = LectriceTheme.space.l))
             Spacer(Modifier.navigationBarsPadding().height(48.dp))
         }
         StatusBarScrim(Modifier.align(Alignment.TopCenter))
@@ -354,12 +402,12 @@ private fun ColumnScope.ModelCardState(card: ModelCard, download: DownloadUi?, a
         }
         is ModelInstallState.Downloading -> {
             LinearProgress(install.let { if (it.totalBytes > 0) it.doneBytes.toFloat() / it.totalBytes else 0f }, Modifier.padding(top = LectriceTheme.space.m))
-            val line = download?.let { if (it.paused) stringResource(R.string.download_paused, it.progressLine) else it.progressLine }
-            if (line != null) Text(line, Modifier.padding(top = LectriceTheme.space.xs), style = LectriceTheme.type.bodyS, color = c.fg2)
+            val line = card.progressLine.orEmpty()
+            Text(if (install.paused) stringResource(R.string.download_paused, line) else line, Modifier.padding(top = LectriceTheme.space.xs), style = LectriceTheme.type.bodyS, color = c.fg2)
             if (download != null) DownloadBanner(download, Modifier.padding(top = LectriceTheme.space.s))
             Row(Modifier.padding(top = LectriceTheme.space.xs), horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.xs)) {
-                if (install.paused) LectriceTextButton(stringResource(R.string.download_resume), actions::resume) else LectriceTextButton(stringResource(R.string.download_pause), actions::pause)
-                LectriceTextButton(stringResource(R.string.download_cancel), actions::cancel)
+                if (install.paused) LectriceTextButton(stringResource(R.string.download_resume), { actions.resume(card.id) }) else LectriceTextButton(stringResource(R.string.download_pause), actions::pause)
+                LectriceTextButton(stringResource(R.string.download_cancel), { actions.cancel(card.id) })
             }
         }
         ModelInstallState.Installing -> {
@@ -369,7 +417,7 @@ private fun ColumnScope.ModelCardState(card: ModelCard, download: DownloadUi?, a
         is ModelInstallState.Failed -> {
             val text = if (install.name == ErrorName.StorageFull) spaceShortText(download?.neededBytes) else stringResource(install.name.downloadFailedMessage())
             Banner(BannerKind.Err, LectriceIcons.Error, text, Modifier.padding(top = LectriceTheme.space.m)) {
-                BannerAction(stringResource(R.string.common_try_again), BannerKind.Err, actions::retry)
+                BannerAction(stringResource(R.string.common_try_again), BannerKind.Err) { actions.resume(card.id) }
             }
         }
     }

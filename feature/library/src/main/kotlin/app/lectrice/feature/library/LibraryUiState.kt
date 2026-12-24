@@ -1,5 +1,6 @@
 package app.lectrice.feature.library
 
+import app.lectrice.core.model.DamagedBook
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.StatusPart
 
@@ -53,9 +54,10 @@ sealed interface LibraryBanner {
     /** L5: no model installed and no download running. */
     data object VoiceNotInstalled : LibraryBanner
 
-    data class Downloading(val percent: Int) : LibraryBanner
+    /** [modelTitle]: "Fast · Kokoro 82M v1.0". */
+    data class Downloading(val percent: Int, val modelTitle: String, val paused: Boolean) : LibraryBanner
 
-    data object EngineFailed : LibraryBanner
+    data class EngineFailed(val lowMemory: Boolean) : LibraryBanner
 }
 
 /** L4: why a picked file couldn't be imported, with what the message needs. */
@@ -71,6 +73,17 @@ data class BookSheet(
     val audioBytes: Long?,
 )
 
+/** "F15 A": the question for a book's new name. */
+data class RenameBook(
+    val documentId: String,
+    val title: String,
+    /** Offered while the book has a name of its own; null when it already has its PDF's. */
+    val pdfName: String?,
+    val isSaving: Boolean = false,
+    /** Why the last try didn't work; the question stays open. */
+    val problem: ErrorName? = null,
+)
+
 /** L7c: the remove confirmation. */
 data class RemoveConfirm(
     val documentId: String,
@@ -83,12 +96,33 @@ data class RemoveConfirm(
     val exportBytes: Long,
 )
 
+/**
+ * The books that can't be listed, in one quiet line that names the PDF to add again.
+ * One: "“The Ferry” can't be read. Add “ferry.pdf” again to repair it."
+ */
+data class DamagedLine(
+    val count: Int,
+    /** Of a single book, as far as it is still known. */
+    val title: String?,
+    /** The first few. */
+    val fileNames: List<String>,
+) {
+    companion object {
+        private const val MAX_NAMED = 3
+
+        fun of(books: List<DamagedBook>): DamagedLine? =
+            if (books.isEmpty()) null else DamagedLine(books.size, books.singleOrNull()?.title, books.mapNotNull { it.sourceFileName }.take(MAX_NAMED))
+    }
+}
+
 sealed interface LibrarySnackbar {
     /** L6 */
     data object AlreadyInLibrary : LibrarySnackbar
 
-    /** L7u, with Undo. */
-    data class Removed(val title: String) : LibrarySnackbar
+    /** L7u, with Undo for all of them. */
+    data class Removed(val titles: List<String>) : LibrarySnackbar
+
+    data class Renamed(val title: String) : LibrarySnackbar
 
     data class Error(val name: ErrorName) : LibrarySnackbar
 
@@ -103,6 +137,12 @@ sealed interface LibrarySnackbar {
 
     /** The reader found the book gone (removed meanwhile, or its files are missing). */
     data object BookGone : LibrarySnackbar
+
+    /** The reader couldn't read the book's saved data. */
+    data object BookDamaged : LibrarySnackbar
+
+    /** It waits for its book to be opened again. */
+    data object NoteNotSaved : LibrarySnackbar
 }
 
 /**
@@ -123,8 +163,13 @@ data class LibraryUiState(
     val banner: LibraryBanner? = null,
     /** Loading the list failed: inline error banner with "Try again". */
     val listFailed: Boolean = false,
-    val importError: ImportError? = null,
+    val damaged: DamagedLine? = null,
+    /** Books of a restored backup whose PDF isn't here yet. */
+    val waitingBooks: Int = 0,
+    /** In the order they happened, until OK or until the user goes on to another file. */
+    val importErrors: List<ImportError> = emptyList(),
     val bookSheet: BookSheet? = null,
+    val rename: RenameBook? = null,
     val removeConfirm: RemoveConfirm? = null,
     val snackbar: LibrarySnackbar? = null,
     /** File 23 S4 sheet; non-null while shown. */
@@ -142,6 +187,8 @@ interface LibraryActions {
     fun loadMore()
     fun retryList()
     fun pickedPdf(uri: String)
+    /** [ImportRow.key]: running or still waiting. */
+    fun cancelImport(key: Long)
     /** File 23 S2 "Audiobook file (M4B)" in the import menu. */
     fun pickedAudiobook(uri: String)
     /** The user said yes to the file another app sent: it is imported (a PDF) or linked (an audiobook). */
@@ -151,10 +198,17 @@ interface LibraryActions {
     fun listenToLinked(documentId: String)
     /** S4: Not now (Open PDF… launches the PDF picker in the UI and then calls this too). */
     fun dismissBookMissing()
-    fun dismissImportError()
+    fun dismissImportErrors()
+    /** The sheet of [LibraryUiState.importErrors] or [LibraryUiState.audiobookBookMissing] was on screen long enough to be read. */
+    fun messageSeen()
     fun openBookSheet(documentId: String)
     fun closeBookSheet()
     fun clearBookAudio(documentId: String)
+    fun askRename(documentId: String)
+    fun cancelRename()
+    fun rename(typed: String)
+    /** Back to the PDF's own name. */
+    fun usePdfName()
     fun askRemove(documentId: String)
     fun cancelRemove()
     fun confirmRemove(deleteExports: Boolean)

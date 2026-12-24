@@ -1,5 +1,5 @@
 use lectrice_domain::{AppError, ErrorName};
-use tracing::warn;
+use tracing::{info, warn};
 
 /// A registry entry as Kotlin sees it. `message` is the registry's user-facing text, never book content.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -35,7 +35,11 @@ impl From<CoreErrorInfo> for CoreError {
 impl From<AppError> for CoreError {
     fn from(error: AppError) -> Self {
         let names: Vec<&str> = error.names().iter().map(|name| name.as_str()).collect();
-        warn!(target: "lectrice_ffi", error_names = ?names, detail = error.detail().unwrap_or_default(), "core call failed");
+        if error.is(ErrorName::RequestCancelled) {
+            info!(target: "lectrice_ffi", "core call cancelled");
+        } else {
+            warn!(target: "lectrice_ffi", error_names = ?names, detail = error.detail().unwrap_or_default(), "core call failed");
+        }
         CoreErrorInfo::from(error.primary()).into()
     }
 }

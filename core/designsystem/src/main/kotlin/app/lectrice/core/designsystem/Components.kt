@@ -31,17 +31,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.progressSemantics
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -121,14 +124,14 @@ fun LectriceIcon(icon: ImageVector, contentDescription: String?, modifier: Modif
 // ===== buttons =====
 
 @Composable
-fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null) {
+fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null, minHeight: Dp = 56.dp) {
     val c = LectriceTheme.colors
     val bg = if (enabled) c.accent else c.line
     val fg = if (enabled) c.onAccent else c.fg2
     Row(
         modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = minHeight)
             .clip(CircleShape)
             .background(bg)
             .clickable(interactionSource = null, indication = ripple(color = fg), enabled = enabled, role = Role.Button, onClick = onClick)
@@ -395,8 +398,25 @@ fun PlaceholderBlock(modifier: Modifier = Modifier, radius: Dp = 8.dp) {
 
 // ===== controls =====
 
+/** A switch with its words. Pressing anywhere on the row switches it, and TalkBack reads it as one thing. */
 @Composable
-fun LectriceSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier, contentDescription: String? = null, enabled: Boolean = true) {
+fun SwitchRow(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier, subtitle: String? = null, enabled: Boolean = true) {
+    ListRow(
+        title,
+        modifier.switchable(checked, onCheckedChange, enabled),
+        subtitle = subtitle,
+        titleColor = if (enabled) LectriceTheme.colors.fg else LectriceTheme.colors.fg2,
+        trailing = { SwitchMark(checked, enabled) },
+    )
+}
+
+/** For the row around a [SwitchMark]. */
+fun Modifier.switchable(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true): Modifier =
+    toggleable(checked, interactionSource = null, indication = ripple(), enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
+
+/** Only the drawing; the row around it carries the click and the semantics. */
+@Composable
+fun SwitchMark(checked: Boolean, enabled: Boolean = true) {
     val c = LectriceTheme.colors
     val reduced = LocalReducedMotion.current
     val thumbSize by animateDpAsState(if (checked) 24.dp else 16.dp, motionSpring(reduced), label = "thumbSize")
@@ -416,13 +436,7 @@ fun LectriceSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifie
         checked -> c.onAccent
         else -> c.fg2
     }
-    Box(
-        modifier
-            .size(52.dp, 48.dp)
-            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
-            .then(if (contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier),
-        contentAlignment = Alignment.Center,
-    ) {
+    Box(Modifier.size(52.dp, 48.dp), contentAlignment = Alignment.Center) {
         Box(Modifier.size(52.dp, 32.dp).clip(CircleShape).background(track).border(2.dp, ring, CircleShape)) {
             Box(Modifier.offset(x = thumbX, y = (32.dp - thumbSize) / 2).size(thumbSize).clip(CircleShape).background(thumb))
         }
@@ -444,7 +458,7 @@ fun RadioMark(selected: Boolean, modifier: Modifier = Modifier, enabled: Boolean
 }
 
 @Composable
-fun CheckboxRow(checked: Boolean, text: String, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+fun CheckboxRow(checked: Boolean, text: String, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier, note: String? = null) {
     val c = LectriceTheme.colors
     Row(
         modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, role = Role.Checkbox, onValueChange = onCheckedChange),
@@ -452,7 +466,10 @@ fun CheckboxRow(checked: Boolean, text: String, onCheckedChange: (Boolean) -> Un
         verticalAlignment = Alignment.CenterVertically,
     ) {
         LectriceIcon(if (checked) LectriceIcons.CheckBox else LectriceIcons.CheckBoxOutlineBlank, null, tint = if (checked) c.accent else c.fg2)
-        Text(text, style = LectriceTheme.type.bodyS)
+        Column {
+            Text(text, style = LectriceTheme.type.bodyS)
+            if (note != null) Text(note, style = LectriceTheme.type.bodyS, color = c.fg2)
+        }
     }
 }
 
@@ -715,11 +732,14 @@ fun LectriceSnackbar(text: String, modifier: Modifier = Modifier, actionLabel: S
     }
 }
 
-/** A modal dialog over its own scrim: title, body in `fg`, optional extra content, right-aligned text buttons. */
+/**
+ * A modal dialog over its own scrim, above the keyboard: title, body in `fg`, optional extra content, right-aligned text buttons.
+ * What doesn't fit between title and buttons scrolls.
+ */
 @Composable
 fun LectriceDialog(
     title: String,
-    body: String,
+    body: String?,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     extra: (@Composable ColumnScope.() -> Unit)? = null,
@@ -731,12 +751,13 @@ fun LectriceDialog(
             .fillMaxWidth()
             .fillMaxHeight()
             .background(c.scrim)
-            .clickable(interactionSource = null, indication = null, onClick = onDismiss),
+            .clickable(interactionSource = null, indication = null, onClick = onDismiss)
+            .safeDrawingPadding(),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             Modifier
-                .padding(horizontal = 24.dp)
+                .padding(horizontal = 24.dp, vertical = 8.dp)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(28.dp))
                 .background(c.bg2)
@@ -746,8 +767,10 @@ fun LectriceDialog(
         ) {
             Text(title, style = LectriceTheme.type.titleM)
             Spacer(Modifier.height(16.dp))
-            Text(body, style = LectriceTheme.type.body)
-            extra?.invoke(this)
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                body?.let { Text(it, style = LectriceTheme.type.body) }
+                extra?.invoke(this)
+            }
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), content = actions)
         }

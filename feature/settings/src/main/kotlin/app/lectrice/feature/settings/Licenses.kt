@@ -3,7 +3,7 @@ package app.lectrice.feature.settings
 /** One row of the licenses screen (file 18 §3.2); [files] are texts in `assets/licenses/`. */
 data class LicensedComponent(val name: String, val license: String, val files: List<String>)
 
-/** A hand-kept list (no license plugin). `LicensesTest` checks every file is there. */
+/** A hand-kept list (no license plugin); `scripts/licenses.mjs` writes the text for the Rust libraries. `LicensesTest` checks the files. */
 object Licenses {
     /** Shown first while the APK carries sherpa-onnx 1.x (espeak-ng, GPL-3.0). */
     const val GPL_NOTICE =
@@ -25,5 +25,7 @@ object Licenses {
         LicensedComponent("JNA", "Apache-2.0 (dual-licensed with LGPL-2.1)", listOf("Apache-2.0.txt")),
         LicensedComponent("UniFFI runtime", "MPL-2.0", listOf("MPL-2.0.txt")),
         LicensedComponent("Sonic time-stretch (Rust port)", "Apache-2.0", listOf("Apache-2.0.txt")),
+        LicensedComponent("Adobe Glyph List", "BSD-3-Clause", listOf("adobe-glyph-list.txt")),
+        LicensedComponent("Rust libraries", "MIT, Apache-2.0 and others", listOf("rust-crates.txt")),
     )
 }

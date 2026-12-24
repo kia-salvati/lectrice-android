@@ -10,6 +10,7 @@ import android.os.Process
 import android.os.storage.StorageManager
 import android.provider.Settings
 import app.lectrice.core.model.Sizes
+import app.lectrice.core.model.VoiceModelInfo
 import app.lectrice.core.model.suspendRunCatching
 import app.lectrice.feature.settings.SettingsPlatform
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +23,8 @@ class AndroidSettingsPlatform(private val context: Context, private val containe
         val spec = container.engine.activeModel() ?: return@withContext "Not installed"
         "${spec.info.name} · ${Sizes.format(container.models.sizeBytes(spec))} · in use"
     }
+
+    override suspend fun activeModel(): VoiceModelInfo? = withContext(Dispatchers.IO) { container.engine.activeModel()?.info }
 
     override suspend fun storageSummary(): String = withContext(Dispatchers.IO) {
         val stats = context.getSystemService(StorageStatsManager::class.java)
