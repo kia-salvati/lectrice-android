@@ -102,7 +102,7 @@ internal fun NoteSheet(note: NoteUi, actions: NoteActions) {
                 }
                 if (isLow) MainButton(note, actions)
             }
-            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars.exclude(WindowInsets.ime)).padding(bottom = LectriceTheme.space.s))
+            Spacer(Modifier.padding(bottom = LectriceTheme.space.s).windowInsetsBottomHeight(WindowInsets.navigationBars.exclude(WindowInsets.ime)))
         }
     }
 }
