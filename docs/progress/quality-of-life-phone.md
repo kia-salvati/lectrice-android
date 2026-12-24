@@ -523,3 +523,24 @@ book's own text is.
 **Exports.** `waiting_for_other_speech` of the core is in the bindings. The export page and the notification say that the export waits, as they do for another voice model (`AudioExport.isWaiting`).
 
 **N6:** the core finds the words in the notes. They stand between the chapters and the text, and a saved change searches again.
+
+**Checked on the Galaxy S10+** (Android 12, debug app, invented books, volume 0; the app's data was put aside before and back afterwards, byte for byte)
+
+| What | Seen |
+|---|---|
+| Setting, message, "Add a note", sheet, list, menu of a held sentence, find | as in the approved pictures, dark and light |
+| Keyboard | the sheet stands on it; 411 dp, 360 dp with 200 % font, and on its side at 100 and 200 %. A note of 1,000 characters scrolls, the cursor stays in view |
+| Reading waits, 12 cases with media keys and a second sound | all as in `note-resume.json`: also paused before, play and pause pressed meanwhile, next, another app's sound, a call that ends meanwhile, one that hides the app, and "Done" during a call |
+| Sleep timer | still 15 min after 130 s of writing |
+| An audiobook file as the source | waits and goes on at the same place |
+| Process ended by Android with the sheet open | the sheet comes back with the text, paused |
+| The book's folder refuses writing | the reason in the sheet; Back and a press beside keep it open; it survives the end of the process, a file from another app and a force-stop, and is saved at the next start with room |
+| Made-up lock (temporary build) | a bookmark is set and taken back; "Add a note" and "Bookmark, open" ask to unlock; an open sheet isn't drawn and comes back with its text |
+| Log and crash log | no word of a note |
+
+The call was a second sound with a call's kind of audio focus, not a call; the full phone was a folder that can't be written to.
+
+**Not checked:** the real lock screen, a real phone call, a computer that makes the audio (none was paired; the player waits before anybody makes the sound), TalkBack by ear (labels and actions were read from the accessibility tree), a phone that is really
+full, the export page while an export waits, a transfer between two phones.
+
+Gates: 432 JVM tests, `lectrice-ffi` tests (26), clippy, fmt, lint (0 errors) in every module touched, `check-transfer-rules.sh`. The APK names one core, `lectrice-core-features` at `f78254c`.
