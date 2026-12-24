@@ -7,7 +7,9 @@ use std::sync::Arc;
 use lectrice_domain::cleaning::CLEANER_VERSION;
 use lectrice_domain::document::{Block, BlockKind, Document, DocumentMeta, Sentence};
 use lectrice_domain::{Clock, DocumentId, DocumentWriter, FailedUpdate, SentenceId, Timestamp};
-use lectrice_ffi::{BackupDeviceRecord, BackupSettingsRecord, CancelSignal, CoreConfig, CoreError, CoreResult, LectriceCore, LogLevel, LogSink, max_note_chars};
+use lectrice_ffi::{
+    BackupDeviceRecord, BackupSettingsRecord, CancelSignal, CoreConfig, CoreError, CoreResult, LectriceCore, LogLevel, LogSink, max_note_chars,
+};
 use lectrice_infra::{FsDocumentRepository, SystemClock};
 use tempfile::TempDir;
 

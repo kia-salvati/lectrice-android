@@ -106,8 +106,14 @@ internal class NoteWriter(
         show(message)
         val answer = bookmarks.add(sentenceId)
         adding = answer
-        // The core had one with a note there, which the list didn't know: its Undo would take that note.
-        scope.launch { if (!answer.await() || bookmarks.stateAt(sentenceId) == BookmarkState.Noted) drop(message) }
+        scope.launch {
+            if (!answer.await()) return@launch drop(message)
+            // The core had one with a note there, which the list didn't know. Undo would take that note, so its sheet comes instead.
+            if (bookmarks.stateAt(sentenceId) == BookmarkState.Noted && state.value.message === message) {
+                drop(message)
+                open(sentenceId)
+            }
+        }
     }
 
     /** With its note to read; with the cursor in the field where there is none yet, or one that isn't saved. */

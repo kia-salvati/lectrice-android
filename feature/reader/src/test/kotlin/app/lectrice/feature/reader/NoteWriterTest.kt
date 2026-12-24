@@ -319,6 +319,8 @@ class NoteWriterTest {
         book.writer.press(3)
         settle()
         assertNull("nothing to undo", book.message)
+        assertEquals("its note is shown", 3 to false, book.sheet?.run { sentenceId to isWriting })
+        book.writer.close()
 
         book.writer.press(1)
         book.writer.undo()
