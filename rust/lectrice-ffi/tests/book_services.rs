@@ -183,7 +183,9 @@ fn bookmarks_are_set_noted_and_deleted() {
     let listed = |core: &Phone| core.list_bookmarks(book_id()).unwrap().into_iter().map(|mark| (mark.sentence_id, mark.note)).collect::<Vec<_>>();
     assert_eq!(listed(&core), [(1, Some("Roof\nand gulls".into())), (3, None)]);
 
-    let emptied = core.set_bookmark(book_id(), 1, None).unwrap();
+    let marked_again = core.set_bookmark(book_id(), 1, None).unwrap();
+    assert_eq!(marked_again.note, kept.note, "marking it once more never takes the note");
+    let emptied = core.set_bookmark(book_id(), 1, Some(String::new())).unwrap();
     assert_eq!((emptied.note, emptied.created_at_epoch_s), (None, kept.created_at_epoch_s), "the bookmark stays");
 
     core.delete_bookmark(book_id(), 1).unwrap();

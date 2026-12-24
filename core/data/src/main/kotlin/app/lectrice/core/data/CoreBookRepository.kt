@@ -16,11 +16,12 @@ class CoreBookRepository(private val core: RustCore) : BookmarkRepository, BookS
 
     override suspend fun bookmarks(documentId: String): List<Bookmark> = core.call("list_bookmarks") { it.listBookmarks(documentId).map(Mappers::bookmark) }
 
-    override suspend fun addBookmark(documentId: String, sentenceId: Int): Bookmark = core.change("set_bookmark") {
-        Mappers.bookmark(it.listBookmarks(documentId).firstOrNull { bookmark -> bookmark.sentenceId == sentenceId.toUInt() } ?: it.setBookmark(documentId, sentenceId.toUInt(), note = null))
-    }
+    override suspend fun addBookmark(documentId: String, sentenceId: Int): Bookmark = set(documentId, sentenceId, note = null)
 
-    override suspend fun setNote(documentId: String, sentenceId: Int, note: String?): Bookmark =
+    override suspend fun setNote(documentId: String, sentenceId: Int, note: String?): Bookmark = set(documentId, sentenceId, note.orEmpty())
+
+    /** An empty [note] takes the one that is there away; null leaves it. */
+    private suspend fun set(documentId: String, sentenceId: Int, note: String?): Bookmark =
         core.change("set_bookmark") { Mappers.bookmark(it.setBookmark(documentId, sentenceId.toUInt(), note)) }
 
     override suspend fun deleteBookmark(documentId: String, sentenceId: Int) = core.change("delete_bookmark") { it.deleteBookmark(documentId, sentenceId.toUInt()) }

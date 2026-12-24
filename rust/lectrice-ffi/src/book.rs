@@ -116,7 +116,8 @@ impl LectriceCore {
         Ok(bookmarks.into_iter().map(BookmarkRecord::from).collect())
     }
 
-    /// Marks a sentence, or gives its bookmark another note (`None` takes it away). What comes back is what was kept. `TooManyBookmarks` over 500.
+    /// Marks a sentence, and with a `note` gives its bookmark that one; an empty note takes it away, and `None` leaves the note that is there. What
+    /// comes back is what was kept. `TooManyBookmarks` over 500.
     pub fn set_bookmark(&self, document_id: String, sentence_id: u32, note: Option<String>) -> CoreResult<BookmarkRecord> {
         let args = SetBookmarkArgs { id: DocumentId::parse(&document_id)?, sentence_id: SentenceId(sentence_id), note };
         Ok(self.services().documents.set_bookmark.run(&self.context(), args)?.into())
