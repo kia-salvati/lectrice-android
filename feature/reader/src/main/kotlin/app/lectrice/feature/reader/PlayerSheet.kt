@@ -31,13 +31,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lectrice.core.designsystem.BookSlider
 import app.lectrice.core.designsystem.BottomSheet
@@ -92,15 +92,13 @@ internal fun PlayerSheet(
     val c = LectriceTheme.colors
     val reduced = LocalReducedMotion.current
     val density = LocalDensity.current
-    val screenHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
-    val halfHeight = minOf(HALF_MAX, screenHeight * HALF_SHARE)
     val handlePx = with(density) { HANDLE_HEIGHT.roundToPx() }
     BottomSheet(
         onDismiss = onDismiss,
         contentDescription = stringResource(R.string.sheet_player_a11y),
         fullHeight = true,
         halfDetent = true,
-        halfHeight = halfHeight,
+        halfHeight = ::halfHeight,
         initialDetent = SheetDetent.Half,
         targetDetent = if (exportOpen) SheetDetent.Full else null,
     ) {
@@ -127,6 +125,12 @@ internal fun PlayerSheet(
         }
     }
 }
+
+/**
+ * With the chapters, Find and the speed in view, also on a phone on its side, where that is all of the sheet. Of the [room] there is, not
+ * of Compose's window size: that can still be the one from before the phone was turned.
+ */
+internal fun halfHeight(room: Dp): Dp = (room * HALF_SHARE).coerceIn(HALF_MIN, HALF_MAX)
 
 /** Design "P A": where you are, then how it sounds, then the book. */
 @Composable
@@ -421,6 +425,7 @@ private const val MINUTES_PER_HOUR = 60
 private const val GROUP_PREVIEW = 6
 private const val HALF_SHARE = 0.7f
 private const val DISABLED_ALPHA = 0.6f
+private val HALF_MIN = 480.dp
 private val HALF_MAX = 600.dp
 /** A row under another one starts where that one's title does. */
 private val SUB_ROW_INDENT = 40.dp
