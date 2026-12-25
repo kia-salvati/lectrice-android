@@ -342,6 +342,22 @@ class ModelInstallerTest {
         assertNull(folder.root.resolve("models/.download").listFiles()?.firstOrNull())
     }
 
+    /** Its card said "Checking and unpacking the voice…", without a button, until the app was started again. */
+    @Test
+    fun `an import leaves a paused download paused, also one that ends without a model`() {
+        val paused = ModelInstallState.Downloading(5, 10, paused = true, waitingForNetwork = false, waitingForWifi = false)
+        val installer = importer(mutableListOf())
+        for (waiting in listOf(ModelSpec.Small, spec)) {
+            val download = DownloadProgress(waiting, 5, 10, bytesPerSecond = null, paused, wifiOnly = true)
+            installer.publish(download)
+            var asked = 0
+            runCatching { installer.importArchive({ ByteArrayInputStream(ByteArray(64)) }) { ++asked > 2 } }
+            assertEquals(download, installer.progress.value)
+        }
+        installer.importArchive({ ByteArrayInputStream(ByteArray(64)) })
+        assertEquals(paused, installer.progress.value?.state)
+    }
+
     @Test
     fun `a cancelled import, while copying or after unpacking, leaves nothing behind`() {
         val unpacked = mutableListOf<ModelSpec>()

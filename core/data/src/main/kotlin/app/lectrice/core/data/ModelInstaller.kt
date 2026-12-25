@@ -343,10 +343,12 @@ class ModelInstaller(
     /** "bytes 5-9/20" is 20; null when the server doesn't say. */
     private fun totalOf(contentRange: String?): Long? = contentRange?.substringAfterLast('/')?.toLongOrNull()
 
-    /** Synchronized: a download and an import of the same model would share the unpacking folder. */
+    /**
+     * Synchronized: a download and an import of the same model would share the unpacking folder. Says nothing in [progress]:
+     * that is the download's, and an import can run beside one that is paused.
+     */
     @Synchronized
     private fun installArchive(spec: ModelSpec, archive: File, cancelled: () -> Boolean = { false }) {
-        progressState.update { it?.copy(bytesPerSecond = null, state = ModelInstallState.Installing) }
         val target = models.dir(spec)
         val staging = File(models.root, "${spec.info.id}$UNPACKING_SUFFIX")
         staging.deleteRecursively()
