@@ -13,14 +13,16 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -62,6 +64,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -82,6 +85,8 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
@@ -173,11 +178,12 @@ internal fun ReaderText(
     modifier: Modifier = Modifier,
 ) {
     val styles = rememberReaderStyles(textSize)
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
-            contentPadding = contentPadding,
-            modifier = Modifier.fillMaxSize().widthIn(max = MAX_COLUMN_WIDTH).nestedScroll(scrollConnection),
+            // The list takes the whole width, so that a finger beside the text scrolls it, too.
+            contentPadding = contentPadding.withFreeSides(maxWidth, LocalLayoutDirection.current),
+            modifier = Modifier.fillMaxSize().nestedScroll(scrollConnection),
         ) {
             items(blocks, key = { it.id }, contentType = { it.kind }) { block ->
                 val highlighted by remember(block.index) {
@@ -192,6 +198,14 @@ internal fun ReaderText(
             }
         }
     }
+}
+
+/** What is left of a wide screen ([width]) goes to both sides, in equal parts, so that no line is longer than [MAX_TEXT_WIDTH]. */
+private fun PaddingValues.withFreeSides(width: Dp, direction: LayoutDirection): PaddingValues {
+    val start = calculateStartPadding(direction)
+    val end = calculateEndPadding(direction)
+    val free = ((width - start - end - SIDE_PADDING * 2 - MAX_TEXT_WIDTH) / 2).coerceAtLeast(0.dp)
+    return PaddingValues(start = start + free, top = calculateTopPadding(), end = end + free, bottom = calculateBottomPadding())
 }
 
 internal class ReaderStyles(val paragraph: TextStyle, val h1: TextStyle, val h2: TextStyle, val h3: TextStyle, val footnote: TextStyle, val caption: TextStyle, val code: TextStyle, val cue: TextStyle)
@@ -667,7 +681,7 @@ private val SIGN_SIZE = 14.dp
 /** The sign of a box stands beside its first line. */
 private val SIGN_BOX_LINE = 40.dp
 private val HIGHLIGHT_RADIUS = 4.dp
-private val MAX_COLUMN_WIDTH = 640.dp
+private val MAX_TEXT_WIDTH = 640.dp
 /* the CSS margins collapse with the 16 dp paragraph gap before them: 48 / 32 / 24 in all */
 private val H1_TOP = 32.dp
 private val H2_TOP = 16.dp
