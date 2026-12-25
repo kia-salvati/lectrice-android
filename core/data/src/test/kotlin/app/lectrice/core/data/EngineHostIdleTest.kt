@@ -116,6 +116,34 @@ class EngineHostIdleTest {
         assertTrue(engine.isLoaded)
     }
 
+    /** Another voice was picked while the book was paused: the old one waits in memory for a load that may never come. */
+    @Test
+    fun `a voice that is to be replaced goes five minutes after its last use, too`() = runTest {
+        val host = host()
+        host.acquire()
+        host.ensureLoaded()
+        host.release()
+        host.modelChanged()
+        after(4)
+        assertTrue(engine.isLoaded)
+        after(1)
+        assertFalse(engine.isLoaded)
+    }
+
+    @Test
+    fun `a voice that is to be replaced goes when the app is closed, but not while something holds it`() = runTest {
+        val host = host()
+        host.acquire()
+        host.ensureLoaded()
+        host.modelChanged()
+        host.unload("test")
+        assertTrue(engine.isLoaded)
+        host.release()
+        host.unloadSoon()
+        afterSeconds(4)
+        assertFalse(engine.isLoaded)
+    }
+
     private fun TestScope.afterSeconds(seconds: Int) {
         advanceTimeBy(seconds * 1_000L)
         runCurrent()

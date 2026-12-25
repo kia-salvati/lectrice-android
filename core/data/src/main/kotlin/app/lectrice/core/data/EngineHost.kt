@@ -213,7 +213,8 @@ class EngineHost(
     suspend fun unload(reason: String) = withContext(io) { unloadLocked(reason) }
 
     private suspend fun unloadLocked(reason: String) = mutex.withLock {
-        if (loadedModelId == null || synchronized(this) { users > 0 }) return@withLock
+        // Not [loadedModelId]: after [modelChanged] the core still holds the old engine, until a load that may never come.
+        if (assembledLoad.value == null || synchronized(this) { users > 0 }) return@withLock
         core.unload()
         loadedModelId = null
         inMemory = null
