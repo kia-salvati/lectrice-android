@@ -54,6 +54,7 @@ class ModelImportTest {
         val samples = object : VoiceSamplePlayer {
             override val state = MutableStateFlow(VoiceSampleState())
             override fun play(voiceId: String) = Unit
+            override fun stop() = Unit
         }
         return ModelSetupViewModel(models, settings, samples, navigation).also { advanceUntilIdle() }
     }

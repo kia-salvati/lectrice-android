@@ -27,10 +27,12 @@ import app.lectrice.core.model.ImportQueue
 import app.lectrice.core.model.IncomingFiles
 import app.lectrice.core.model.LibraryNotice
 import app.lectrice.core.model.LibraryNotices
-import app.lectrice.core.playback.CoreVoiceSamplePlayer
+import app.lectrice.core.playback.CoreSampleClips
 import app.lectrice.core.playback.DeviceConditions
+import app.lectrice.core.playback.ExoSampleSound
 import app.lectrice.core.playback.Media3PlaybackController
 import app.lectrice.core.playback.PlaybackService
+import app.lectrice.core.playback.VoiceSamples
 import app.lectrice.core.model.LibraryRepository
 import app.lectrice.core.model.PageRepository
 import app.lectrice.core.model.PhoneTransfer
@@ -95,7 +97,7 @@ class AppContainer(context: Context, debug: Boolean) {
     val unsavedNotes = UnsavedNotes(bookmarks, unsavedNotesFile, scope, Dispatchers.IO) { libraryNotices.post(LibraryNotice.NoteNotSaved) }
     val media3 = Media3PlaybackController(appContext, core, engine, library, voices, settings, positions, scope, PlaybackService::class.java, audiobooks)
     val playback: PlaybackController = media3
-    val voiceSamples: VoiceSamplePlayer = CoreVoiceSamplePlayer(appContext, core, engine, media3, scope)
+    val voiceSamples: VoiceSamplePlayer = VoiceSamples(CoreSampleClips(core, engine), ExoSampleSound(appContext), media3, scope)
     private val conditions = DeviceConditions(appContext)
     val installer = ModelInstaller(models, AndroidInstallerDevice(appContext), modelConnection(appContext))
     val exports = CoreExportRepository(appContext, core, core.dataDir, engine)
@@ -134,6 +136,8 @@ class AppContainer(context: Context, debug: Boolean) {
 
     /** The app came to the screen or left it (another app, the home screen, the screen off, swiped away). Main thread. */
     fun onAppInFront(isInFront: Boolean) {
+        // The book goes on at once, so a swipe right after this finds it reading and leaves it alone.
+        if (!isInFront) voiceSamples.stop()
         media3.readAhead.onAppInFront(isInFront)
         computerHelper.onAppInFront(isInFront)
     }

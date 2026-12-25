@@ -457,6 +457,7 @@ interface ReaderActions : PrepareActions, AudiobookSourceActions, BookmarkAction
     fun setSpeed(speed: PlaybackSpeed)
     fun setVoice(voiceId: String)
     fun playVoiceSample(voiceId: String)
+    fun stopVoiceSample()
     fun setReadSkipped(readSkipped: Boolean)
     fun setReadFootnotes(readFootnotes: Boolean)
     fun setSleep(timer: SleepTimer)

@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -132,7 +133,7 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, onBack: () 
         StatusBarScrim(Modifier.align(Alignment.TopCenter))
         when (sheet) {
             SettingsSheet.None -> Unit
-            SettingsSheet.Voice -> VoiceSheet(state.voices, state.activeModel?.title, Voices.usable(settings.voiceId, state.voices), state.voiceSample, onPick = { actions.setDefaultVoice(it); sheet = SettingsSheet.None }, onSample = actions::playVoiceSample, onDismiss = { sheet = SettingsSheet.None })
+            SettingsSheet.Voice -> VoiceSheet(state.voices, state.activeModel?.title, Voices.usable(settings.voiceId, state.voices), state.voiceSample, onPick = { actions.setDefaultVoice(it); sheet = SettingsSheet.None }, onSample = actions::playVoiceSample, onLeave = actions::stopVoiceSample, onDismiss = { sheet = SettingsSheet.None })
             SettingsSheet.Speed -> SpeedSheet(settings.speed, actions::setSpeed, onDismiss = { sheet = SettingsSheet.None })
             SettingsSheet.ReadAhead -> ReadAheadSheet(settings.readAhead, onPick = { actions.setReadAhead(it); sheet = SettingsSheet.None }, onDismiss = { sheet = SettingsSheet.None })
         }
@@ -162,8 +163,9 @@ private fun TextSizeControl(size: TextSize, onChange: (TextSize) -> Unit) {
 }
 
 @Composable
-private fun VoiceSheet(voices: List<Voice>, modelTitle: String?, selectedId: String, sample: VoiceSampleState, onPick: (String) -> Unit, onSample: (String) -> Unit, onDismiss: () -> Unit) {
+private fun VoiceSheet(voices: List<Voice>, modelTitle: String?, selectedId: String, sample: VoiceSampleState, onPick: (String) -> Unit, onSample: (String) -> Unit, onLeave: () -> Unit, onDismiss: () -> Unit) {
     val c = LectriceTheme.colors
+    DisposableEffect(Unit) { onDispose(onLeave) }
     val title = stringResource(R.string.settings_default_voice)
     BottomSheet(onDismiss, contentDescription = title, fullHeight = true, halfDetent = true) {
         SheetHeader(title)

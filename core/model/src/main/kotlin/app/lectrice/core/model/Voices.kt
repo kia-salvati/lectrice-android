@@ -33,6 +33,9 @@ interface VoiceSamplePlayer {
     val state: StateFlow<VoiceSampleState>
 
     fun play(voiceId: String)
+
+    /** The place where it was asked for is left. Nothing when no sample is made or plays. */
+    fun stop()
 }
 
 /** One voice row's sample: [Phase.Loading] while the clip is made (a spinner), [Phase.Playing] while it plays (an equaliser). */

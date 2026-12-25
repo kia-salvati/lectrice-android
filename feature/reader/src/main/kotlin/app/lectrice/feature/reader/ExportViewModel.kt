@@ -140,6 +140,7 @@ sealed interface ExportMessage {
 interface ExportActions {
     fun setVoice(voiceId: String)
     fun playSample(voiceId: String)
+    fun stopSample()
     fun setModel(modelId: String)
     fun downloadModel(modelId: String)
     fun confirmMobileData(network: DownloadNetwork)
@@ -178,6 +179,7 @@ interface ExportPlatform {
     suspend fun copyTo(export: AudioExport, uri: String)
     fun openStorage(requestedBytes: Long?)
     fun playSample(voiceId: String)
+    fun stopSample()
     val sampleState: StateFlow<VoiceSampleState>
 
     /** A started or resumed export runs in the foreground work service, which also keeps [ExportRepository.exports] fresh. */
@@ -426,6 +428,8 @@ class ExportViewModel(
     }
 
     override fun playSample(voiceId: String) = platform.playSample(voiceId)
+
+    override fun stopSample() = platform.stopSample()
 
     override fun setModel(modelId: String) {
         if (state.value.quality.firstOrNull { it.modelId == modelId }?.installed != true) return

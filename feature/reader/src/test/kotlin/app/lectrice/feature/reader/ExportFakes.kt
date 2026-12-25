@@ -153,6 +153,7 @@ internal class FakeExportPlatform : ExportPlatform {
     override suspend fun copyTo(export: AudioExport, uri: String) = copyFailure?.let { throw it } ?: Unit
     override fun openStorage(requestedBytes: Long?) = Unit
     override fun playSample(voiceId: String) = Unit
+    override fun stopSample() = Unit
     override val sampleState = MutableStateFlow(VoiceSampleState())
     override fun runExports() {
         workStarts++

@@ -89,6 +89,8 @@ class SettingsViewModel(
 
     override fun playVoiceSample(voiceId: String) = samples.play(voiceId)
 
+    override fun stopVoiceSample() = samples.stop()
+
     override fun setSpeed(speed: PlaybackSpeed) = settings.update { it.copy(speed = speed) }
 
     override fun setStepBack(on: Boolean) = settings.update { it.copy(stepBack = on) }

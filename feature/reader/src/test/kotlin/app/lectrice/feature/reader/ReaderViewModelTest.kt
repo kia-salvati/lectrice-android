@@ -690,4 +690,5 @@ private object ReadyVoice : VoiceAvailability {
 private object NoSamples : VoiceSamplePlayer {
     override val state = MutableStateFlow(VoiceSampleState())
     override fun play(voiceId: String) = Unit
+    override fun stop() = Unit
 }

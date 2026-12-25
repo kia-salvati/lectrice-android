@@ -94,6 +94,8 @@ class AndroidExportPlatform(
 
     override fun playSample(voiceId: String) = samples.play(voiceId)
 
+    override fun stopSample() = samples.stop()
+
     override val sampleState get() = samples.state
 
     override fun runExports() = startWork()

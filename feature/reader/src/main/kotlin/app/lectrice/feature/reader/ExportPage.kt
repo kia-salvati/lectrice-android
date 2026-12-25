@@ -217,7 +217,7 @@ private fun ChooseBody(state: ExportUiState, actions: ExportActions) {
         ExpandIcon(voiceOpen)
     }
     if (voiceOpen && state.voices.isNotEmpty()) {
-        VoiceRows(state.voices, state.voiceId, state.voiceSample, onPick = { actions.setVoice(it); voiceOpen = false }, onSample = actions::playSample)
+        VoiceRows(state.voices, state.voiceId, state.voiceSample, onPick = { actions.setVoice(it); voiceOpen = false }, onSample = actions::playSample, onLeave = actions::stopSample)
     }
 
     GroupHeader(stringResource(R.string.export_quality))

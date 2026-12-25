@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -228,7 +229,7 @@ private fun SoundGroup(state: ReaderUiState, actions: ReaderActions, onAudioSour
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { LectriceTextButton(stringResource(R.string.sheet_voice_download), actions::openModelSetup) }
         } else {
             state.voiceModel?.let { Text(stringResource(R.string.sheet_voice_model, it), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = LectriceTheme.type.bodyS, color = c.fg2) }
-            VoiceRows(state.voices, player?.voice?.id, state.voiceSample, onPick = { actions.setVoice(it); voiceOpen = false }, onSample = actions::playVoiceSample)
+            VoiceRows(state.voices, player?.voice?.id, state.voiceSample, onPick = { actions.setVoice(it); voiceOpen = false }, onSample = actions::playVoiceSample, onLeave = actions::stopVoiceSample)
         }
     }
     Divider(inset = 0.dp)
@@ -333,10 +334,11 @@ internal fun ExpandIcon(open: Boolean) {
 
 /**
  * File 16 §2: the current voice first, then the rest of its group, then "All N voices" expands to every voice grouped
- * by language and gender. Each row has a 48 dp sample button.
+ * by language and gender. Each row has a 48 dp sample button. [onLeave]: the list is closed, or the screen with it.
  */
 @Composable
-internal fun VoiceRows(voices: List<Voice>, selectedId: String?, sample: VoiceSampleState, onPick: (String) -> Unit, onSample: (String) -> Unit) {
+internal fun VoiceRows(voices: List<Voice>, selectedId: String?, sample: VoiceSampleState, onPick: (String) -> Unit, onSample: (String) -> Unit, onLeave: () -> Unit) {
+    DisposableEffect(Unit) { onDispose(onLeave) }
     var all by rememberSaveable { mutableStateOf(false) }
     val current = voices.firstOrNull { it.id == selectedId } ?: voices.first()
     if (all) {

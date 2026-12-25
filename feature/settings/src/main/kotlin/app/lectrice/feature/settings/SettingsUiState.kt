@@ -32,6 +32,7 @@ interface SettingsActions {
     fun setTextSize(size: TextSize)
     fun setDefaultVoice(voiceId: String)
     fun playVoiceSample(voiceId: String)
+    fun stopVoiceSample()
     fun setSpeed(speed: PlaybackSpeed)
     fun setStepBack(on: Boolean)
     fun setReadSkipped(readSkipped: Boolean)

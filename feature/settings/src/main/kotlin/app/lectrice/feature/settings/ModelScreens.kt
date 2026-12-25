@@ -23,6 +23,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -333,6 +334,7 @@ private fun DownloadBanner(download: DownloadUi, modifier: Modifier) {
 @Composable
 private fun ReadyView(state: ModelSetupUiState, actions: ModelSetupActions, onOpenPdf: () -> Unit, onLibrary: () -> Unit) {
     val c = LectriceTheme.colors
+    DisposableEffect(Unit) { onDispose(actions::stopSample) }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(start = LectriceTheme.space.l, top = WELCOME_TOP, end = LectriceTheme.space.l, bottom = BOTTOM_BUTTONS_SPACE)) {
             LectriceIcon(LectriceIcons.CheckCircle, null, tint = c.okFg, size = 48.dp)

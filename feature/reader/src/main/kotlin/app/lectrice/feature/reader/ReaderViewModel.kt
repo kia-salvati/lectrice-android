@@ -573,6 +573,8 @@ class ReaderViewModel(
 
     override fun playVoiceSample(voiceId: String) = voiceSamples.play(voiceId)
 
+    override fun stopVoiceSample() = voiceSamples.stop()
+
     override fun setReadSkipped(readSkipped: Boolean) = setReadAloud { it.copy(skippedBlocks = readSkipped) }
 
     override fun setReadFootnotes(readFootnotes: Boolean) = setReadAloud { it.copy(footnotes = readFootnotes) }

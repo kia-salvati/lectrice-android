@@ -58,6 +58,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -84,7 +85,7 @@ class Media3PlaybackController(
     private val audiobooks: AudiobookRepository,
     /** A new one for each audiobook that is played. */
     private val slicers: () -> SliceReader = { AudiobookSlicer(context) },
-) : PlaybackController {
+) : PlaybackController, WaitingBook {
     private val main = Handler(Looper.getMainLooper())
     private val params = SpeechParams()
     val readAhead = ReadAheadController(CoreReadAhead(core), settings, engine.assembled, scope, SystemClock::elapsedRealtime, ::planAgain)
@@ -114,6 +115,9 @@ class Media3PlaybackController(
     private var fileSpeedPercent = PERCENT
     private val sleep = SleepWatch(SentenceAtPlayer(), scope + Dispatchers.Main, SystemClock::elapsedRealtime) { timer -> mutable.update { it.copy(sleep = timer) } }
     private val notePause = NotePause(ReadingPlayer(), SystemClock::elapsedRealtime)
+    /** The same rule for a voice sample. */
+    private val samplePause = NotePause(ReadingPlayer(), SystemClock::elapsedRealtime)
+    private val waits = listOf(notePause, samplePause)
     private var statsJob: Job? = null
     private var controllerFuture: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
 
@@ -159,7 +163,7 @@ class Media3PlaybackController(
     override fun open(document: Document, sentenceId: Int?, play: Boolean) = onMain {
         val previous = this.document
         if (previous != null && previous.id != document.id) {
-            notePause.forget()
+            forgetWaits()
             saveNow()
             player.pause()
             player.clearMediaItems()
@@ -169,12 +173,6 @@ class Media3PlaybackController(
     }
 
     private suspend fun load(opened: Document, sentenceId: Int?, play: Boolean) {
-        val available = availableVoices()
-        val readAloud = settings.settings.value.readAloud
-        val source = settings.audioSource(opened.id)
-        val timeline = if (source == AudioSource.Audiobook) audiobooks.timeline(opened.id)?.takeIf { it.mode == AudiobookMode.Sentences } else null
-        audiobookMissing = source == AudioSource.Audiobook && timeline == null
-        sentenceAudio = timeline?.let { found ->
         val before = sentenceAudio
         loadBook(opened, sentenceId, play)
         endAudio(before)
@@ -189,6 +187,12 @@ class Media3PlaybackController(
     }
 
     private suspend fun loadBook(opened: Document, sentenceId: Int?, play: Boolean) {
+        val available = availableVoices()
+        val readAloud = settings.settings.value.readAloud
+        val source = settings.audioSource(opened.id)
+        val timeline = if (source == AudioSource.Audiobook) audiobooks.timeline(opened.id)?.takeIf { it.mode == AudiobookMode.Sentences } else null
+        audiobookMissing = source == AudioSource.Audiobook && timeline == null
+        sentenceAudio = timeline?.let { found ->
             val uri = audiobooks.links.value[opened.id]?.uri ?: return@let null
             AudiobookSlices(AudiobookPlayback(opened.id, uri, found.sentences.associateBy { it.sentenceId }), slicers())
         } ?: generated
@@ -276,7 +280,7 @@ class Media3PlaybackController(
      */
     internal fun prepareToPlay(): Boolean {
         val built = order ?: return false
-        notePause.forget()
+        forgetWaits()
         if (audiobookMissing) {
             publish()
             return false
@@ -309,7 +313,7 @@ class Media3PlaybackController(
     }
 
     override fun pause() = onMain {
-        notePause.forget()
+        forgetWaits()
         pauseNow()
     }
 
@@ -320,7 +324,10 @@ class Media3PlaybackController(
     }
 
     /** The pause button of the lock screen, the notification, a headset or a car, also while nothing plays ([SentencePlayer]). Main thread. */
-    internal fun onPausePressed() = notePause.forget()
+    internal fun onPausePressed() = forgetWaits()
+
+    /** Somebody decided about play and pause, or moved: nothing that made the book wait starts it again. */
+    private fun forgetWaits() = waits.forEach(NotePause::forget)
 
     override fun waitForNote() = onMain { notePause.onWriting() }
 
@@ -380,7 +387,7 @@ class Media3PlaybackController(
     }
 
     private fun onMoved(change: PlaceChange, from: Int, to: Int) {
-        notePause.forget()
+        forgetWaits()
         remember(change, from, to)
         if (!player.playWhenReady) saveNow()
         publish()
@@ -460,8 +467,17 @@ class Media3PlaybackController(
         }
     }
 
-    /** A voice sample was played: Play after it goes on where the book was. */
-    fun onSamplePlayed() = onMain { memory.onSoundChanged() }
+    override fun waitForSample() = onMain {
+        samplePause.onWriting()
+        // Play after it goes on where the book was.
+        memory.onSoundChanged()
+    }
+
+    override fun goOnAfterSample() = onMain { samplePause.onWritten() }
+
+    override suspend fun awaitPlay() {
+        state.first { it.isPlaying }
+    }
 
     override fun setSleepTimer(timer: SleepTimer) = onMain { sleep.set(timer) }
 
@@ -472,7 +488,7 @@ class Media3PlaybackController(
     }
 
     override fun stop() = onMain {
-        notePause.forget()
+        forgetWaits()
         saveNow()
         // Before the player's own stop, which leaves the wish to play: the next book would look as if it was playing.
         player.playWhenReady = false
@@ -482,9 +498,10 @@ class Media3PlaybackController(
         settleJob?.cancel()
         document = null
         order = null
+        val before = sentenceAudio
         sentenceAudio = generated
+        endAudio(before)
         audiobookMissing = false
-        sentenceAudio.rest()
         readAhead.onBook(null)
         mutable.value = PlaybackState()
         releaseEngine()
@@ -495,13 +512,12 @@ class Media3PlaybackController(
      * chapter that is prepared) holds the engine itself and goes on. Main thread.
      */
     internal fun onSwipedAway() {
-        notePause.forget()
+        forgetWaits()
         pauseNow()
         player.stop()
+        sentenceAudio.rest()
         controllerFuture?.let(MediaController::releaseFuture)
-        val before = sentenceAudio
         controllerFuture = null
-        endAudio(before)
         engine.unloadSoon()
     }
 
@@ -643,7 +659,7 @@ class Media3PlaybackController(
                 when (reason) {
                     Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM -> sleepStopped()
                     // Another app has the sound now, or the headset was pulled out. It is told in a pause, too.
-                    Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> notePause.forget()
+                    Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> forgetWaits()
                 }
             }
             publish()
@@ -651,9 +667,9 @@ class Media3PlaybackController(
 
         /** A phone call begins, or it is over and the player goes on by itself. */
         override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
-            if (playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS) notePause.onSoundAway()
+            if (playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS) waits.forEach(NotePause::onSoundAway)
             if (playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) return
-            if (player.playWhenReady) stepBackAfterPause() else notePause.onSoundBack()
+            if (player.playWhenReady) stepBackAfterPause() else waits.forEach(NotePause::onSoundBack)
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {

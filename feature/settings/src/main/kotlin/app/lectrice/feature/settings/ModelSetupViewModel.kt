@@ -127,6 +127,7 @@ interface ModelSetupActions {
     fun confirmDelete()
     fun dismissDialog()
     fun playSample()
+    fun stopSample()
 }
 
 interface ModelSetupNavigation {
@@ -319,6 +320,8 @@ class ModelSetupViewModel(
     override fun dismissDialog() = state.update { it.copy(dialog = null) }
 
     override fun playSample() = samples.play(Voices.DEFAULT_VOICE_ID)
+
+    override fun stopSample() = samples.stop()
 
     private companion object {
         const val SECONDS_PER_MINUTE = 60L
