@@ -92,7 +92,7 @@ class ModelInstaller(
 
     private val partsDir: File get() = File(models.root, ".download")
 
-    fun partFile(spec: ModelSpec): File = File(partsDir, "${spec.info.id}.tar.bz2.part")
+    fun partFile(spec: ModelSpec): File = File(partsDir, "${spec.downloadName}.tar.bz2.part")
 
     fun downloadedBytes(spec: ModelSpec): Long = partFile(spec).length()
 
@@ -114,7 +114,7 @@ class ModelInstaller(
 
     /** The answer about mobile data stands beside the part file, so it holds after a restart, too. */
     private fun mark(spec: ModelSpec, network: DownloadNetwork): File =
-        File(partsDir, spec.info.id + if (network == DownloadNetwork.WifiOnly) ".wifi-only" else ".any-network")
+        File(partsDir, spec.downloadName + if (network == DownloadNetwork.WifiOnly) ".wifi-only" else ".any-network")
 
     /** Null: nobody was asked. */
     fun networkChoice(spec: ModelSpec): DownloadNetwork? = DownloadNetwork.entries.firstOrNull { mark(spec, it).exists() }
@@ -129,8 +129,9 @@ class ModelInstaller(
 
     /**
      * Downloads (resuming), checks and installs. Suspends while there's no (allowed) network. Throws [LectriceError]:
-     * `StorageFull`, `ModelChecksumMismatch` (after one retry), `ModelDownloadFailed` (refused, or [MAX_FAILED_TRIES] tries
-     * without a new byte; the part file stays); any other name means the download is complete but couldn't be installed.
+     * `StorageFull`, `ModelChecksumMismatch` (the server has another file; only one that was put together from several
+     * connections is fetched a second time), `ModelDownloadFailed` (refused, or [MAX_FAILED_TRIES] tries without a new byte;
+     * the part file stays); any other name means the download is complete but couldn't be installed.
      * Cancelling keeps the part file (pause); [discard] deletes it. [network] null: the answer given before, if there is one.
      */
     suspend fun install(spec: ModelSpec, network: DownloadNetwork?) = installing.withLock { installLocked(spec, network) }
@@ -169,6 +170,9 @@ class ModelInstaller(
                 download(spec, wifiOnly)
             } catch (error: CancellationException) {
                 throw error
+            } catch (error: OtherFileException) {
+                partFile(spec).delete()
+                throw LectriceError(ErrorName.ModelChecksumMismatch, error)
             } catch (error: HttpStatusException) {
                 // The server's file ends before ours does, so the part file isn't the start of the archive.
                 if (error.status == RANGE_NOT_SATISFIABLE && partFile(spec).delete()) {
@@ -191,7 +195,8 @@ class ModelInstaller(
             progressState.update { it?.copy(bytesPerSecond = null, state = ModelInstallState.Installing) }
             if (storageErrors(spec) { checksum(partFile(spec)) } != spec.archiveSha256) {
                 partFile(spec).delete()
-                if (++mismatches >= MAX_MISMATCHES) throw LectriceError(ErrorName.ModelChecksumMismatch)
+                // A copy that came whole over one connection is what the server has, so another one would be the same.
+                if (before == 0L || ++mismatches >= MAX_MISMATCHES) throw LectriceError(ErrorName.ModelChecksumMismatch)
                 Log.w(SCOPE, "archive hash mismatch, retrying id=${spec.info.id}")
                 continue
             }
@@ -239,9 +244,13 @@ class ModelInstaller(
         }
     }
 
-    /** A kill during an import or an unpack leaves the copy and the half-unpacked folder: removed when the app starts. */
+    /**
+     * Removed when the app starts: the copy and the half-unpacked folder that a kill during an import or an unpack leaves,
+     * and parts of downloads that no model continues any more ([ModelSpec.downloadName]).
+     */
     fun removeLeftovers() {
-        synchronized(importing) { importFile.delete() }
+        val continued = ModelSpec.entries.flatMap { spec -> DownloadNetwork.entries.map { mark(spec, it) } + partFile(spec) }
+        synchronized(importing) { partsDir.listFiles()?.filterNot(continued::contains)?.forEach { it.delete() } }
         synchronized(this) {
             models.root.listFiles { file -> file.isDirectory && file.name.endsWith(UNPACKING_SUFFIX) }?.forEach { it.deleteRecursively() }
         }
@@ -288,6 +297,11 @@ class ModelInstaller(
                 ended = "status $status"
                 throw HttpStatusException(status)
             }
+            val offered = if (append) totalOf(connection.getHeaderField("Content-Range")) else connection.contentLengthLong
+            if (offered != null && offered >= 0 && offered != total) {
+                ended = "another file of $offered bytes"
+                throw OtherFileException(offered)
+            }
             if (!append) done = 0
             offset = done
             Log.i(SCOPE, "download id=${spec.info.id} from=$done status=$status length=${connection.contentLengthLong}")
@@ -325,6 +339,9 @@ class ModelInstaller(
             Log.i(SCOPE, "connection ended id=${spec.info.id} result=$ended received=${done - offset} done=$done expected=$total ms=${System.currentTimeMillis() - started}")
         }
     }
+
+    /** "bytes 5-9/20" is 20; null when the server doesn't say. */
+    private fun totalOf(contentRange: String?): Long? = contentRange?.substringAfterLast('/')?.toLongOrNull()
 
     /** Synchronized: a download and an import of the same model would share the unpacking folder. */
     @Synchronized
@@ -385,6 +402,9 @@ class ModelInstaller(
     }
 
     private class HttpStatusException(val status: Int) : IOException("HTTP $status")
+
+    /** The file at the address isn't the catalog's: known before its first byte is loaded. */
+    private class OtherFileException(bytes: Long) : IOException("the server's file has $bytes bytes")
 
     private companion object {
         const val SCOPE = "ModelDownload"

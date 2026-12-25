@@ -18,6 +18,8 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -28,13 +30,13 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 
 /**
- * Download, resume, checksum, unpack and install through real HTTP with the real Fast archive: the catalog pins its
- * hash, so no made-up file would do. Skipped unless `LECTRICE_MODEL_ARCHIVES` names the folder that holds it. `tar`
+ * Download, resume, checksum, unpack and install through real HTTP with the real archives: the catalog pins their
+ * hashes, so no made-up file would do. Skipped unless `LECTRICE_MODEL_ARCHIVES` names the folder that holds them. `tar`
  * stands in for the core's unpacker, which is an arm64 library.
  */
-class ModelDownloadOverHttpTest {
+@RunWith(Parameterized::class)
+class ModelDownloadOverHttpTest(private val spec: ModelSpec) {
     @get:Rule val folder = TemporaryFolder()
-    private val spec = ModelSpec.Fast
     private val archive = System.getenv("LECTRICE_MODEL_ARCHIVES")?.let { File(it, spec.url.substringAfterLast('/')) }
     private lateinit var server: HttpServer
     private val offsets = mutableListOf<Long>()
@@ -46,7 +48,7 @@ class ModelDownloadOverHttpTest {
 
     @Before
     fun startServer() {
-        assumeTrue("the Fast archive isn't here", archive?.isFile == true)
+        assumeTrue("the archive isn't here", archive?.isFile == true)
         server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
         server.createContext("/") { exchange ->
             exchange.responseHeaders.add("Location", "http://127.0.0.1:${server.address.port}/asset")
@@ -100,7 +102,8 @@ class ModelDownloadOverHttpTest {
     private fun untar(archive: File, spec: ModelSpec, target: File) {
         val paths = spec.keep.map { "${spec.archiveRoot}/$it" }
         val exit = ProcessBuilder(listOf("tar", "-xjf", archive.path, "-C", target.path, "--strip-components=1") + paths).inheritIO().start().waitFor()
-        check(exit == 0) { "tar failed" }
+        // Like the core, it leaves out what an archive doesn't have (sherpa-onnx's has no NOTICE); tar ends with 2 then.
+        check(exit == 0 || exit == TAR_NAME_NOT_FOUND) { "tar failed" }
     }
 
     @Test
@@ -172,7 +175,12 @@ class ModelDownloadOverHttpTest {
         assertEquals("the second install starts from the finished download", listOf(0L), offsets)
     }
 
-    private companion object {
-        const val BUFFER_BYTES = 1 shl 16
+    companion object {
+        private const val BUFFER_BYTES = 1 shl 16
+        private const val TAR_NAME_NOT_FOUND = 2
+
+        @JvmStatic
+        @Parameterized.Parameters(name = "{0}")
+        fun models() = ModelSpec.entries
     }
 }

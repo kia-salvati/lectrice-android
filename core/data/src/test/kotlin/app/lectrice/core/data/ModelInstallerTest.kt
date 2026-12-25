@@ -39,8 +39,11 @@ class ModelInstallerTest {
         override fun hasNetwork(wifiOnly: Boolean) = !(wifiOnly && onMobileData)
     }
 
-    /** Answers each request with the next of [answers] (status, body), recording the Range header asked for. */
-    private class Server(private val answers: List<Pair<Int, ByteArray>>, private val body: (ByteArray) -> InputStream = ::ByteArrayInputStream) {
+    /**
+     * Answers each request with the next of [answers] (status, body), recording the Range header asked for. [fileBytes]: the
+     * size it states for its file, if it does.
+     */
+    private class Server(private val answers: List<Pair<Int, ByteArray>>, private val fileBytes: Long? = null, private val body: (ByteArray) -> InputStream = ::ByteArrayInputStream) {
         val ranges = mutableListOf<String?>()
 
         fun connect(url: String): HttpURLConnection = object : HttpURLConnection(URL(url)) {
@@ -51,6 +54,8 @@ class ModelInstallerTest {
             }
 
             override fun getResponseCode() = answer.first
+            override fun getContentLengthLong() = fileBytes?.takeIf { answer.first == HTTP_OK } ?: -1
+            override fun getHeaderField(name: String?) = if (name == "Content-Range" && fileBytes != null) "bytes 5-${fileBytes - 1}/$fileBytes" else null
             override fun getInputStream(): InputStream = body(answer.second)
             override fun connect() = Unit
             override fun disconnect() = Unit
@@ -133,6 +138,51 @@ class ModelInstallerTest {
         assertNull(installer(Server(emptyList())).progress.value)
     }
 
+    /** What became of Full quality on 2026-10-26: 700 MB were loaded before the app gave up. */
+    @Test
+    fun `a file of another size is refused before its first byte is loaded`() = runTest {
+        for ((status, part) in listOf(HttpURLConnection.HTTP_OK to 0, HttpURLConnection.HTTP_PARTIAL to 5)) {
+            val server = Server(listOf(status to ByteArray(20)), fileBytes = spec.info.downloadBytes - 20_434) { fail("loaded"); error("unreachable") }
+            val installer = installer(server)
+            if (part > 0) installer.partFile(spec).writeBytes(ByteArray(part))
+
+            val name = failure { installer.install(spec, network = null) }
+
+            assertEquals(ErrorName.ModelChecksumMismatch, name)
+            assertEquals(1, server.ranges.size)
+            assertFalse(installer.partFile(spec).exists())
+        }
+    }
+
+    @Test
+    fun `a file of the right size is loaded from the start or goes on`() = runTest {
+        val server = Server(listOf(HttpURLConnection.HTTP_PARTIAL to ByteArray(10), HttpURLConnection.HTTP_FORBIDDEN to ByteArray(0)), fileBytes = spec.info.downloadBytes)
+        val installer = installer(server)
+        installer.partFile(spec).apply { parentFile.mkdirs() }.writeBytes(ByteArray(5))
+
+        assertEquals(ErrorName.ModelDownloadFailed, failure { installer.install(spec, network = null) })
+
+        assertEquals(listOf("bytes=5-", "bytes=15-"), server.ranges)
+        assertEquals(15L, installer.downloadedBytes(spec))
+    }
+
+    /** Versions before 0.2.1 took Full quality from an address whose file was replaced: that part doesn't fit the new one. */
+    @Test
+    fun `a part of Full quality from its old address is never continued, and is removed with its yes to mobile data`() = runTest {
+        val downloads = folder.root.resolve("models/.download").apply { mkdirs() }
+        downloads.resolve("kokoro-en-v1_0-fp32.tar.bz2.part").writeBytes(ByteArray(5))
+        downloads.resolve("kokoro-en-v1_0-fp32.any-network").createNewFile()
+        val server = Server(listOf(HttpURLConnection.HTTP_FORBIDDEN to ByteArray(0)))
+        val installer = installer(server)
+
+        assertEquals(null to null, installer.progress.value to installer.networkChoice(ModelSpec.Full))
+        failure { installer.install(ModelSpec.Full, network = null) }
+        assertEquals(listOf<String?>(null), server.ranges)
+
+        installer.removeLeftovers()
+        assertEquals(emptyList<String>(), downloads.list()?.toList())
+    }
+
     @Test
     fun `a server whose file ends before the part file is asked from the start again`() = runTest {
         val server = Server(listOf(416 to ByteArray(0), HttpURLConnection.HTTP_OK to ByteArray(20)))
@@ -165,7 +215,7 @@ class ModelInstallerTest {
 
     @Test
     fun `at the full size the download is complete although the connection stays open`() = runTest {
-        // Right size, wrong bytes: the checksum refuses both copies, and no state in between says that a try failed.
+        // Right size, wrong bytes: the checksum refuses it, and no state in between says that a try failed.
         val server = Server(listOf(HttpURLConnection.HTTP_OK to ByteArray(0))) { HeldOpen(spec.info.downloadBytes) }
         val installer = installer(server)
         val states = mutableListOf<ModelInstallState>()
@@ -176,10 +226,10 @@ class ModelInstallerTest {
         watching.cancel()
 
         assertEquals(ErrorName.ModelChecksumMismatch, name)
-        assertEquals(listOf(null, null), server.ranges)
+        assertEquals("the server has nothing better, so it is loaded once", listOf<String?>(null), server.ranges)
         val downloading = states.filterIsInstance<ModelInstallState.Downloading>()
         assertFalse(downloading.any { it.retryingSoon || it.doneBytes == it.totalBytes })
-        assertEquals("checking shows after each copy", ModelInstallState.Installing, states.last())
+        assertEquals("checking shows after the last byte", ModelInstallState.Installing, states.last())
     }
 
     @Test

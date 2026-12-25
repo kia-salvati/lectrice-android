@@ -215,7 +215,7 @@
     <string name="download_meanwhile">Meanwhile, open a PDF</string>
     <string name="download_waiting_network">Waiting for a network. The download continues on its own.</string>
     <string name="download_waiting_wifi">Waiting for Wi-Fi. The download starts by itself when you connect.</string>
-    <string name="download_damaged">The download was damaged, so Lectrice stopped. Check your connection and try again.</string>
+    <string name="download_damaged">The file from the server isn’t the one this version of Lectrice expects, so it wasn’t installed. Look for a newer version of Lectrice, or pick another voice model.</string>
     <string name="download_failed">The download stopped: the connection broke off, or the server didn’t send the file. What was loaded is kept, so “Try again” goes on from there.</string>
     <string name="download_install_failed">The download is complete, but installing the voice failed. Try again; it won’t be downloaded again.</string>
     <string name="download_retrying_soon">The download got stuck, or the connection or the server has a problem. Lectrice tries again by itself.</string>

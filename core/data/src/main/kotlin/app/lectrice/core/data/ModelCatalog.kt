@@ -16,6 +16,11 @@ enum class ModelSpec(
     /** The folder at the top of the archive. */
     val archiveRoot: String,
     val modelFile: String,
+    /**
+     * Names what is kept of an unfinished download. A new name goes with every new [url]: a part of another server's file
+     * must not be continued here.
+     */
+    val downloadName: String = info.id,
 ) {
     Fast(
         VoiceModelInfo(
@@ -47,10 +52,12 @@ enum class ModelSpec(
             installedBytes = 384_089_462,
         ),
         KokoroVariant.FP32,
-        "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_0.tar.bz2",
+        "https://github.com/kia-salvati/lectrice/releases/download/model-kokoro-full-quality-v1/kokoro-multi-lang-v1_0.tar.bz2",
         "c5f7e2d2caf082bc1d20fb70334a61d99d20b484500aad32e7cf84c128ea3298",
         "kokoro-multi-lang-v1_0",
         "model.onnx",
+        // Until 0.2.0 it came from sherpa-onnx, whose file was replaced.
+        downloadName = "kokoro-en-v1_0-fp32-own-copy",
     ),
     Small(
         VoiceModelInfo(
