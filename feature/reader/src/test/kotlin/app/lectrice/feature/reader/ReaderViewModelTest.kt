@@ -39,6 +39,7 @@ import app.lectrice.core.model.VoiceAvailability
 import app.lectrice.core.model.VoiceSamplePlayer
 import app.lectrice.core.model.VoiceSampleState
 import app.lectrice.core.model.VoiceState
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -106,6 +107,51 @@ class ReaderViewModelTest {
 
         assertTrue(model.uiState.value.content is ReaderContent.Ready)
         assertEquals(document.id to 0, playback.opened)
+    }
+
+    /** The player holds the book before until this one is loaded, for a minute when it is updated first. */
+    @Test
+    fun `Play while the book loads is for this book, as soon as it is there`() = runTest(dispatcher) {
+        playback.state.value = PlaybackState(documentId = "before", currentSentenceId = 2)
+        val library = WaitingLibrary(document)
+        val model = viewModel(library)
+
+        model.playPause()
+        advanceUntilIdle()
+        assertEquals(0 to 0, playback.toggles to playback.plays)
+
+        library.isReady.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(document.id to 0, playback.opened)
+        assertEquals(1, playback.plays)
+        model.playPause()
+        assertEquals("from then on it is the usual button", 1, playback.toggles)
+    }
+
+    @Test
+    fun `a book that can't be opened doesn't start the one before`() = runTest(dispatcher) {
+        playback.state.value = PlaybackState(documentId = "before", currentSentenceId = 2)
+        val model = viewModel(FakeLibrary(document, failure = ErrorName.Internal))
+
+        model.playPause()
+        advanceUntilIdle()
+
+        assertEquals(0 to 0, playback.toggles to playback.plays)
+    }
+
+    @Test
+    fun `moving in the text doesn't move the book before`() = runTest(dispatcher) {
+        playback.state.value = PlaybackState(documentId = "before", currentSentenceId = 2)
+        playback.isSlow = true
+        val model = viewModel()
+        assertTrue(model.uiState.value.content is ReaderContent.Ready)
+
+        model.playFrom(3)
+        model.next()
+        model.previous()
+        model.goBack()
+
+        assertEquals(listOf(null, 0, 0, 0), listOf(playback.jumpedTo, playback.steps, playback.backs, playback.plays))
     }
 
     @Test
@@ -438,6 +484,10 @@ private class OpeningPlayback : PlaybackControllerFake() {
     var backs = 0
     var jumpedTo: Int? = null
     var plays = 0
+    var toggles = 0
+    var steps = 0
+    /** It still loads the book it was given. */
+    var isSlow = false
     /** What it was told about a note. */
     val noted = mutableListOf<String>()
 
@@ -469,12 +519,25 @@ private class OpeningPlayback : PlaybackControllerFake() {
         plays++
     }
 
+    override fun togglePlayPause() {
+        toggles++
+    }
+
+    override fun next() {
+        steps++
+    }
+
+    override fun previous() {
+        steps++
+    }
+
     override fun goBack() {
         backs++
     }
 
     override fun open(document: Document, sentenceId: Int?, play: Boolean) {
         opened = document.id to sentenceId
+        if (isSlow) return
         state.value = PlaybackState(documentId = document.id, currentSentenceId = sentenceId)
     }
 
@@ -516,6 +579,15 @@ private class FakeLibrary(private val document: Document, private val failure: E
     override suspend fun clearDocumentAudio(documentId: String) = 0L
     override suspend fun storageUsage() = StorageUsage(1, 0, 0, 0, 0, 0, 0, emptyList())
     override suspend fun clearAudioCache() = 0L
+}
+
+private class WaitingLibrary(private val document: Document) : LibraryRepository by FakeLibrary(document) {
+    val isReady = CompletableDeferred<Unit>()
+
+    override suspend fun getDocument(documentId: String, markOpened: Boolean): Document {
+        isReady.await()
+        return document
+    }
 }
 
 private class FakePrepares : PrepareController {

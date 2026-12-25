@@ -112,6 +112,11 @@ class ReaderViewModel(
         onProblem = { problem -> state.update { it.copy(message = problem) } },
         onClosed = playback::goOnAfterNote,
     )
+    /** The player holds the book before until this one is loaded: until then nothing that is pressed here may reach it. */
+    private val isInPlayer: Boolean get() = playback.state.value.documentId == documentId
+
+    /** Play was pressed before that. */
+    private var playsWhenLoaded = false
     private val finder = BookFinder(documentId, bookSearch, viewModelScope)
     private val pages = PageLoader(pageRepository, documentId, viewModelScope)
 
@@ -211,6 +216,10 @@ class ReaderViewModel(
         val opened = document ?: return
         val currentOrder = order ?: return
         if (playing.documentId != documentId) return
+        if (playsWhenLoaded) {
+            playsWhenLoaded = false
+            orSayAudiobookMissing(playback::play)
+        }
         val sentenceId = playing.currentSentenceId ?: return
         val rate = playing.speed.rate
         val labels = PlaceLabels.of(opened, currentOrder, sentenceId, rate, pageLabels)
@@ -406,11 +415,17 @@ class ReaderViewModel(
         is SleepTimer.Minutes -> "Stops at " + TIME.format(Instant.ofEpochMilli(clockMs() + timer.remainingMs).atZone(ZoneId.systemDefault()))
     }
 
-    override fun playPause() = orSayAudiobookMissing(playback::togglePlayPause)
+    override fun playPause() {
+        if (isInPlayer) orSayAudiobookMissing(playback::togglePlayPause) else playsWhenLoaded = true
+    }
 
-    override fun next() = playback.next()
+    override fun next() {
+        if (isInPlayer) playback.next()
+    }
 
-    override fun previous() = playback.previous()
+    override fun previous() {
+        if (isInPlayer) playback.previous()
+    }
 
     override fun nextSection() {
         val opened = document ?: return
@@ -429,6 +444,7 @@ class ReaderViewModel(
     override fun jumpToSentence(sentenceId: Int) = jump(order?.resolvePlayable(sentenceId) ?: sentenceId)
 
     override fun playFrom(sentenceId: Int) {
+        if (!isInPlayer) return
         jumpToSentence(sentenceId)
         orSayAudiobookMissing(playback::play)
     }
@@ -495,6 +511,7 @@ class ReaderViewModel(
 
     override fun goToPlace(sentenceId: Int) {
         val currentOrder = order ?: return
+        if (!isInPlayer) return
         val blockIndex = currentOrder.blockIndexOf(sentenceId)
         if (currentOrder.contains(sentenceId) || blockIndex == null) return jumpToSentence(sentenceId)
         currentOrder.resolvePlayable(sentenceId)?.let(playback::jumpTo)
@@ -510,6 +527,7 @@ class ReaderViewModel(
     override fun looked() = state.update { it.copy(lookAt = null) }
 
     override fun goBack() {
+        if (!isInPlayer) return
         playback.goBack()
         follow()
     }
@@ -524,6 +542,7 @@ class ReaderViewModel(
     }
 
     private fun jump(sentenceId: Int) {
+        if (!isInPlayer) return
         playback.jumpTo(sentenceId)
         follow()
     }
