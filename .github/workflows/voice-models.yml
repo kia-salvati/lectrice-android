@@ -1,0 +1,34 @@
+# Checks that the voice models the app offers can still be downloaded and are the files it expects: address, size and
+# SHA-256 every day, a whole download every Monday. It reads the app's own list (ModelCatalog.kt). A red run means that
+# people can't install a voice.
+name: Voice models can be downloaded
+
+on:
+  schedule:
+    - cron: '17 5 * * *'
+    - cron: '47 5 * * 1'
+  workflow_dispatch:
+    inputs:
+      download:
+        description: Download every model whole and check it
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Address, size and the checksum GitHub states
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: scripts/check-model-links.sh
+      - name: The whole files
+        if: ${{ !cancelled() && (inputs.download || github.event.schedule == '47 5 * * 1') }}
+        run: scripts/check-model-links.sh --download
