@@ -1,0 +1,63 @@
+# Tests the app and builds its APK without a signature. The key isn't on GitHub: scripts/sign-release.sh signs the APK on the maintainer's
+# computer. The file is kept as a workflow artifact; nothing is released from here. Step by step: docs/android-release.md.
+name: Android release file
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+        working-directory: lectrice-android
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: lectrice-android
+      - name: Check that the version, the tag and the core agree, and fetch the core for its shared cases
+        env:
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: scripts/check-release-pins.sh "$RELEASE_TAG" "$GITHUB_WORKSPACE/lectrice"
+      - name: Install the build tools
+        run: scripts/setup-android-builder.sh
+      - name: Test the bridge to the core
+        env:
+          SHERPA_ONNX_ARCHIVE_DIR: ${{ runner.temp }}/host-libs
+          LECTRICE_PDFIUM: ${{ runner.temp }}/host-libs/libpdfium.so
+        run: |
+          scripts/fetch-host-libs.sh "$SHERPA_ONNX_ARCHIVE_DIR"
+          cargo fmt --check
+          cargo clippy --locked -p lectrice-ffi --all-targets -- -D warnings
+          cargo test --locked -p lectrice-ffi
+          cargo test --locked -p lectrice-ffi --test pdf_worker -- --ignored
+      - name: Test the app
+        run: ./gradlew --no-daemon testDebugUnitTest
+      - name: Look for faults (lint)
+        run: ./gradlew --no-daemon lintDebug
+      - name: Build the APK without a signature
+        run: ./gradlew --no-daemon :app:assembleRelease -Plectrice.unsignedRelease=true
+      - name: Check that the list of licenses is of this state
+        run: |
+          node scripts/licenses.mjs
+          git diff --exit-code
+      - name: Collect
+        run: |
+          version="$(sed -n 's/^lectrice\.versionName=//p' gradle.properties)"
+          mkdir release
+          cp app/build/outputs/apk/release/app-release-unsigned.apk "release/Lectrice-$version-unsigned.apk"
+          unzip -p release/*.apk META-INF/version-control-info.textproto
+          cd release && sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lectrice-android-unsigned
+          path: lectrice-android/release/
+          if-no-files-found: error
