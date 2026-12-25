@@ -12,6 +12,7 @@ import app.lectrice.core.data.ModelSpec
 import app.lectrice.core.model.DownloadNetwork
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.ExportStatus
+import app.lectrice.core.model.ImportQueue
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.ModelInstallState
 import app.lectrice.core.model.PauseReason
@@ -26,11 +27,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
- * The app-wide owner of long work (model download, exports): what the screens start, pause and watch, and what keeps
+ * The app-wide owner of long work (model download, exports, imports): what the screens start, pause and watch, and what keeps
  * [BackgroundWorkService] in the foreground while it runs (Samsung throttles background work 4–8×, spike S7).
  */
 class WorkCenter(
@@ -38,6 +42,7 @@ class WorkCenter(
     val installer: ModelInstaller,
     val exports: CoreExportRepository,
     val prepare: PrepareCenter,
+    private val imports: ImportQueue,
     private val engine: EngineHost,
     private val playback: PlaybackController,
     private val settings: SettingsStore,
@@ -54,6 +59,8 @@ class WorkCenter(
         scope.launch { engine.followDownload(installer.progress) }
         scope.launch { engine.state.collect { prepare.showWhatIsMissing() } }
         scope.launch { engine.voiceChanges.drop(1).collect { goOnWithVoice() } }
+        // The app is in front when a file is picked, so the service may start. It outlives a swipe; the app alone doesn't.
+        scope.launch { imports.jobs.map { it.isNotEmpty() }.distinctUntilChanged().filter { it }.collect { startService() } }
     }
     private val downloadError = MutableStateFlow<ErrorName?>(null)
     val lastDownloadError: StateFlow<ErrorName?> = downloadError.asStateFlow()
@@ -105,10 +112,12 @@ class WorkCenter(
 
     val isDownloading: Boolean get() = downloadJob?.isActive == true
 
+    val isImporting: Boolean get() = imports.jobs.value.isNotEmpty()
+
     /** Exports that still have work the service should run now. */
     fun hasRunnableExport(): Boolean = exports.exports.value.any { it.status == ExportStatus.Queued || it.status == ExportStatus.Running }
 
-    fun hasWork(): Boolean = isDownloading || hasRunnableExport() || prepare.hasWork()
+    fun hasWork(): Boolean = isDownloading || isImporting || hasRunnableExport() || prepare.hasWork()
 
     /** After a start, a resume, or when the app comes to the foreground (the 6-hour budget resets then). */
     fun onExportsChanged() {

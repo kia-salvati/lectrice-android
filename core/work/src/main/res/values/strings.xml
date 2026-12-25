@@ -10,6 +10,7 @@
     <string name="work_export_failed">The export stopped · %1$s</string>
     <string name="work_export_paused">Export paused · %1$s</string>
     <string name="work_voice_ready">The voice is ready</string>
+    <string name="work_importing">Adding a PDF</string>
     <string name="work_preparing">Getting ready…</string>
     <string name="work_pause">Pause</string>
     <string name="work_cancel">Cancel</string>

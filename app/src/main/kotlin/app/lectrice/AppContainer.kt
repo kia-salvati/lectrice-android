@@ -102,9 +102,9 @@ class AppContainer(context: Context, debug: Boolean) {
     val installer = ModelInstaller(models, AndroidInstallerDevice(appContext), modelConnection(appContext))
     val exports = CoreExportRepository(appContext, core, core.dataDir, engine)
     val prepare = PrepareCenter(PreferencesPrepareStore(appContext), CorePrepareJobs(core), Charger(appContext)::isCharging, engine::canLoad, scope)
-    val work = WorkCenter(appContext, installer, exports, prepare, engine, playback, settings, scope)
-    val voiceModels: VoiceModelRepository = AndroidVoiceModels(appContext, models, installer, work, engine, settings, playback, { media3.modelChanged() }, scope)
     val imports = ImportQueue(library, scope)
+    val work = WorkCenter(appContext, installer, exports, prepare, imports, engine, playback, settings, scope)
+    val voiceModels: VoiceModelRepository = AndroidVoiceModels(appContext, models, installer, work, engine, settings, playback, { media3.modelChanged() }, scope)
     val removal = RemovalController(library, playback, settings, scope) { documentId ->
         prepare.cancel(documentId)
         scope.launch { audiobooks.unlink(documentId) }

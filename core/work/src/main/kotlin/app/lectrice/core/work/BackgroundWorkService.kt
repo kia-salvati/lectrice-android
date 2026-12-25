@@ -42,8 +42,8 @@ interface WorkHost {
 }
 
 /**
- * Keeps the process in the foreground while a model downloads or an export runs (spike S7: Samsung throttles background
- * work 4–8×). Type `dataSync` for downloads, `mediaProcessing` (API 35+) for exports. The core does the work on its own
+ * Keeps the process in the foreground while a model downloads, a PDF is added or an export runs (spike S7: Samsung throttles
+ * background work 4–8×). Type `dataSync` for downloads and imports, `mediaProcessing` (API 35+) for exports. The core does the work on its own
  * threads; this loop watches it, picks the engine an export needs when nobody listens, pauses exports for heat and
  * battery, updates the notification, and stops when there's nothing left.
  */
@@ -187,7 +187,7 @@ class BackgroundWorkService : Service() {
 
     private fun goForeground(notification: Notification) {
         val type = when {
-            host.workCenter.isDownloading -> ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            host.workCenter.isDownloading || host.workCenter.isImporting -> ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
             else -> ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
         }
@@ -225,6 +225,8 @@ class BackgroundWorkService : Service() {
                 .setProgress(PERCENT, export.percent, false)
                 .addAction(0, getString(R.string.work_pause), action(ACTION_PAUSE_EXPORT, export.id))
                 .addAction(0, getString(R.string.work_cancel), action(ACTION_CANCEL_EXPORT, export.id))
+            // Without the file's name: a notification can be read by others.
+            center.isImporting -> builder.setContentTitle(getString(R.string.work_importing)).setProgress(0, 0, true)
             else -> builder.setContentTitle(getString(R.string.work_preparing))
         }
         return builder.build()
