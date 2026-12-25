@@ -10,6 +10,8 @@ jna = "5.19.1"
 coroutines = "1.11.0"
 lifecycle = "2.10.0"
 junit = "4.13.2"
+robolectric = "4.18.1"
+androidAll = "16-robolectric-13921718-2-i7"
 compileSdk = "37"
 targetSdk = "36"
 minSdk = "29"
@@ -34,6 +36,10 @@ lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-com
 lifecycle-process = { module = "androidx.lifecycle:lifecycle-process", version.ref = "lifecycle" }
 media3-session = { module = "androidx.media3:media3-session", version.ref = "media3" }
 junit = { module = "junit:junit", version.ref = "junit" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+android-all = { module = "org.robolectric:android-all-instrumented", version.ref = "androidAll" }
+compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
+compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

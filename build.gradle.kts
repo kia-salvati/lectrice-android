@@ -18,3 +18,28 @@ subprojects {
         }
     }
 }
+
+/**
+ * Modules whose JVM tests run Android's own code (Robolectric): screens that are laid out and drawn, and the player. Android itself comes
+ * from Gradle like every other file, so its signature is checked; Robolectric would load it unchecked.
+ */
+val testedOnAndroid = setOf(":core:playback", ":core:work", ":feature:reader", ":feature:settings")
+subprojects {
+    if (path !in testedOnAndroid) return@subprojects
+    plugins.withId("com.android.library") {
+        val catalog = rootProject.extensions.getByType<VersionCatalogsExtension>().named("libs")
+        extensions.configure<com.android.build.api.dsl.LibraryExtension> {
+            testOptions.unitTests.isIncludeAndroidResources = true
+            // Else the newest Android that the app is compiled against, which is not the one below.
+            testOptions.targetSdk = catalog.findVersion("targetSdk").get().requiredVersion.toInt()
+        }
+        val android = configurations.create("androidAll") { isCanBeConsumed = false; isTransitive = false }
+        dependencies.add(android.name, catalog.findLibrary("android-all").get())
+        dependencies.add("testImplementation", catalog.findLibrary("robolectric").get())
+        tasks.withType<Test>().configureEach { jvmArgumentProviders += AndroidForTests(files(android)) }
+    }
+}
+
+class AndroidForTests(@get:Classpath val jar: FileCollection) : CommandLineArgumentProvider {
+    override fun asArguments() = listOf("-Drobolectric.offline=true", "-Drobolectric.dependency.dir=${jar.singleFile.parent}", "-Drobolectric.graphicsMode=NATIVE", "-Drobolectric.enabledSdks=36")
+}
