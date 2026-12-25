@@ -571,3 +571,67 @@ and changing it would mean another core. The report after the restore says that 
 - **P15-3:** 52 letters in 7.6 s and 78 in 3.8 s, each followed by a force-stop: the last 1.5 and 1.6 s were missing. On the build before, none of the 52 letters was kept.
 
 Gates: 436 JVM tests, lint (0 errors) in every module touched, `check-transfer-rules.sh`. No Rust was touched, here or in the core.
+
+## Paused and closed: work that went on (2026-12-25)
+
+**The question:** "when I just pause the reading and close the app, does the background work that tries to create 10 min ahead still work?" Yes, it did. The rule since then: paused and the app left, swiped away or ended, no speech is
+made ahead any more. What somebody started goes on: reading aloud with the screen off or another app in front, exports, a chapter that is prepared, downloads.
+
+| Case | Before | Now |
+|---|---|---|
+| Paused, then home, another app, the library and home, screen off | 60 s more on four cores | nothing more is planned. The player still fills its own buffer (at most 15 s of speech) |
+| Paused, then swiped away | the same; the media service with its notification stayed for up to 10 minutes, the voice (about 600 MB) for 5 | stops, service and notification go at once, the voice after 3 s |
+| Paused while the voice gets ready or catches up, or during a call; a voice that fails | **no end:** all 10 minutes were made (30 with a computer), and the voice was never let go | like every pause |
+| Paused with the app open; a headset pulled out | 60 s | 60 s, on purpose (below) |
+| A call that goes on | the whole call long | 60 s; the reading goes on after the call |
+| Sleep timer; end of the book | stops at once; nothing left to make | the same |
+| A book that was only opened, with a computer paired | the link and the search for the computer stayed while the process lived | end when the app is left |
+| A chapter prepared on the computer, the book paused | the computer also went on with the listener's 30 minutes | only the chapter |
+| A voice sample, a jump or another book while paused | the voice was loaded and stayed without limit | it goes after 5 minutes |
+| An audiobook file as the source | no voice, no read-ahead | the same |
+| Wake lock | only while it plays | the same |
+
+**Causes**
+1. The governor didn't know whether the app is on the screen. Now it does (`isAppInFront`).
+2. The player only told `isPlaying`, which doesn't change when somebody pauses while it waits for speech. `ReadingWatch` tells each change: under way, interrupted by a call, stopped.
+3. A request for speech that was on its way when the read-ahead was stopped planned it again. The stop is repeated after such a request (`ReadAheadController.speak`).
+4. The 5 minutes until the voice is unloaded only started when somebody let it go, not after a load that nobody held.
+5. Swiped away, the media service asked to stop, but the app's own controller kept it bound, and Media3 kept it in the foreground (seen on the phone).
+6. `stop()` (a book is removed while it plays) left the wish to play in the player, so the next book counted as playing.
+
+1 to 4 have tests that failed first. 5 and 6 are in code that needs Android: seen on the phone, before and after.
+
+**Why a minute with the app open.** It makes 1 to 3 minutes of reserve, and never the whole 10. After coming back Play starts at once from the player's buffer, and the next minutes are planned again at that moment, not only when the buffer runs low.
+
+**Depends on it, looked at:** an export or "Prepare" runs in the work service, which holds the voice, also while it is still being loaded. One that is asked for with the last touch before the swipe holds it a moment later: that is what the 3 seconds are for.
+A download needs no voice. "Prepare" on the computer keeps the link, now also between the request and the start (`PrepareCenter.needsHelper`).
+
+**Also fixed**
+- Play while a book opens or is updated went to the player, which still held the book before, and started that one: it was the only button of the pill that wasn't disabled. Now it is for this book. The button shows that it waits, a second press or leaving
+  the reader takes it back. Taps in the text, next, previous and Back don't reach the book before either.
+- `stop_read_ahead failed: SpeechEngineUnavailable` after a start: harmless, because the plan and its queue go with the voice. Stopping without a voice is no failure any more.
+- The search for computers on the pairing page ended only with the page; now it also ends when the app is left. A computer that is lost while nobody listens no longer makes the phone load its own voice. (Both from the code, no computer was paired.)
+
+**Looked at and fine:** page pictures and the search in a book end with their screen. Pictures that an import had to leave out are drawn for 60 s at most, three times per book. Updating a book ends when the reader is left. The new-phone file is written once, a
+second after leaving. A download without a network looks every 3 s, with its notification.
+
+**Measured on the Galaxy S10+** (debug app, invented book, on the charger, volume 0; the core as published in 0.5.0, so the phone's fix works alone)
+
+| After the pause | Build of round 16 | Now |
+|---|---|---|
+| Home | 240 s of processor time in 64 s, 14 new clips, then quiet | 26 and 37 s, 2 and 3 clips, quiet within about 20 s |
+| Swiped away | 237 s, 14 clips; service in the foreground and 614 MB to the end of the measurement | 6 and 15 s, 1 clip (the one being made); no service from the first look on, the voice gone after 4 s, 318 and 341 MB |
+| While the voice gets ready, then home | 832 s and 46 clips in 214 s, and no end in sight | 62 to 103 s, 5 or 6 clips, quiet within 20 to 40 s; 4½ hours later still the same 6 clips, no service, 237 MB |
+| Plays on behind the home screen | not measured | 350 s, 25 clips in 87 s: goes on as it should |
+| Home for 20 s, back, Play | not measured | plays after 0.2 to 0.3 s; 13 new clips in 45 s |
+
+- **An export under way, the book paused, the app swiped away:** went on to 16 of 16 sentences in 15 minutes with its notification and wrote the file; its service ended by itself, and the voice went five minutes later to the second (976 MB, then 417).
+- **Play while a book is updated,** with another book in the player: that one stays paused, and the new book plays when it is there (24 s). Two presses: the button waits, then doesn't, and the book stays paused.
+- **A playing book removed, another one opened:** the build of round 16 showed "Pause" for it; now it shows "Play".
+
+**Not checked on the phone:** the screen off (nobody may lock it; it takes the same way as home), a real call, a headset, a paired computer.
+
+**For the next version:** an import has no notification of its own, so Android may end it when the app is left or swiped away. A sample that is still being made is played even if the app was left meanwhile. The decoder of an audiobook file stays open while the
+process lives. The player's own buffer could stop at the current sentence. Another app that borrows the sound for hours keeps the player awake.
+
+Gates: 475 JVM tests, `lectrice-ffi` tests (27; 7 need a voice model or PDFs and were left out), clippy, fmt, lint (0 errors) in every module touched.

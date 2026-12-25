@@ -249,6 +249,8 @@ data class ReaderUiState(
     /** Bumped on every jump the reader should follow (tap, chapter, section, slider, back to current): turns follow-scroll on. */
     val followRequest: Int = 0,
     val player: PlayerInfo? = null,
+    /** The book was opened with Play, or Play was pressed before the player has it. The next press takes it back. */
+    val playsWhenLoaded: Boolean = false,
     val listen: ListenInfo? = null,
     val voices: List<Voice> = emptyList(),
     /** The voice model in use: "Fast · Kokoro 82M v1.0"; null while none is installed. */

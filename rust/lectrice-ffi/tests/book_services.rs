@@ -122,6 +122,16 @@ fn a_place_that_was_heard_keeps_its_time_and_a_move_takes_it_away() {
     assert_eq!((moved.last_sentence_id, moved.listened_at_epoch_ms), (Some(3), None));
 }
 
+/// After a start, and after five quiet minutes, no engine is loaded.
+#[test]
+fn without_an_engine_there_is_no_read_ahead_to_stop() {
+    let core = phone(true);
+
+    assert_eq!(core.stop_read_ahead(book_id()).unwrap(), 0);
+    assert_eq!(core.stop_all_read_ahead().unwrap(), 0);
+    assert_eq!(error_of(core.stop_read_ahead("no book".into())), "DocumentNotFound");
+}
+
 fn meta_opened_at(epoch_s: i64) -> DocumentMeta {
     DocumentMeta::added(Timestamp::from_timestamp(epoch_s, 0).unwrap())
 }

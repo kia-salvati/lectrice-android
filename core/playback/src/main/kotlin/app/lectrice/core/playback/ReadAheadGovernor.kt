@@ -9,8 +9,9 @@ enum class Heat { None, Severe, Critical }
 /** Everything the governor looks at. Times are in ms on one clock. */
 data class GovernorInputs(
     val hasBook: Boolean,
-    val playing: Boolean,
-    /** When playback last paused; null while playing. */
+    val reading: Reading,
+    val isAppInFront: Boolean,
+    /** When the reading last paused or was interrupted; null while it is under way. */
     val pausedSinceMs: Long?,
     val sleepTimerFired: Boolean,
     val lowMemoryWhileStopped: Boolean,
@@ -32,15 +33,18 @@ object ReadAheadGovernor {
     data class Decision(val mode: AheadMode, val reason: String)
 
     fun decide(input: GovernorInputs): Decision {
-        val pausedLong = !input.playing && input.pausedSinceMs != null && input.nowMs - input.pausedSinceMs >= PAUSE_STOP_MS
+        val isUnderWay = input.reading == Reading.UnderWay
+        val pausedLong = !isUnderWay && input.pausedSinceMs != null && input.nowMs - input.pausedSinceMs >= PAUSE_STOP_MS
         val batteryLimited = input.batterySaver || input.batteryLowNotCharging
         return when {
             !input.hasBook -> Decision(AheadMode.Off, "no_book")
             input.sleepTimerFired -> Decision(AheadMode.Off, "sleep_timer")
             input.lowMemoryWhileStopped -> Decision(AheadMode.Off, "low_memory")
             input.heat == Heat.Critical -> Decision(AheadMode.Off, "thermal_critical")
+            // Nobody waits for it any more. With the app open a short pause still fills the reserve, and after a call the reading goes on by itself.
+            input.reading == Reading.Stopped && !input.isAppInFront -> Decision(AheadMode.Off, "app_left")
             pausedLong -> Decision(AheadMode.Off, "paused_60s")
-            batteryLimited && !input.playing -> Decision(AheadMode.Off, "battery")
+            batteryLimited && !isUnderWay -> Decision(AheadMode.Off, "battery")
             input.heat == Heat.Severe -> Decision(AheadMode.Reduced, "thermal_severe")
             batteryLimited -> Decision(AheadMode.Reduced, "battery")
             else -> Decision(AheadMode.Full, "normal")

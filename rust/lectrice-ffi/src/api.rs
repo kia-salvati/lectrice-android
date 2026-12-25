@@ -297,15 +297,17 @@ impl LectriceCore {
         Ok(self.services().library.clear_audio_cache.run(&self.context(), ())?.into())
     }
 
-    /// Stops planning ahead for one book (paused for a minute, sleep timer, book removed). Returns the jobs dropped.
+    /// Stops planning ahead for one book (paused for a minute, sleep timer, book removed). Returns the jobs dropped: none
+    /// without an engine, whose plan and queue went with it.
     pub fn stop_read_ahead(&self, document_id: String) -> CoreResult<u32> {
-        let dropped = self.services().speech()?.stop_read_ahead.run(&self.context(), DocumentId::parse(&document_id)?)?;
-        Ok(u32::try_from(dropped).unwrap_or(u32::MAX))
+        let id = DocumentId::parse(&document_id)?;
+        let Ok(speech) = self.services().speech() else { return Ok(0) };
+        Ok(u32::try_from(speech.stop_read_ahead.run(&self.context(), id)?).unwrap_or(u32::MAX))
     }
 
     pub fn stop_all_read_ahead(&self) -> CoreResult<u32> {
-        let dropped = self.services().speech()?.stop_all_read_ahead.run(&self.context(), ())?;
-        Ok(u32::try_from(dropped).unwrap_or(u32::MAX))
+        let Ok(speech) = self.services().speech() else { return Ok(0) };
+        Ok(u32::try_from(speech.stop_all_read_ahead.run(&self.context(), ())?).unwrap_or(u32::MAX))
     }
 
     /// The governor's Full (the setting) or Reduced (2) listening-minutes.

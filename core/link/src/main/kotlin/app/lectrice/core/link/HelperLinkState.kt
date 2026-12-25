@@ -43,6 +43,9 @@ internal object HelperLinkState {
         else -> previous
     }
 
+    /** Looking for computers on the Wi-Fi costs battery: for the link, or while somebody sees the list to pair from. */
+    fun looksForComputers(isRunning: Boolean, isPairing: Boolean, isAppInFront: Boolean): Boolean = isRunning || (isPairing && isAppInFront)
+
     /** Went from making audio to not reachable: the phone must get ready to take over (file 24 §3.6). */
     fun lostNow(before: HelperLink, after: HelperLink): Boolean = before.makesAudio && !after.makesAudio && after != HelperLink.Off
 }

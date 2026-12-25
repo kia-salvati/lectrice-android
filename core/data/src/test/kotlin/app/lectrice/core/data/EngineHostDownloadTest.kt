@@ -1,11 +1,7 @@
 package app.lectrice.core.data
 
-import android.content.ContextWrapper
-import app.lectrice.core.model.AppSettings
-import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.ModelInstallState
-import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.VoiceState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,7 +26,7 @@ class EngineHostDownloadTest {
     private val models by lazy { ModelStore(folder.root) }
 
     private fun TestScope.host(): EngineHost {
-        val host = EngineHost(RustCore(ContextWrapper(null), debug = false), models, EngineFactory(models), NoSettings, backgroundScope) { null }
+        val host = EngineHost(FakeEngine(), models, EngineFactory(models), NoSettings, backgroundScope) { null }
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { host.followDownload(progress) }
         return host
     }
@@ -116,15 +112,5 @@ class EngineHostDownloadTest {
         host.modelChanged()
         assertTrue(host.canLoad())
         assertEquals(before + 1, host.voiceChanges.value)
-    }
-
-    private object NoSettings : SettingsStore {
-        override val settings = MutableStateFlow(AppSettings())
-        override fun update(change: (AppSettings) -> AppSettings) = Unit
-        override fun audioSource(documentId: String) = AudioSource.Generated
-        override fun setAudioSource(documentId: String, source: AudioSource) = Unit
-        override fun isSlowTipShown(documentId: String) = true
-        override fun setSlowTipShown(documentId: String) = Unit
-        override fun forgetBook(documentId: String) = Unit
     }
 }

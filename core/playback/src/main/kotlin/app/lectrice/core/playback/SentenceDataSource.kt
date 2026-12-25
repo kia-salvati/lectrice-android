@@ -22,9 +22,6 @@ class SpeechParams {
     @Volatile var rate: Float = 1f
     @Volatile var readAloud: ReadAloud = ReadAloud()
 
-    /** False while the read-ahead governor is Off (file 08 §3.3). */
-    @Volatile var planAhead: Boolean = true
-
     /** Updated with every clip: estimated 1× audio already made after it (core C25). */
     @Volatile var readyAheadMs: Long = 0
 }
@@ -57,13 +54,15 @@ sealed interface SentenceAudioSource {
 }
 
 /** Speech made by the core (on the phone, or by the computer helper), cached or made now. */
-class GeneratedSpeech(private val core: RustCore, private val engine: EngineHost, private val params: SpeechParams) : SentenceAudioSource {
+class GeneratedSpeech(private val core: RustCore, private val engine: EngineHost, private val params: SpeechParams, private val readAhead: ReadAheadController) : SentenceAudioSource {
     override fun audio(documentId: String, sentenceId: Int): ByteArray {
         if (engine.ensureLoadedBlocking() == null) {
             throw SpeechIOException(LectriceError(if (engine.activeModel() == null) ErrorName.ModelMissing else ErrorName.SpeechEngineUnavailable))
         }
         val spoken = try {
-            core.blocking("speak_sentence") { it.speakSentence(SpeakArgs(documentId, sentenceId.toUInt(), params.voiceId, params.rate, params.readAloud.toRecord(), params.planAhead)) }
+            readAhead.speak(documentId) { planAhead ->
+                core.blocking("speak_sentence") { it.speakSentence(SpeakArgs(documentId, sentenceId.toUInt(), params.voiceId, params.rate, params.readAloud.toRecord(), planAhead)) }
+            }
         } catch (error: LectriceError) {
             throw SpeechIOException(error)
         }

@@ -162,13 +162,12 @@ class PlaybackService : MediaSessionService() {
         stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
-    /** Swiped away while paused: stop, so the notification goes. */
+    /** While a book is read (also during a call) it goes on without the app's window. Otherwise everything ends, not only after Media3's 10 minutes. */
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = session?.player
-        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
-            controller.pause()
-            stopSelf()
-        }
+        if (player != null && player.playWhenReady && player.mediaItemCount > 0) return
+        pauseAllPlayersAndStopSelf()
+        controller.onSwipedAway()
     }
 
     override fun onDestroy() {

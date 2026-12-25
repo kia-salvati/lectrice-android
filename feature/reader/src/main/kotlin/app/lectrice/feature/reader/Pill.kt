@@ -331,6 +331,8 @@ internal fun Pill(
     player: PlayerInfo?,
     status: PillStatus?,
     enabled: Boolean,
+    /** Play was pressed before the book is there: the button looks as it does while the voice gets ready. */
+    playsWhenLoaded: Boolean,
     collapsed: Boolean,
     screenWidth: Dp,
     tall: Boolean,
@@ -362,7 +364,7 @@ internal fun Pill(
     val expandedAlpha by animateFloatAsState(if (collapsed) 0f else 1f, motionSpring(reduced), label = "pillContent")
     var pillCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var playCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    val playing = player?.isPlaying == true
+    val playing = player?.isPlaying == true || playsWhenLoaded
     val speed = player?.speed ?: PlaybackSpeed.X1
     val listenLabel = stringResource(R.string.pill_listen)
     val chaptersLabel = stringResource(R.string.pill_chapters)
@@ -425,7 +427,7 @@ internal fun Pill(
                     modifier = Modifier.onGloballyPositioned { playCoords = it },
                     size = 48.dp,
                     discSize = 40.dp,
-                    preparing = player?.status == PlaybackStatus.Preparing || player?.status == PlaybackStatus.CatchingUp,
+                    preparing = playsWhenLoaded || player?.status == PlaybackStatus.Preparing || player?.status == PlaybackStatus.CatchingUp,
                 )
                 LectriceIconButton(LectriceIcons.SkipNext, stringResource(R.string.pill_next), onNext, enabled = enabled, tint = tint)
                 if (screenWidth < NARROW_STATUS) {

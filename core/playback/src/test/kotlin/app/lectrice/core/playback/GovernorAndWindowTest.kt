@@ -6,7 +6,7 @@ import org.junit.Test
 
 class GovernorAndWindowTest {
     private val base = GovernorInputs(
-        hasBook = true, playing = true, pausedSinceMs = null, sleepTimerFired = false, lowMemoryWhileStopped = false,
+        hasBook = true, reading = Reading.UnderWay, isAppInFront = true, pausedSinceMs = null, sleepTimerFired = false, lowMemoryWhileStopped = false,
         heat = Heat.None, batterySaver = false, batteryLowNotCharging = false, nowMs = 1_000_000,
     )
 
@@ -17,13 +17,18 @@ class GovernorAndWindowTest {
         assertEquals(AheadMode.Full, mode(base))
         assertEquals(AheadMode.Off, mode(base.copy(hasBook = false)))
         assertEquals(AheadMode.Off, mode(base.copy(sleepTimerFired = true)))
-        assertEquals(AheadMode.Full, mode(base.copy(playing = false, pausedSinceMs = base.nowMs - 59_000)))
-        assertEquals(AheadMode.Off, mode(base.copy(playing = false, pausedSinceMs = base.nowMs - 60_000)))
+        assertEquals(AheadMode.Full, mode(base.copy(reading = Reading.Stopped, pausedSinceMs = base.nowMs - 59_000)))
+        assertEquals(AheadMode.Off, mode(base.copy(reading = Reading.Stopped, pausedSinceMs = base.nowMs - 60_000)))
         assertEquals(AheadMode.Reduced, mode(base.copy(batterySaver = true)))
-        assertEquals(AheadMode.Off, mode(base.copy(batterySaver = true, playing = false, pausedSinceMs = base.nowMs)))
+        assertEquals(AheadMode.Off, mode(base.copy(batterySaver = true, reading = Reading.Stopped, pausedSinceMs = base.nowMs)))
         assertEquals(AheadMode.Reduced, mode(base.copy(heat = Heat.Severe)))
         assertEquals(AheadMode.Off, mode(base.copy(heat = Heat.Critical)))
         assertEquals(AheadMode.Off, mode(base.copy(lowMemoryWhileStopped = true)))
+        assertEquals(AheadMode.Full, mode(base.copy(isAppInFront = false)))
+        assertEquals(AheadMode.Off, mode(base.copy(isAppInFront = false, reading = Reading.Stopped, pausedSinceMs = base.nowMs)))
+        assertEquals(AheadMode.Full, mode(base.copy(isAppInFront = false, reading = Reading.Interrupted, pausedSinceMs = base.nowMs - 59_000)))
+        assertEquals(AheadMode.Off, mode(base.copy(reading = Reading.Interrupted, pausedSinceMs = base.nowMs - 60_000)))
+        assertEquals(AheadMode.Off, mode(base.copy(batterySaver = true, reading = Reading.Interrupted, pausedSinceMs = base.nowMs)))
     }
 
     /** File 24 §3.10: battery saver and heat reduce local synthesis but the computer keeps filling; Off stops it. */
@@ -32,7 +37,7 @@ class GovernorAndWindowTest {
         assertTrue(ReadAheadGovernor.helperRuns(mode(base)))
         assertTrue(ReadAheadGovernor.helperRuns(mode(base.copy(batterySaver = true))))
         assertTrue(ReadAheadGovernor.helperRuns(mode(base.copy(heat = Heat.Severe))))
-        assertEquals(false, ReadAheadGovernor.helperRuns(mode(base.copy(playing = false, pausedSinceMs = base.nowMs - 60_000))))
+        assertEquals(false, ReadAheadGovernor.helperRuns(mode(base.copy(reading = Reading.Stopped, pausedSinceMs = base.nowMs - 60_000))))
         assertEquals(false, ReadAheadGovernor.helperRuns(mode(base.copy(heat = Heat.Critical))))
         assertEquals(false, ReadAheadGovernor.helperRuns(mode(base.copy(sleepTimerFired = true))))
     }

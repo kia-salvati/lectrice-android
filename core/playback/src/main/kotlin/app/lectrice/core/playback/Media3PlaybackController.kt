@@ -86,13 +86,12 @@ class Media3PlaybackController(
     private val main = Handler(Looper.getMainLooper())
     private val params = SpeechParams()
     private val slicer = AudiobookSlicer(context)
-    private val generated = GeneratedSpeech(core, engine, params)
+    val readAhead = ReadAheadController(CoreReadAhead(core), settings, engine.assembled, scope, SystemClock::elapsedRealtime, ::planAgain)
+    private val generated = GeneratedSpeech(core, engine, params, readAhead)
     /** Read on ExoPlayer's loader thread. */
     @Volatile private var sentenceAudio: SentenceAudioSource = generated
     private val mutable = MutableStateFlow(PlaybackState())
     override val state: StateFlow<PlaybackState> = mutable.asStateFlow()
-
-    val readAhead = ReadAheadController(core, settings, params, engine.assembled, scope)
 
     private var document: Document? = null
     private var order: PlaybackOrder? = null
@@ -149,7 +148,10 @@ class Media3PlaybackController(
             .setLoadControl(loadControl)
             .setMaxSeekToPreviousPositionMs(0)
             .build()
-            .also { it.addListener(listener) }
+            .also {
+                it.addListener(listener)
+                it.addListener(ReadingWatch(it, ::onReading))
+            }
     }
 
     // ---- PlaybackController -------------------------------------------------------------------------------------
@@ -458,6 +460,8 @@ class Media3PlaybackController(
     override fun stop() = onMain {
         notePause.forget()
         saveNow()
+        // Before the player's own stop, which leaves the wish to play: the next book would look as if it was playing.
+        player.playWhenReady = false
         player.stop()
         player.clearMediaItems()
         sleep.set(SleepTimer.Off)
@@ -470,6 +474,20 @@ class Media3PlaybackController(
         readAhead.onBook(null)
         mutable.value = PlaybackState()
         releaseEngine()
+    }
+
+    /**
+     * The app was swiped away while nothing is read: the player lets go of everything at once. What the user started (an export, a download, a
+     * chapter that is prepared) holds the engine itself and goes on. Main thread.
+     */
+    internal fun onSwipedAway() {
+        notePause.forget()
+        pauseNow()
+        player.stop()
+        slicer.close()
+        controllerFuture?.let(MediaController::releaseFuture)
+        controllerFuture = null
+        engine.unloadSoon()
     }
 
     /** The model changed (file 11 "Use this"): reload, keep the place, play again if it was playing. */
@@ -628,13 +646,22 @@ class Media3PlaybackController(
             publishJumps()
             // A phone call can outlast the app: the place is kept with the moment the sound stopped.
             if (player.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) saveNow()
-            readAhead.onPlaying(player.playWhenReady)
-            if (player.playWhenReady) holdEngine() else releaseEngine()
             sleep.onSound(isPlaying)
             publish()
         }
 
         override fun onPlayerError(error: PlaybackException) = handleError(error)
+    }
+
+    private fun onReading(reading: Reading) {
+        readAhead.onReading(reading)
+        if (reading == Reading.UnderWay) holdEngine() else releaseEngine()
+    }
+
+    private fun planAgain() {
+        val id = document?.id ?: return
+        val current = mutable.value.currentSentenceId ?: return
+        scope.launch(Dispatchers.IO) { suspendRunCatching { generated.audio(id, current) } }
     }
 
     /** File 09 §3.5. */
@@ -685,10 +712,10 @@ class Media3PlaybackController(
 
     private suspend fun reloadOrder() {
         val opened = document ?: return
-        val built = suspendRunCatching { buildOrder(opened, params.readAloud) }.getOrNull() ?: return
+        val built = suspendRunCatching { buildOrder(opened, params.readAloud) }.getOrNull() ?: return pauseNow()
         order = built
         window = PlaylistWindow(built.sentenceIds.size)
-        val current = mutable.value.currentSentenceId?.let(built::resolvePlayable) ?: return
+        val current = mutable.value.currentSentenceId?.let(built::resolvePlayable) ?: return pauseNow()
         setWindowAround(current, prepare = true)
     }
 
