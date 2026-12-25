@@ -131,6 +131,11 @@ class AppContainer(context: Context, debug: Boolean) {
         startComputerHelper()
     }
 
+    /** The app came to the screen or left it (another app, the home screen, the screen off, swiped away). Main thread. */
+    fun onAppInFront(isInFront: Boolean) {
+        media3.readAhead.onAppInFront(isInFront)
+    }
+
     /** File 24: the governor runs the computer helper; a lost computer gives the local read-ahead its length. */
     private fun startComputerHelper() {
         computerHelper.onLostMinutes = media3.readAhead::onHelperLostMinutes

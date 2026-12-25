@@ -194,6 +194,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        container.onAppInFront(true)
         container.transfer.onForeground()
         container.work.onAppForeground()
         container.unsavedNotes.retry()
@@ -201,6 +202,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        container.onAppInFront(false)
         container.positions.flush()
         container.removal.purgeSoon()
         container.transfer.onBackground()

@@ -1,6 +1,5 @@
 package app.lectrice.core.playback
 
-import android.os.SystemClock
 import app.lectrice.core.data.Log
 import app.lectrice.core.data.RustCore
 import app.lectrice.core.model.SettingsStore
@@ -14,10 +13,28 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
+/** What the core is told about making speech ahead. */
+interface ReadAheadCalls {
+    suspend fun setMinutes(minutes: UInt)
+
+    /** Drops what is still to be made ahead for this book. The sentence that is being made is kept. */
+    suspend fun stop(documentId: String)
+}
+
+class CoreReadAhead(private val core: RustCore) : ReadAheadCalls {
+    override suspend fun setMinutes(minutes: UInt) = core.call("set_read_ahead_minutes") { it.setReadAheadMinutes(minutes) }
+
+    override suspend fun stop(documentId: String) {
+        core.call("stop_read_ahead") { it.stopReadAhead(documentId) }
+        // The link to the computer stays open for a chapter that is prepared there, and the computer would go on with this, too.
+        core.call("helper_stop_document") { it.helperStopDocument(documentId) }
+    }
+}
+
 /**
  * Applies [ReadAheadGovernor]'s mode to the core (file 08 §3.3): Full = the setting's minutes, Reduced = 2, Off =
  * `stop_read_ahead` once and `plan_ahead = false` until the mode leaves Off. Every input change re-decides at once; a
- * pause re-decides again after 60 s, a cool-down after 2 minutes.
+ * pause re-decides again after 60 s, a cool-down after 2 minutes. Nothing here ends exports or a chapter that is prepared.
  *
  * Computer helper (file 24 §3.10): the mode is published in [modes]; the helper runs in Full and Reduced and stops in
  * Off. While the computer is lost, Full uses the helper's "lost" length ([onHelperLostMinutes]) instead of the setting.
@@ -26,17 +43,18 @@ import kotlinx.coroutines.launch
  * and are rebuilt on every engine load: the minutes are sent then, never before.
  */
 class ReadAheadController(
-    private val core: RustCore,
+    private val calls: ReadAheadCalls,
     private val settings: SettingsStore,
-    private val params: SpeechParams,
     private val engineAssembled: StateFlow<Long?>,
     private val scope: CoroutineScope,
+    private val elapsedMs: () -> Long,
 ) {
     private val mutableModes = MutableStateFlow(AheadMode.Off)
     val modes: StateFlow<AheadMode> = mutableModes.asStateFlow()
     private var helperLostMinutes: UInt? = null
     private var documentId: String? = null
-    private var playing = false
+    private var reading = Reading.Stopped
+    private var isAppInFront = false
     private var pausedSinceMs: Long? = null
     private var sleepTimerFired = false
     private var lowMemory = false
@@ -67,16 +85,39 @@ class ReadAheadController(
     }
 
     @Synchronized
-    fun onPlaying(playing: Boolean) {
-        if (playing) {
+    fun onReading(next: Reading) {
+        if (next == Reading.UnderWay) {
             sleepTimerFired = false
             lowMemory = false
+            pausedSinceMs = null
+        } else if (reading == Reading.UnderWay) {
+            pausedSinceMs = elapsedMs()
         }
-        if (this.playing && !playing) pausedSinceMs = SystemClock.elapsedRealtime()
-        if (playing) pausedSinceMs = null
-        this.playing = playing
+        reading = next
         update()
     }
+
+    @Synchronized
+    fun onAppInFront(isInFront: Boolean) {
+        isAppInFront = isInFront
+        update()
+    }
+
+    /**
+     * One [request] for speech, which plans ahead or doesn't. It can plan after the stop that came while it was on its way (it waits for the
+     * computer, for instance), so that stop is repeated then. Blocks; any thread.
+     */
+    fun <T> speak(documentId: String, request: (planAhead: Boolean) -> T): T {
+        val planAhead = plansFor(documentId)
+        try {
+            return request(planAhead)
+        } finally {
+            if (planAhead && !plansFor(documentId)) stopFor(documentId)
+        }
+    }
+
+    @Synchronized
+    private fun plansFor(documentId: String): Boolean = mode != AheadMode.Off && documentId == this.documentId
 
     @Synchronized
     fun onSleepTimerFired() {
@@ -86,14 +127,14 @@ class ReadAheadController(
 
     @Synchronized
     fun onLowMemory() {
-        if (playing) return
+        if (reading == Reading.UnderWay) return
         lowMemory = true
         update()
     }
 
     @Synchronized
     fun onConditions(next: Conditions) {
-        val now = SystemClock.elapsedRealtime()
+        val now = elapsedMs()
         coolSinceMs = if (next.thermalStatus >= THERMAL_SEVERE) null else coolSinceMs ?: now
         heat = ReadAheadGovernor.nextHeat(heat, next.thermalStatus, coolSinceMs, now)
         batteryWasLow = next.batteryLow(batteryWasLow)
@@ -117,11 +158,12 @@ class ReadAheadController(
     }
 
     private fun update() {
-        val now = SystemClock.elapsedRealtime()
+        val now = elapsedMs()
         val decision = ReadAheadGovernor.decide(
             GovernorInputs(
                 hasBook = documentId != null,
-                playing = playing,
+                reading = reading,
+                isAppInFront = isAppInFront,
                 pausedSinceMs = pausedSinceMs,
                 sleepTimerFired = sleepTimerFired,
                 lowMemoryWhileStopped = lowMemory,
@@ -137,7 +179,6 @@ class ReadAheadController(
             mutableModes.value = decision.mode
             if (decision.mode == AheadMode.Off) documentId?.let(::stopFor)
         }
-        params.planAhead = decision.mode != AheadMode.Off
         val minutes = when (decision.mode) {
             AheadMode.Full -> helperLostMinutes ?: settings.settings.value.readAhead.minutes.toUInt()
             AheadMode.Reduced -> ReadAheadGovernor.REDUCED_MINUTES
@@ -146,7 +187,7 @@ class ReadAheadController(
         if (minutes != null && minutes != appliedMinutes && engineAssembled.value != null) {
             appliedMinutes = minutes
             scope.launch {
-                suspendRunCatching { core.call("set_read_ahead_minutes") { it.setReadAheadMinutes(minutes) } }
+                suspendRunCatching { calls.setMinutes(minutes) }
                     .onFailure { synchronized(this@ReadAheadController) { if (appliedMinutes == minutes) appliedMinutes = null } }
             }
         }
@@ -165,7 +206,7 @@ class ReadAheadController(
             delay(wait + 1)
             synchronized(this@ReadAheadController) {
                 conditions?.let { c ->
-                    heat = ReadAheadGovernor.nextHeat(heat, c.thermalStatus, coolSinceMs, SystemClock.elapsedRealtime())
+                    heat = ReadAheadGovernor.nextHeat(heat, c.thermalStatus, coolSinceMs, elapsedMs())
                 }
                 update()
             }
@@ -173,7 +214,7 @@ class ReadAheadController(
     }
 
     private fun stopFor(documentId: String) {
-        scope.launch { suspendRunCatching { core.call("stop_read_ahead") { it.stopReadAhead(documentId) } } }
+        scope.launch { suspendRunCatching { calls.stop(documentId) } }
     }
 
     private companion object {
