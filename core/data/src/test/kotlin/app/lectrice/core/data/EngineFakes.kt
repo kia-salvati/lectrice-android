@@ -11,7 +11,10 @@ internal class FakeEngine : CoreEngine {
     var isLoaded = false
         private set
 
+    var whileLoading: () -> Unit = {}
+
     override fun reload(config: EngineConfig): EngineStatus {
+        whileLoading()
         isLoaded = true
         return EngineStatus.Ready("fake", loadMs = 1uL)
     }

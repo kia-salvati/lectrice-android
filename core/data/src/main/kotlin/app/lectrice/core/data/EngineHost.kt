@@ -194,13 +194,18 @@ class EngineHost(
     }
 
     /** Also after a use that nobody holds it for: a voice sample, the computer helper, a sentence that is asked for while paused. */
+    private fun unloadWhenIdle() = unloadUnusedAfter(IDLE_UNLOAD_MS, "idle")
+
+    /** The app was closed. Not at once: an export that was asked for with the last touch holds it only a moment later. */
+    fun unloadSoon() = unloadUnusedAfter(CLOSED_UNLOAD_MS, "app closed")
+
     @Synchronized
-    private fun unloadWhenIdle() {
+    private fun unloadUnusedAfter(waitMs: Long, reason: String) {
         if (users > 0) return
         idleTimer?.cancel()
         idleTimer = scope.launch {
-            delay(IDLE_UNLOAD_MS)
-            unload("idle")
+            delay(waitMs)
+            unload(reason)
         }
     }
 
@@ -236,6 +241,7 @@ class EngineHost(
         const val SCOPE = "Engine"
         const val EXPORT_THREADS = 4
         const val IDLE_UNLOAD_MS = 5 * 60_000L
+        const val CLOSED_UNLOAD_MS = 3_000L
         const val NANOS_PER_MS = 1_000_000
     }
 }

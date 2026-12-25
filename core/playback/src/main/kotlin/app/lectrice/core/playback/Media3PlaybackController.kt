@@ -487,7 +487,7 @@ class Media3PlaybackController(
         slicer.close()
         controllerFuture?.let(MediaController::releaseFuture)
         controllerFuture = null
-        scope.launch { engine.unload("app closed") }
+        engine.unloadSoon()
     }
 
     /** The model changed (file 11 "Use this"): reload, keep the place, play again if it was playing. */

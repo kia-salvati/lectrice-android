@@ -68,4 +68,56 @@ class EngineHostIdleTest {
         host.unload("test")
         assertFalse(engine.isLoaded)
     }
+
+    @Test
+    fun `when the app is closed it goes within seconds`() = runTest {
+        val host = host()
+        host.ensureLoaded()
+        host.unloadSoon()
+        afterSeconds(4)
+        assertFalse(engine.isLoaded)
+    }
+
+    /** The work service holds it for as long as there is an export or a chapter to prepare. */
+    @Test
+    fun `an export under way keeps it when the app is closed, until five minutes after its end`() = runTest {
+        val host = host()
+        host.acquire()
+        host.ensureLoaded()
+        host.unloadSoon()
+        after(60)
+        assertTrue(engine.isLoaded)
+        host.release()
+        after(4)
+        assertTrue(engine.isLoaded)
+        after(1)
+        assertFalse(engine.isLoaded)
+    }
+
+    @Test
+    fun `a load for an export that is under way when the app is closed keeps its engine`() = runTest {
+        val host = host()
+        host.acquire()
+        engine.whileLoading = { host.unloadSoon() }
+        host.ensureLoaded()
+        after(60)
+        assertTrue(engine.isLoaded)
+    }
+
+    /** Asked for with the last touch before the swipe, it holds the engine only a moment later. */
+    @Test
+    fun `an export that begins right after the app was closed finds its engine`() = runTest {
+        val host = host()
+        host.ensureLoaded()
+        host.unloadSoon()
+        afterSeconds(1)
+        host.acquire()
+        after(60)
+        assertTrue(engine.isLoaded)
+    }
+
+    private fun TestScope.afterSeconds(seconds: Int) {
+        advanceTimeBy(seconds * 1_000L)
+        runCurrent()
+    }
 }
