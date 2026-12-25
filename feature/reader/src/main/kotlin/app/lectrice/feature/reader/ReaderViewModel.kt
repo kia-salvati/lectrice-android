@@ -65,7 +65,7 @@ interface ReaderNavigation {
 /** Opened book + what the player shows about it (files 04, 05, 06, 07, 13). */
 class ReaderViewModel(
     private val documentId: String,
-    private val playOnOpen: Boolean,
+    playOnOpen: Boolean,
     private val library: LibraryRepository,
     private val playback: PlaybackController,
     private val settings: SettingsStore,
@@ -89,7 +89,7 @@ class ReaderViewModel(
     /** Where the book's lookups are built (off the main thread). */
     private val computation: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel(), ReaderActions {
-    private val state = MutableStateFlow(ReaderUiState())
+    private val state = MutableStateFlow(ReaderUiState(playsWhenLoaded = playOnOpen))
     val uiState: StateFlow<ReaderUiState> = state.asStateFlow()
 
     private var document: Document? = null
@@ -114,9 +114,6 @@ class ReaderViewModel(
     )
     /** The player holds the book before until this one is loaded: until then nothing that is pressed here may reach it. */
     private val isInPlayer: Boolean get() = playback.state.value.documentId == documentId
-
-    /** Play was pressed before that. */
-    private var playsWhenLoaded = false
     private val finder = BookFinder(documentId, bookSearch, viewModelScope)
     private val pages = PageLoader(pageRepository, documentId, viewModelScope)
 
@@ -150,7 +147,8 @@ class ReaderViewModel(
             chapterStarts = prepared.chapterStarts
             val start = prepared.order.startingSentenceId(opened.lastSentenceId)
             state.update { it.copy(content = ReaderContent.Ready(opened.title, prepared.blocks, ReaderModel.outline(opened, prepared.labels, start), opened.pageCount, prepared.labels)) }
-            if (playback.state.value.documentId != documentId) playback.open(opened, start, playOnOpen) else if (playOnOpen) playback.play()
+            // It plays, if that is still wanted, as soon as the player says that it has the book ([onPlayback]).
+            if (!isInPlayer) playback.open(opened, start, play = false)
             loadVoices()
             observePlayback()
             viewModelScope.launch { bookmarks.kept.collect(::publishBookmarks) }
@@ -165,7 +163,7 @@ class ReaderViewModel(
                 ErrorName.DocumentNotFound -> navigation.backToLibrary(ReaderMessage.BookGone)
                 // The library is where its PDF is added again.
                 ErrorName.DocumentDamaged -> navigation.backToLibrary(ReaderMessage.BookDamaged)
-                else -> state.update { it.copy(content = ReaderContent.Failed(error.name)) }
+                else -> state.update { it.copy(content = ReaderContent.Failed(error.name), playsWhenLoaded = false) }
             }
         }
     }
@@ -216,8 +214,8 @@ class ReaderViewModel(
         val opened = document ?: return
         val currentOrder = order ?: return
         if (playing.documentId != documentId) return
-        if (playsWhenLoaded) {
-            playsWhenLoaded = false
+        if (state.value.playsWhenLoaded) {
+            state.update { it.copy(playsWhenLoaded = false) }
             orSayAudiobookMissing(playback::play)
         }
         val sentenceId = playing.currentSentenceId ?: return
@@ -416,7 +414,9 @@ class ReaderViewModel(
     }
 
     override fun playPause() {
-        if (isInPlayer) orSayAudiobookMissing(playback::togglePlayPause) else playsWhenLoaded = true
+        val waits = state.value.playsWhenLoaded
+        if (isInPlayer && !waits) return orSayAudiobookMissing(playback::togglePlayPause)
+        state.update { it.copy(playsWhenLoaded = !waits && it.content !is ReaderContent.Failed) }
     }
 
     override fun next() {

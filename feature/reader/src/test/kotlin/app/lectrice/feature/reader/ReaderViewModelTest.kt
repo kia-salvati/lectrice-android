@@ -55,6 +55,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -82,9 +83,9 @@ class ReaderViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun TestScope.viewModel(library: LibraryRepository = FakeLibrary(document), slowPhone: Boolean = true, helper: FakeHelper = FakeHelper(), bookmarks: FakeBookmarks = FakeBookmarks(), search: FakeSearch = FakeSearch(), pages: FakePages = FakePages(), notesFile: FakeNotesFile = FakeNotesFile(), computation: CoroutineDispatcher = dispatcher): ReaderViewModel {
+    private fun TestScope.viewModel(library: LibraryRepository = FakeLibrary(document), slowPhone: Boolean = true, helper: FakeHelper = FakeHelper(), bookmarks: FakeBookmarks = FakeBookmarks(), search: FakeSearch = FakeSearch(), pages: FakePages = FakePages(), notesFile: FakeNotesFile = FakeNotesFile(), computation: CoroutineDispatcher = dispatcher, playOnOpen: Boolean = false): ReaderViewModel {
         val model = ReaderViewModel(
-            document.id, false, library, playback, FakeSettings(), FakeVoices(), NoSamples, ReadyVoice, FakeModels(slowPhone), navigation,
+            document.id, playOnOpen, library, playback, FakeSettings(), FakeVoices(), NoSamples, ReadyVoice, FakeModels(slowPhone), navigation,
             PreparePresenter(document.id, prepares, FakeModels(slowPhone), helper) { 0L },
             AudiobookSourcePresenter(document.id, FakeAudiobooks(), playback),
             helper,
@@ -126,6 +127,74 @@ class ReaderViewModelTest {
         assertEquals(1, playback.plays)
         model.playPause()
         assertEquals("from then on it is the usual button", 1, playback.toggles)
+    }
+
+    @Test
+    fun `a second press while the book loads takes it back`() = runTest(dispatcher) {
+        val library = WaitingLibrary(document)
+        val model = viewModel(library)
+
+        model.playPause()
+        assertTrue("the button shows that it waits", model.uiState.value.playsWhenLoaded)
+        model.playPause()
+        assertFalse(model.uiState.value.playsWhenLoaded)
+        library.isReady.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(document.id to 0, playback.opened)
+        assertEquals(0 to 0, playback.toggles to playback.plays)
+    }
+
+    @Test
+    fun `a book opened with Play plays once it is there, also when the player has it already`() = runTest(dispatcher) {
+        assertFalse(viewModel(playOnOpen = true).uiState.value.playsWhenLoaded)
+        assertEquals(document.id to 1, playback.opened?.first to playback.plays)
+
+        viewModel(playOnOpen = true)
+        assertEquals(2, playback.plays)
+    }
+
+    @Test
+    fun `the button takes back that a book was opened with Play`() = runTest(dispatcher) {
+        for (held in listOf("before", document.id)) {
+            playback.state.value = PlaybackState(documentId = held, currentSentenceId = 0)
+            val library = WaitingLibrary(document)
+            val model = viewModel(library, playOnOpen = true)
+            assertTrue(model.uiState.value.playsWhenLoaded)
+
+            model.playPause()
+            library.isReady.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals("the player had: $held", 0 to 0, playback.toggles to playback.plays)
+        }
+    }
+
+    @Test
+    fun `a book that was left while it loads doesn't start`() = runTest(dispatcher) {
+        val library = WaitingLibrary(document)
+        val model = viewModel(library)
+
+        model.playPause()
+        ViewModelStore().apply { put("reader", model) }.clear()
+        library.isReady.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(null to 0, playback.opened to playback.plays)
+    }
+
+    /** The text is there, and the player still loads the book it was given. */
+    @Test
+    fun `a book that was left just before the player has it doesn't start`() = runTest(dispatcher) {
+        playback.isSlow = true
+        val model = viewModel()
+
+        model.playPause()
+        ViewModelStore().apply { put("reader", model) }.clear()
+        playback.state.value = PlaybackState(documentId = document.id, currentSentenceId = 0)
+        advanceUntilIdle()
+
+        assertEquals(0 to 0, playback.toggles to playback.plays)
     }
 
     @Test

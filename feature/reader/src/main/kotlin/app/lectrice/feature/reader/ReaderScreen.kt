@@ -395,6 +395,7 @@ fun ReaderScreen(
                 player = player,
                 status = status,
                 enabled = ready != null && player != null,
+                playsWhenLoaded = state.playsWhenLoaded,
                 collapsed = ui.collapsed,
                 screenWidth = screenWidth,
                 tall = tall,
