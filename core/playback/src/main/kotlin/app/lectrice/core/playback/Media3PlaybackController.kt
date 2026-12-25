@@ -476,6 +476,20 @@ class Media3PlaybackController(
         releaseEngine()
     }
 
+    /**
+     * The app was swiped away while nothing is read: the player lets go of everything at once. What the user started (an export, a download, a
+     * chapter that is prepared) holds the engine itself and goes on. Main thread.
+     */
+    internal fun onSwipedAway() {
+        notePause.forget()
+        pauseNow()
+        player.stop()
+        slicer.close()
+        controllerFuture?.let(MediaController::releaseFuture)
+        controllerFuture = null
+        scope.launch { engine.unload("app closed") }
+    }
+
     /** The model changed (file 11 "Use this"): reload, keep the place, play again if it was playing. */
     fun modelChanged() = onMain {
         val wasPlaying = player.playWhenReady
