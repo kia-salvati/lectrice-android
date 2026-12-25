@@ -48,6 +48,8 @@ class ReadAheadController(
     private val engineAssembled: StateFlow<Long?>,
     private val scope: CoroutineScope,
     private val elapsedMs: () -> Long,
+    /** Asks for the current sentence again, so that the core plans from it. Must return at once. */
+    private val planAgain: () -> Unit,
 ) {
     private val mutableModes = MutableStateFlow(AheadMode.Off)
     val modes: StateFlow<AheadMode> = mutableModes.asStateFlow()
@@ -63,6 +65,9 @@ class ReadAheadController(
     private var batteryWasLow = false
     private var conditions: Conditions? = null
     private var mode: AheadMode? = null
+
+    /** The plan went with the mode Off. After that the player asks for its next sentence only when its own 15 s run low: late for a slow phone. */
+    private var isPlanDropped = false
     private var appliedMinutes: UInt? = null
     private var recheck: Job? = null
 
@@ -178,6 +183,12 @@ class ReadAheadController(
             mode = decision.mode
             mutableModes.value = decision.mode
             if (decision.mode == AheadMode.Off) documentId?.let(::stopFor)
+        }
+        if (decision.mode == AheadMode.Off) {
+            isPlanDropped = documentId != null
+        } else if (isPlanDropped && reading == Reading.UnderWay) {
+            isPlanDropped = false
+            planAgain()
         }
         val minutes = when (decision.mode) {
             AheadMode.Full -> helperLostMinutes ?: settings.settings.value.readAhead.minutes.toUInt()

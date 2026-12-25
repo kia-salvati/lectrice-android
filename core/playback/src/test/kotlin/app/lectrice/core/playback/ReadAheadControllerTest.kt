@@ -17,6 +17,7 @@ import org.junit.Test
 private class FakeCore : ReadAheadCalls {
     /** The book whose next sentences are still being made. */
     var madeAhead: String? = null
+    var asked = 0
     val minutes = mutableListOf<UInt>()
 
     override suspend fun setMinutes(minutes: UInt) {
@@ -33,8 +34,10 @@ class ReadAheadControllerTest {
     private val core = FakeCore()
     private lateinit var readAhead: ReadAheadController
 
+    private fun TestScope.controller() = ReadAheadController(core, Settings, MutableStateFlow(1L), backgroundScope, { testScheduler.currentTime }, planAgain = { ask() })
+
     private fun reading(test: suspend TestScope.() -> Unit) = runTest {
-        readAhead = ReadAheadController(core, Settings, MutableStateFlow(1L), backgroundScope) { testScheduler.currentTime }
+        readAhead = controller()
         readAhead.onAppInFront(true)
         readAhead.onBook(BOOK)
         readAhead.onReading(Reading.UnderWay)
@@ -46,6 +49,7 @@ class ReadAheadControllerTest {
 
     /** The player asks for its next sentence, as it does while playing and, until it has a few, while paused. */
     private fun ask(documentId: String = BOOK, meanwhile: () -> Unit = {}) = readAhead.speak(documentId) { planAhead ->
+        core.asked++
         meanwhile()
         if (planAhead) core.madeAhead = documentId
     }
@@ -99,13 +103,21 @@ class ReadAheadControllerTest {
         runCurrent()
         assertEquals(null, core.madeAhead)
         readAhead.onReading(Reading.UnderWay)
-        ask()
-        assertEquals(BOOK, core.madeAhead)
+        assertEquals("at once, before the player asks for its next sentence", BOOK, core.madeAhead)
+    }
+
+    @Test
+    fun `a short pause with the app open keeps the plan as it is`() = reading {
+        readAhead.onReading(Reading.Stopped)
+        after(10_000)
+        core.asked = 0
+        readAhead.onReading(Reading.UnderWay)
+        assertEquals(0 to BOOK, core.asked to core.madeAhead)
     }
 
     @Test
     fun `a book that was only opened is left like a paused one`() = runTest {
-        readAhead = ReadAheadController(core, Settings, MutableStateFlow(1L), backgroundScope) { testScheduler.currentTime }
+        readAhead = controller()
         readAhead.onAppInFront(true)
         readAhead.onBook(BOOK)
         assertEquals(AheadMode.Full, readAhead.modes.value)
@@ -115,7 +127,7 @@ class ReadAheadControllerTest {
 
     @Test
     fun `started from a headset with the app closed, it makes speech ahead`() = runTest {
-        readAhead = ReadAheadController(core, Settings, MutableStateFlow(1L), backgroundScope) { testScheduler.currentTime }
+        readAhead = controller()
         readAhead.onBook(BOOK)
         readAhead.onReading(Reading.UnderWay)
         ask()
@@ -133,7 +145,6 @@ class ReadAheadControllerTest {
         after(1_001)
         assertEquals(null, core.madeAhead)
         readAhead.onReading(Reading.UnderWay)
-        ask()
         assertEquals(BOOK, core.madeAhead)
     }
 

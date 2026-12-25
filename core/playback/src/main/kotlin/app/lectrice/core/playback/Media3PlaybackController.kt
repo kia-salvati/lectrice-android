@@ -86,7 +86,7 @@ class Media3PlaybackController(
     private val main = Handler(Looper.getMainLooper())
     private val params = SpeechParams()
     private val slicer = AudiobookSlicer(context)
-    val readAhead = ReadAheadController(CoreReadAhead(core), settings, engine.assembled, scope, SystemClock::elapsedRealtime)
+    val readAhead = ReadAheadController(CoreReadAhead(core), settings, engine.assembled, scope, SystemClock::elapsedRealtime, ::planAgain)
     private val generated = GeneratedSpeech(core, engine, params, readAhead)
     /** Read on ExoPlayer's loader thread. */
     @Volatile private var sentenceAudio: SentenceAudioSource = generated
@@ -656,6 +656,12 @@ class Media3PlaybackController(
     private fun onReading(reading: Reading) {
         readAhead.onReading(reading)
         if (reading == Reading.UnderWay) holdEngine() else releaseEngine()
+    }
+
+    private fun planAgain() {
+        val id = document?.id ?: return
+        val current = mutable.value.currentSentenceId ?: return
+        scope.launch(Dispatchers.IO) { suspendRunCatching { generated.audio(id, current) } }
     }
 
     /** File 09 §3.5. */
