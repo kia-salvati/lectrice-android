@@ -14,6 +14,7 @@ ARTIFACT=lectrice-android-unsigned
 PACKAGE=app.lectrice
 CERTIFICATE_SHA256="${LECTRICE_CERTIFICATE_SHA256:-aef9c7f05e9da1e26e84f107ad267a7eb6871026287f1fba2e4f0a1f02f1678c}"
 PAGE_KB=16
+DOWNLOAD_TRIES=5
 
 [ "$#" -ge 2 ] || { echo "usage: $0 <run id> <new folder> [<unsigned APK built here>]" >&2; exit 2; }
 run="$1"
@@ -49,7 +50,11 @@ artifacts="$(gh api "repos/$REPO/actions/runs/$run/artifacts?name=$ARTIFACT")"
 [ "$(of_json "$artifacts" total_count)" = 1 ] || wrong "run $run has $(of_json "$artifacts" total_count) artifacts named $ARTIFACT"
 digest="$(of_json "$artifacts" artifacts 0 digest)"
 [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || wrong "GitHub names no checksum for the artifact"
-gh api "repos/$REPO/actions/artifacts/$(of_json "$artifacts" artifacts 0 id)/zip" >"$work/artifact.zip"
+for ((try = 1; try <= DOWNLOAD_TRIES; try++)); do
+  if gh api "repos/$REPO/actions/artifacts/$(of_json "$artifacts" artifacts 0 id)/zip" >"$work/artifact.zip"; then break; fi
+  [ "$try" -lt "$DOWNLOAD_TRIES" ] || wrong "the artifact can't be downloaded"
+  sleep 5
+done
 echo "${digest#sha256:}  $work/artifact.zip" | sha256sum --check --quiet --strict || wrong "the download isn't what GitHub stored"
 unsigned="Lectrice-$version-unsigned.apk"
 [ "$(unzip -Z1 "$work/artifact.zip" | sort)" = "$(printf '%s\n' "$unsigned" SHA256SUMS | sort)" ] || wrong "the artifact holds other files than $unsigned and SHA256SUMS"
