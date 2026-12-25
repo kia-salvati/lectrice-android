@@ -85,6 +85,14 @@ class HelperLinkTest {
     }
 
     @Test
+    fun computersAreLookedForOnlyForTheLinkOrForSomebodyWhoSeesTheList() {
+        assertTrue(HelperLinkState.looksForComputers(isRunning = false, isPairing = true, isAppInFront = true))
+        assertFalse("the app was left", HelperLinkState.looksForComputers(isRunning = false, isPairing = true, isAppInFront = false))
+        assertFalse(HelperLinkState.looksForComputers(isRunning = false, isPairing = false, isAppInFront = true))
+        assertTrue("reading with the screen off", HelperLinkState.looksForComputers(isRunning = true, isPairing = false, isAppInFront = false))
+    }
+
+    @Test
     fun theTakeOverStartsOnlyWhenTheComputerWasMakingAudio() {
         assertTrue(HelperLinkState.lostNow(HelperLink.Connected, HelperLink.Lost))
         assertTrue(HelperLinkState.lostNow(HelperLink.Busy, HelperLink.Lost))

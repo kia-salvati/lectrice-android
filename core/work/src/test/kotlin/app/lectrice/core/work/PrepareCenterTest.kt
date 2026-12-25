@@ -156,6 +156,38 @@ class PrepareCenterTest {
         assertTrue("asked ${jobs.starts} times", jobs.starts in 60..121)
     }
 
+    /** Leaving the paused book ends what the computer makes for the listener, and the link with it unless a range needs it. */
+    @Test
+    fun `the computer is needed from the request on until the range is ready`() = runTest {
+        charging = false
+        val center = center().apply { helperConnected = { true } }
+        assertFalse(center.needsHelper())
+
+        center.prepare(request)
+        assertTrue(center.needsHelper())
+        center.tick(nowMs)
+        assertTrue(center.needsHelper())
+        run(center)
+
+        assertEquals(PrepareState.Ready("Ch. 1"), center.states.value["book"])
+        assertFalse(center.needsHelper())
+    }
+
+    /** `helper_stop_document` drops the book's range, too. */
+    @Test
+    fun `a range that ended with the listener's plan is asked for again at once`() = runTest {
+        charging = false
+        val center = center(request).apply { helperConnected = { true } }
+        repeat(3) { center.tick(nowMs) }
+        jobs.stop("book")
+
+        center.tick(nowMs)
+
+        assertEquals(2, jobs.starts)
+        run(center)
+        assertEquals(PrepareState.Ready("Ch. 1"), center.states.value["book"])
+    }
+
     private class KeptRequests(private val requests: List<PrepareRequest>) : PrepareStore {
         override fun load() = requests.associateBy { it.documentId }
 

@@ -77,8 +77,8 @@ class PrepareCenter(
 
     private fun waiting(): PrepareState = if (canLoadVoice()) PrepareState.WaitingForCharger else PrepareState.WaitingForVoice
 
-    /** A range is being made on the computer: the helper must stay connected for it. */
-    fun runsOnHelper(): Boolean = mutableStates.value.values.any { it is PrepareState.Running && it.onComputer }
+    /** A range is made on the computer, or will be in a moment: the helper must stay connected for it, also when nobody listens. */
+    fun needsHelper(): Boolean = mutableStates.value.values.any { it is PrepareState.Running && it.onComputer } || (helperConnected() && hasWork())
 
     /** Charging and not low (file 14 §3), or the computer makes it. */
     private fun isPowered(): Boolean = helperConnected() || isCharging()

@@ -67,7 +67,9 @@ class ComputerHelperHub(
     private var peers = PeerList()
     private var coreState: HelperLinkState.Core = HelperLinkState.Core.Off
     private var active = false
-    private var running = false
+    @Volatile private var running = false
+    @Volatile private var isPairing = false
+    @Volatile private var isAppInFront = false
     private var noticeShown = false
     /** Cleared when the person acts: pairs, forgets, switches, retries. */
     private var attention: HelperAttention? = null
@@ -127,11 +129,22 @@ class ComputerHelperHub(
         if (running) retryNow()
     }
 
-    override fun startDiscovery() = finder.start()
+    override fun startDiscovery() {
+        isPairing = true
+        lookForComputers()
+    }
 
     override fun stopDiscovery() {
-        if (!running) finder.stop()
+        isPairing = false
+        lookForComputers()
     }
+
+    fun onAppInFront(isInFront: Boolean) {
+        isAppInFront = isInFront
+        lookForComputers()
+    }
+
+    private fun lookForComputers() = if (HelperLinkState.looksForComputers(running, isPairing, isAppInFront)) finder.start() else finder.stop()
 
     override suspend fun pair(address: String, code: String): PairResult = withContext(Dispatchers.IO) {
         val key = identity.privateKey()
@@ -225,7 +238,7 @@ class ComputerHelperHub(
         }
         if (!core.call("helper_start") { it.helperStart() }) return
         running = true
-        finder.start()
+        lookForComputers()
         watch?.cancel()
         watch = scope.launch { watchLoop() }
         Log.i(SCOPE, "helper started")
@@ -235,7 +248,7 @@ class ComputerHelperHub(
         if (!running) return
         running = false
         watch?.cancel()
-        finder.stop()
+        lookForComputers()
         core.call("helper_stop") { it.helperStop() }
         if (wifiLock.isHeld) wifiLock.release()
         onLostMinutes(null)
@@ -312,13 +325,14 @@ class ComputerHelperHub(
         }
     }
 
-    /** File 24 §3.6: load the phone's model now and give the local read-ahead its "lost" length. */
+    /** File 24 §3.6: give the local read-ahead its "lost" length and, while somebody listens, load the phone's model now. */
     private fun takeOver() {
         val now = playback.value
         val minutes = helperLostReadAheadMinutes(now.rtf, now.speed.rate, readAheadSetting().toUInt())
         onLostMinutes(minutes)
         Log.i(SCOPE, "computer lost, phone takes over read_ahead_min=$minutes")
-        if (now.isPlaying && !noticeShown) {
+        if (!now.isPlaying) return
+        if (!noticeShown) {
             noticeShown = true
             mutableNotices.tryEmit(HelperNotice.ComputerLost)
         }

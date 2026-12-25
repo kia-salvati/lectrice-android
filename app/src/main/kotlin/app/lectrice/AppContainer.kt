@@ -135,12 +135,13 @@ class AppContainer(context: Context, debug: Boolean) {
     /** The app came to the screen or left it (another app, the home screen, the screen off, swiped away). Main thread. */
     fun onAppInFront(isInFront: Boolean) {
         media3.readAhead.onAppInFront(isInFront)
+        computerHelper.onAppInFront(isInFront)
     }
 
     /** File 24: the governor runs the computer helper; a lost computer gives the local read-ahead its length. */
     private fun startComputerHelper() {
         computerHelper.onLostMinutes = media3.readAhead::onHelperLostMinutes
-        computerHelper.keepAlive = prepare::runsOnHelper
+        computerHelper.keepAlive = prepare::needsHelper
         prepare.helperConnected = { computerHelper.state.value.link.makesAudio }
         computerHelper.start()
         scope.launch { media3.readAhead.modes.collect { computerHelper.onActive(ReadAheadGovernor.helperRuns(it)) } }
@@ -151,7 +152,7 @@ class AppContainer(context: Context, debug: Boolean) {
                 if (documentId != null && source == AudioSource.Audiobook) suspendRunCatching { core.call("helper_stop_document") { it.helperStopDocument(documentId) } }
             }
         }
-        scope.launch { prepare.states.map { prepare.runsOnHelper() }.distinctUntilChanged().collect { computerHelper.onKeepAliveChanged() } }
+        scope.launch { prepare.states.map { prepare.needsHelper() }.distinctUntilChanged().collect { computerHelper.onKeepAliveChanged() } }
         // A Prepare range on the computer starts as soon as the computer is there (no charger needed).
         scope.launch { computerHelper.state.map { it.link.makesAudio }.distinctUntilChanged().filter { it }.collect { work.goOnPreparing() } }
     }
