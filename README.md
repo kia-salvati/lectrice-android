@@ -3,7 +3,7 @@
 The Android app of [Lectrice](https://github.com/kia-salvati/lectrice), a free reader that reads PDFs aloud on your own phone. It cleans a PDF into a calm
 reading view and reads it with a natural voice (Kokoro). No account and no cloud: nothing leaves your phone. The only download is the voice, once.
 
-Status: beta (v0.2.0, core v0.5.0). The signed APK is on the [releases page](https://github.com/kia-salvati/lectrice-android/releases); what changed is in
+Status: beta (v0.2.0, core v0.5.1). The signed APK is on the [releases page](https://github.com/kia-salvati/lectrice-android/releases); what changed is in
 [CHANGELOG.md](CHANGELOG.md).
 
 ## What it does

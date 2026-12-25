@@ -4,9 +4,9 @@ What changed in Lectrice for Android, in plain words. Versions follow [Semantic 
 minor version can change saved data. The cleaning of PDFs is made in the shared core: its
 [changelog](https://github.com/kia-salvati/lectrice/blob/main/CHANGELOG.md) has the details.
 
-## [0.2.0] - 2026-12-24
+## [0.2.0] - 2026-12-25
 
-Uses the core 0.5.0.
+Uses the core 0.5.1.
 
 ### Added
 - **Pictures and footnotes** of a book are kept, at their place. Pictures open larger; footnotes are read aloud if you want.
