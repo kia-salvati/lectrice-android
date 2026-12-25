@@ -14,8 +14,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -67,7 +65,6 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -76,7 +73,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -87,7 +83,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.lectrice.core.model.StatusPart
-import kotlin.math.roundToInt
 
 // ===== text and icons =====
 
@@ -565,40 +560,6 @@ fun ChoiceChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: M
     }
 }
 
-/** A discrete slider with [stepCount] stops (ticks 2 × 8 `fg2`, thumb 20 `accent`) in a 48 dp touch strip. */
-@Composable
-fun StepSlider(stepCount: Int, value: Int, onValueChange: (Int) -> Unit, modifier: Modifier = Modifier, contentDescription: String? = null) {
-    val c = LectriceTheme.colors
-    val last = stepCount - 1
-    fun nearest(x: Float, width: Float): Int = (x / width * last).roundToInt().coerceIn(0, last)
-    Canvas(
-        modifier
-            .fillMaxWidth()
-            .height(48.dp)
-            .progressSemantics(value.toFloat(), 0f..last.toFloat(), last - 1)
-            .semantics {
-                if (contentDescription != null) this.contentDescription = contentDescription
-                setProgress { target ->
-                    onValueChange(target.roundToInt().coerceIn(0, last))
-                    true
-                }
-            }
-            .pointerInput(stepCount) { detectTapGestures { offset -> onValueChange(nearest(offset.x, size.width.toFloat())) } }
-            .pointerInput(stepCount) { detectHorizontalDragGestures { change, _ -> onValueChange(nearest(change.position.x, size.width.toFloat())) } },
-    ) {
-        val trackY = size.height / 2
-        val trackHeight = 4.dp.toPx()
-        val thumbX = size.width * value / last
-        drawRoundRect(c.line, Offset(0f, trackY - trackHeight / 2), Size(size.width, trackHeight), CornerRadius(trackHeight / 2))
-        drawRoundRect(c.accent, Offset(0f, trackY - trackHeight / 2), Size(thumbX, trackHeight), CornerRadius(trackHeight / 2))
-        for (i in 0..last) {
-            val x = size.width * i / last
-            drawRect(c.fg2, Offset(x - 1.dp.toPx(), trackY - 4.dp.toPx()), Size(2.dp.toPx(), 8.dp.toPx()))
-        }
-        drawCircle(c.accent, 10.dp.toPx(), Offset(thumbX, trackY))
-    }
-}
-
 // ===== progress =====
 
 /** 4 dp (8 dp when [big]) bar; [progress] null = indeterminate. */
@@ -690,7 +651,8 @@ fun Banner(kind: BannerKind, icon: ImageVector, text: String, modifier: Modifier
     val c = LectriceTheme.colors
     val bg = if (kind == BannerKind.Warn) c.warnBg else c.errBg
     val fg = if (kind == BannerKind.Warn) c.warnFg else c.errFg
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(bg).padding(horizontal = 16.dp, vertical = 12.dp)) {
+    val shape = RoundedCornerShape(12.dp)
+    Column(modifier.fillMaxWidth().clip(shape).background(bg).border(1.dp, c.edge, shape).padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             LectriceIcon(icon, null, tint = fg)
             Column(Modifier.weight(1f)) {

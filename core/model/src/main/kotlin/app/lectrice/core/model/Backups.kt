@@ -8,8 +8,9 @@ data class BackupSettings(
     val readFootnotes: Boolean? = null,
     /** Pixels on the computer, sp here. */
     val textSize: Int? = null,
-    /** "system", "light", "dark" or "black" (the phone's own). */
+    /** "system", "light", "dark" or "black" (the phone's own): the nearest one to [BackupPage.paper], for older versions. */
     val theme: String? = null,
+    val page: BackupPage? = null,
     val stepBack: Boolean? = null,
     /** The computer's own, like the next one ([ComputerSettings]). */
     val stayAwake: Boolean? = null,
@@ -24,9 +25,20 @@ data class BackupSettings(
         speed = speedPercent?.takeIf { it > 0 }?.let(PlaybackSpeed::fromPercent) ?: here.speed,
         readAloud = ReadAloud(skippedBlocks = readSkipped ?: here.readAloud.skippedBlocks, footnotes = readFootnotes ?: here.readAloud.footnotes),
         textSize = textSize?.let(TextSize::nearest) ?: here.textSize,
-        theme = ThemeSetting.entries.firstOrNull { it.name.lowercase() == theme } ?: here.theme,
+        look = lookOn(here.look),
+        keepScreenOn = page?.screenOn ?: here.keepScreenOn,
         stepBack = stepBack ?: here.stepBack,
         ofComputer = ComputerSettings(stayAwake = stayAwake ?: here.ofComputer.stayAwake, letterKeys = letterKeys ?: here.ofComputer.letterKeys),
+    )
+
+    /** The paper itself counts, and the theme only in a backup of an older version. */
+    private fun lookOn(here: PageLook): PageLook = here.copy(
+        paper = Paper.byId(page?.paper) ?: ThemeSetting.entries.firstOrNull { it.name.lowercase() == theme }?.let(Paper::of) ?: here.paper,
+        letters = Letters.byId(page?.letters) ?: here.letters,
+        lines = Lines.byId(page?.lines) ?: here.lines,
+        spacing = Spacing.byId(page?.spacing) ?: here.spacing,
+        width = ColumnWidth.byId(page?.width) ?: here.width,
+        quietOthers = page?.quiet ?: here.quietOthers,
     )
 
     companion object {
@@ -36,13 +48,25 @@ data class BackupSettings(
             readSkipped = settings.readAloud.skippedBlocks,
             readFootnotes = settings.readAloud.footnotes,
             textSize = settings.textSize.paragraphSp,
-            theme = settings.theme.name.lowercase(),
+            theme = settings.look.paper.theme.name.lowercase(),
+            page = settings.look.run { BackupPage(paper.id, letters.id, lines.id, spacing.id, width.id, quietOthers, settings.keepScreenOn) },
             stepBack = settings.stepBack,
             stayAwake = settings.ofComputer.stayAwake,
             letterKeys = settings.ofComputer.letterKeys,
         )
     }
 }
+
+/** The names of [PageLook]'s values, and [screenOn], which only a phone has. */
+data class BackupPage(
+    val paper: String? = null,
+    val letters: String? = null,
+    val lines: String? = null,
+    val spacing: String? = null,
+    val width: String? = null,
+    val quiet: Boolean? = null,
+    val screenOn: Boolean? = null,
+)
 
 /** What a new backup holds. Left out are books that can't be read or for which the file had no room: tell the reader. */
 data class SavedBackup(

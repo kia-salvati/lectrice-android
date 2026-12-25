@@ -2,21 +2,8 @@ package app.lectrice.core.model
 
 import kotlinx.coroutines.flow.StateFlow
 
+/** What versions before 0.3 knew of [Paper]. It is still stored and in every backup. */
 enum class ThemeSetting { System, Light, Dark, Black }
-
-/** Reader text sizes (file 04 §3.8): paragraph sp; line height × 1.68; headings scale by the same factor. */
-enum class TextSize(val paragraphSp: Int) {
-    S(15), M(17), L(19), XL(22), XXL(26);
-
-    /** Relative to the default L, for headings and other reader text. */
-    val scale: Float get() = paragraphSp / L.paragraphSp.toFloat()
-
-    companion object {
-        val DEFAULT = L
-
-        fun nearest(sp: Int): TextSize = entries.minBy { kotlin.math.abs(it.paragraphSp - sp) }
-    }
-}
 
 /** Read-ahead choices in listening-minutes (file 08). */
 enum class ReadAheadMinutes(val minutes: Int) {
@@ -36,8 +23,10 @@ data class ReadAloud(val skippedBlocks: Boolean = false, val footnotes: Boolean 
 data class ComputerSettings(val stayAwake: Boolean? = null, val letterKeys: Boolean? = null)
 
 data class AppSettings(
-    val theme: ThemeSetting = ThemeSetting.System,
     val textSize: TextSize = TextSize.DEFAULT,
+    val look: PageLook = PageLook(),
+    /** While it reads and the page follows. */
+    val keepScreenOn: Boolean = false,
     /**
      * The voice the user picked last, in the reader or in Settings: every book is read in it. Kept also while the model
      * in use lacks it ([Voices.usable]).

@@ -16,7 +16,7 @@ class ManageSpaceActivity : ComponentActivity() {
         val container = (application as LectriceApplication).container
         setContent {
             val settings by container.settings.settings.collectAsStateWithLifecycle()
-            LectriceTheme(settings.theme) {
+            LectriceTheme(settings.look.paper) {
                 StorageRoute(Screen.Storage(), navigator = null, container = container, closeInsteadOfBack = true, onClose = ::finish)
             }
         }

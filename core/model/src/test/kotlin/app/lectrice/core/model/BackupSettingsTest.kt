@@ -7,8 +7,9 @@ class BackupSettingsTest {
     @Test
     fun `what one phone writes is what another one gets`() {
         val old = AppSettings(
-            theme = ThemeSetting.Black,
-            textSize = TextSize.XL,
+            look = PageLook(Paper.StrongDark, Letters.Dyslexic, Lines.Wider, Spacing.Wide, ColumnWidth.Narrow, quietOthers = true),
+            keepScreenOn = true,
+            textSize = TextSize.Largest,
             voiceId = "bf_emma",
             speed = PlaybackSpeed.fromPercent(110),
             readAloud = ReadAloud(skippedBlocks = true, footnotes = true),
@@ -20,9 +21,22 @@ class BackupSettingsTest {
 
     @Test
     fun `what is missing or makes no sense stays as it is here`() {
-        val here = AppSettings(theme = ThemeSetting.Dark, textSize = TextSize.S, voiceId = "af_bella", speed = PlaybackSpeed.MAX, stepBack = false)
+        val here = AppSettings(look = PageLook(Paper.Dark, Letters.Clear), keepScreenOn = true, textSize = TextSize.S, voiceId = "af_bella", speed = PlaybackSpeed.MAX, stepBack = false)
         assertEquals(here, BackupSettings().applyTo(here))
-        assertEquals(here, BackupSettings(voiceId = " ", speedPercent = 0, theme = "purple").applyTo(here))
+        assertEquals(here, BackupSettings(voiceId = " ", speedPercent = 0, theme = "purple", page = BackupPage(paper = "pink", letters = "", lines = "usually")).applyTo(here))
+    }
+
+    @Test
+    fun `an older version finds the nearest theme, and a backup of one brings its paper`() {
+        val themes = Paper.entries.associateWith { BackupSettings.of(AppSettings(look = PageLook(it))).theme }
+        val expected = mapOf(
+            Paper.System to "system", Paper.Light to "light", Paper.Cream to "light", Paper.Dark to "dark", Paper.Black to "black",
+            Paper.Strong to "light", Paper.StrongDark to "dark",
+        )
+        assertEquals(expected, themes)
+        val here = AppSettings(look = PageLook(Paper.Cream, Letters.Clear))
+        assertEquals(PageLook(Paper.Black, Letters.Clear), BackupSettings(theme = "black").applyTo(here).look)
+        assertEquals("the paper counts", Paper.Cream, BackupSettings(theme = "light", page = BackupPage(paper = "cream")).applyTo(AppSettings()).look.paper)
     }
 
     @Test
@@ -37,7 +51,7 @@ class BackupSettingsTest {
     @Test
     fun `sizes and speeds of the computer go to the nearest step of the phone`() {
         val sizes = listOf(8, 15, 18, 19, 32, 38).map { BackupSettings(textSize = it).applyTo(AppSettings()).textSize }
-        assertEquals(listOf(TextSize.S, TextSize.S, TextSize.M, TextSize.L, TextSize.XXL, TextSize.XXL), sizes)
+        assertEquals(listOf(TextSize.S, TextSize.S, TextSize.M, TextSize.L, TextSize.XXXL, TextSize.Largest), sizes)
         assertEquals(110, BackupSettings(speedPercent = 112).applyTo(AppSettings()).speed.percent)
     }
 }

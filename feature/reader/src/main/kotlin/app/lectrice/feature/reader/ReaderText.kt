@@ -86,6 +86,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
@@ -96,11 +97,13 @@ import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.LocalReducedMotion
 import app.lectrice.core.designsystem.Text
 import app.lectrice.core.designsystem.endFade
+import app.lectrice.core.designsystem.rememberReadingLetters
 import app.lectrice.core.model.BlockKind
 import app.lectrice.core.model.BookmarkState
+import app.lectrice.core.model.ColumnWidth
 import app.lectrice.core.model.Folding
+import app.lectrice.core.model.Lines
 import app.lectrice.core.model.ListItems
-import app.lectrice.core.model.TextSize
 import app.lectrice.core.model.TextSpan
 import kotlin.math.ceil
 import kotlinx.coroutines.Dispatchers
@@ -119,6 +122,13 @@ internal class BlockTextLayout(private val ranges: List<SentenceRange>, private 
     /** Of the sentence itself, also inside a box. */
     fun placeTop(sentenceId: Int): Int? = topOf(placesInBox, sentenceId) ?: sentenceTop(sentenceId)
 
+    fun sentenceStart(sentenceId: Int): Int? = ranges.firstOrNull { it.id == sentenceId }?.start
+
+    /** The first letter of the line at [y] in the item. */
+    fun offsetAt(y: Float): Int = layout.getLineStart(layout.getLineForVerticalPosition(y - textTopPx))
+
+    fun lineTop(offset: Int): Float = textTopPx + layout.getLineTop(layout.getLineForOffset(offset))
+
     private fun topOf(places: List<SentenceRange>, sentenceId: Int): Int? {
         val range = places.firstOrNull { it.id == sentenceId } ?: return null
         return textTopPx + layout.getLineTop(layout.getLineForOffset(range.start)).toInt()
@@ -136,6 +146,12 @@ internal class ReaderLayouts {
     fun sentenceTop(blockIndex: Int, sentenceId: Int): Int? = byBlock[blockIndex]?.sentenceTop(sentenceId)
 
     fun placeTop(blockIndex: Int, sentenceId: Int): Int? = byBlock[blockIndex]?.placeTop(sentenceId)
+
+    fun sentenceStart(blockIndex: Int, sentenceId: Int): Int? = byBlock[blockIndex]?.sentenceStart(sentenceId)
+
+    fun offsetAt(blockIndex: Int, y: Float): Int? = byBlock[blockIndex]?.offsetAt(y)
+
+    fun lineTop(blockIndex: Int, offset: Int): Float? = byBlock[blockIndex]?.lineTop(offset)
 }
 
 /** What the reader can do in the text. */
@@ -159,7 +175,9 @@ internal class ReaderTextHandlers(
 @Composable
 internal fun ReaderText(
     blocks: List<ReaderBlock>,
-    textSize: TextSize,
+    shape: TextShape,
+    /** The blocks without the current sentence are paler. Without a current one none is: this book isn't read. */
+    quietOthers: Boolean,
     readSkipped: Boolean,
     currentSentence: State<Int?>,
     currentBlock: State<Int?>,
@@ -177,12 +195,12 @@ internal fun ReaderText(
     pictures: FigurePictures,
     modifier: Modifier = Modifier,
 ) {
-    val styles = rememberReaderStyles(textSize)
+    val styles = rememberReaderStyles(shape)
     BoxWithConstraints(modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
             // The list takes the whole width, so that a finger beside the text scrolls it, too.
-            contentPadding = contentPadding.withFreeSides(maxWidth, LocalLayoutDirection.current),
+            contentPadding = contentPadding.withFreeSides(maxWidth, shape.width, LocalLayoutDirection.current),
             modifier = Modifier.fillMaxSize().nestedScroll(scrollConnection),
         ) {
             items(blocks, key = { it.id }, contentType = { it.kind }) { block ->
@@ -190,41 +208,59 @@ internal fun ReaderText(
                     derivedStateOf { if (currentBlock.value == block.index) currentSentence.value else null }
                 }
                 val marked by remember(block.index) { derivedStateOf { marks.value[block.index].orEmpty() } }
+                val isPaler by remember(block.index, quietOthers) { derivedStateOf { quietOthers && currentBlock.value.let { it != null && it != block.index } } }
                 when (block.kind) {
-                    BlockKind.Code, BlockKind.Table -> BoxBlock(block, styles, readSkipped, highlighted, marked, foldedQuery, layouts, handlers)
-                    BlockKind.Figure -> FigureBlock(block, pictures, handlers.onOpenFigure, handlers.onSeePage)
-                    else -> TextBlock(block, styles, highlighted, marked, held, foldedQuery, layouts, handlers)
+                    BlockKind.Code, BlockKind.Table -> BoxBlock(block, styles, isPaler, readSkipped, highlighted, marked, foldedQuery, layouts, handlers)
+                    BlockKind.Figure -> FigureBlock(block, styles.side, pictures, handlers.onOpenFigure, handlers.onSeePage)
+                    else -> TextBlock(block, styles, isPaler, highlighted, marked, held, foldedQuery, layouts, handlers)
                 }
             }
         }
     }
 }
 
-/** What is left of a wide screen ([width]) goes to both sides, in equal parts, so that no line is longer than [MAX_TEXT_WIDTH]. */
-private fun PaddingValues.withFreeSides(width: Dp, direction: LayoutDirection): PaddingValues {
+/** What is left of a wide screen ([width]) goes to both sides, in equal parts, so that no line is longer than [column] allows. */
+private fun PaddingValues.withFreeSides(width: Dp, column: ColumnWidth, direction: LayoutDirection): PaddingValues {
     val start = calculateStartPadding(direction)
     val end = calculateEndPadding(direction)
-    val free = ((width - start - end - SIDE_PADDING * 2 - MAX_TEXT_WIDTH) / 2).coerceAtLeast(0.dp)
+    val free = ((width - start - end - column.marginDp.dp * 2 - column.maxTextDp.dp) / 2).coerceAtLeast(0.dp)
     return PaddingValues(start = start + free, top = calculateTopPadding(), end = end + free, bottom = calculateBottomPadding())
 }
 
-internal class ReaderStyles(val paragraph: TextStyle, val h1: TextStyle, val h2: TextStyle, val h3: TextStyle, val footnote: TextStyle, val caption: TextStyle, val code: TextStyle, val cue: TextStyle)
+internal class ReaderStyles(
+    val paragraph: TextStyle,
+    val h1: TextStyle,
+    val h2: TextStyle,
+    val h3: TextStyle,
+    val footnote: TextStyle,
+    val caption: TextStyle,
+    val code: TextStyle,
+    val cue: TextStyle,
+    /** See [ReadingLetters.wordSpacing]. */
+    val wordSpacing: TextUnit?,
+    /** Between the text and the edge. */
+    val side: Dp,
+)
 
 @Composable
-private fun rememberReaderStyles(textSize: TextSize): ReaderStyles {
+private fun rememberReaderStyles(shape: TextShape): ReaderStyles {
     val type = LectriceTheme.type
-    return remember(textSize, type) {
+    val letters = rememberReadingLetters(shape.look)
+    return remember(shape, type, letters) {
+        val textSize = shape.size
         val scale = textSize.scale
         val footnoteSp = ceil(textSize.paragraphSp * FOOTNOTE_SCALE).coerceAtLeast(FOOTNOTE_MIN_SP)
         ReaderStyles(
-            paragraph = type.serif(textSize.paragraphSp.sp, (textSize.paragraphSp * LINE_HEIGHT_FACTOR).sp),
-            footnote = type.serif(footnoteSp.sp, (footnoteSp * LINE_HEIGHT_FACTOR).sp),
-            h1 = type.serif((H1_SP * scale).sp, (H1_LINE_SP * scale).sp, FontWeight.SemiBold),
-            h2 = type.serif((H2_SP * scale).sp, (H2_LINE_SP * scale).sp, FontWeight.SemiBold),
-            h3 = type.serif((H3_SP * scale).sp, (H3_LINE_SP * scale).sp, FontWeight.Bold),
-            caption = type.bodyS.copy(fontStyle = FontStyle.Italic),
+            paragraph = letters.of(type.serif(textSize.paragraphSp.sp, (textSize.paragraphSp * Lines.Usual.height).sp)),
+            footnote = letters.of(type.serif(footnoteSp.sp, (footnoteSp * Lines.Usual.height).sp)),
+            h1 = letters.of(type.serif((H1_SP * scale).sp, (H1_LINE_SP * scale).sp, FontWeight.SemiBold)),
+            h2 = letters.of(type.serif((H2_SP * scale).sp, (H2_LINE_SP * scale).sp, FontWeight.SemiBold)),
+            h3 = letters.of(type.serif((H3_SP * scale).sp, (H3_LINE_SP * scale).sp, FontWeight.Bold)),
+            caption = letters.of(type.bodyS.copy(fontStyle = FontStyle.Italic)),
             code = type.code,
             cue = type.cue,
+            wordSpacing = letters.wordSpacing,
+            side = shape.width.marginDp.dp,
         )
     }
 }
@@ -242,6 +278,7 @@ private class BlockText(val text: AnnotatedString, val ranges: List<SentenceRang
 private fun TextBlock(
     block: ReaderBlock,
     styles: ReaderStyles,
+    isPaler: Boolean,
     highlighted: Int?,
     marked: Map<Int, BookmarkState>,
     held: State<Int?>,
@@ -263,7 +300,7 @@ private fun TextBlock(
         BlockKind.Footnote -> styles.footnote
         else -> styles.paragraph
     }
-    val built = remember(block, style, chipStyle, density) {
+    val built = remember(block, style, styles.wordSpacing, chipStyle, density) {
         val builder = AnnotatedString.Builder()
         val ranges = ArrayList<SentenceRange>(block.sentences.size)
         val chips = ArrayList<ChipRange>()
@@ -285,6 +322,7 @@ private fun TextBlock(
             builder.append(sentence.text)
             ranges += SentenceRange(sentence.id, start, builder.length)
         }
+        styles.wordSpacing?.let { spacing -> builder.spaceWords(spacing) }
         BlockText(builder.toAnnotatedString(), ranges, chips, inline)
     }
     val range = highlighted?.let { id -> built.ranges.firstOrNull { it.id == id } }
@@ -310,15 +348,15 @@ private fun TextBlock(
     val markedState = marked.spokenState()
     val tapSentence: (Int) -> Unit = if (block.kind == BlockKind.Caption) ({ handlers.onTapBlock(block.index) }) else handlers.onTapSentence
     val isList = block.kind == BlockKind.ListItem
-    val isQuiet = block.kind == BlockKind.Caption || block.kind == BlockKind.Footnote
+    val isSmallPrint = block.kind == BlockKind.Caption || block.kind == BlockKind.Footnote
     // Its own number stands where the bullet would; the lines after the first hang at the text edge of bulleted items.
     val isNumbered = isList && block.sentences.firstOrNull()?.let { ListItems.hasOwnMarker(it.text) } == true
     val textStyle = if (isNumbered) style.copy(textIndent = TextIndent(restLine = with(density) { (LIST_INDENT - LIST_BULLET_OFFSET).toSp() })) else style
     Box(
         Modifier
             .fillMaxWidth()
-            .padding(start = SIDE_PADDING, end = SIDE_PADDING, top = topPadding, bottom = bottomPadding)
-            .bookmarkSigns(marked) {
+            .padding(start = styles.side, end = styles.side, top = topPadding, bottom = bottomPadding)
+            .bookmarkSigns(marked, styles.side) {
                 layoutRef[0]?.let { layout ->
                     built.ranges.filter { it.id in marked }.groupBy { layout.getLineForOffset(it.start) }
                         .map { (line, sentences) -> SignLine(layout.getLineTop(line), layout.getLineBottom(line), sentences.any { marked[it.id] == BookmarkState.Noted }) }
@@ -329,10 +367,16 @@ private fun TextBlock(
                 if (markedState != null) stateDescription = markedState
             },
     ) {
-        if (isList && !isNumbered) Text(BULLET, Modifier.padding(start = LIST_BULLET_OFFSET), style = style, color = c.fg)
+        if (isList && !isNumbered) Text(BULLET, Modifier.padding(start = LIST_BULLET_OFFSET), style = style, color = if (isPaler) c.quiet else c.fg)
         HighlightedText(
             text = text,
-            style = textStyle.copy(color = if (isQuiet) c.fg2 else c.fg),
+            style = textStyle.copy(
+                color = when {
+                    isPaler -> c.quiet
+                    isSmallPrint -> c.fg2
+                    else -> c.fg
+                },
+            ),
             inline = built.inline,
             ranges = built.ranges,
             chips = built.chips,
@@ -350,6 +394,12 @@ private fun TextBlock(
             },
         )
     }
+}
+
+/** One span for each space: Compose has nothing for the room between words. */
+private fun AnnotatedString.Builder.spaceWords(spacing: TextUnit) {
+    val style = SpanStyle(letterSpacing = spacing)
+    toAnnotatedString().text.forEachIndexed { at, letter -> if (letter == ' ') addStyle(style, at, at + 1) }
 }
 
 /** The words that are looked for. Read off the main thread: they come a moment after the text. */
@@ -420,7 +470,7 @@ private class SignLine(val top: Float, val bottom: Float, val hasNote: Boolean)
 
 /** A small bookmark in the margin, level with each of the lines. */
 @Composable
-private fun Modifier.bookmarkSigns(marked: Map<Int, BookmarkState>, lines: () -> List<SignLine>): Modifier {
+private fun Modifier.bookmarkSigns(marked: Map<Int, BookmarkState>, margin: Dp, lines: () -> List<SignLine>): Modifier {
     if (marked.isEmpty()) return this
     val c = LectriceTheme.colors
     val saved = rememberVectorPainter(LectriceIcons.Bookmark)
@@ -428,7 +478,7 @@ private fun Modifier.bookmarkSigns(marked: Map<Int, BookmarkState>, lines: () ->
     return drawBehind {
         val side = SIGN_SIZE.toPx()
         lines().forEach { line ->
-            translate(-SIDE_PADDING.toPx() / 2 - side / 2, (line.top + line.bottom - side) / 2) { with(if (line.hasNote) noted else saved) { draw(Size(side, side), colorFilter = ColorFilter.tint(c.accent)) } }
+            translate(-margin.toPx() / 2 - side / 2, (line.top + line.bottom - side) / 2) { with(if (line.hasNote) noted else saved) { draw(Size(side, side), colorFilter = ColorFilter.tint(c.accent)) } }
         }
     }
 }
@@ -527,7 +577,7 @@ private fun DrawScope.drawHighlight(layout: TextLayoutResult, range: SentenceRan
 
 /** Code and table blocks: a `bg2` box that scrolls sideways with the right fade, then the "Read as …" cue line. */
 @Composable
-private fun BoxBlock(block: ReaderBlock, styles: ReaderStyles, readSkipped: Boolean, highlighted: Int?, marked: Map<Int, BookmarkState>, foldedQuery: String, layouts: ReaderLayouts, handlers: ReaderTextHandlers) {
+private fun BoxBlock(block: ReaderBlock, styles: ReaderStyles, isPaler: Boolean, readSkipped: Boolean, highlighted: Int?, marked: Map<Int, BookmarkState>, foldedQuery: String, layouts: ReaderLayouts, handlers: ReaderTextHandlers) {
     val c = LectriceTheme.colors
     val scroll = rememberScrollState()
     val boxText = block.boxText.orEmpty()
@@ -550,7 +600,7 @@ private fun BoxBlock(block: ReaderBlock, styles: ReaderStyles, readSkipped: Bool
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var pressedAt by remember { mutableStateOf(Offset.Zero) }
     val signHeight = with(LocalDensity.current) { SIGN_BOX_LINE.toPx() }
-    Column(Modifier.fillMaxWidth().padding(horizontal = SIDE_PADDING)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = styles.side)) {
         block.chipBeforeBlock?.let { chip ->
             PageChipButton(chip, handlers.onSeePage)
             Spacer(Modifier.height(4.dp))
@@ -558,7 +608,7 @@ private fun BoxBlock(block: ReaderBlock, styles: ReaderStyles, readSkipped: Bool
         Box(
             Modifier
                 .fillMaxWidth()
-                .bookmarkSigns(marked) { listOf(SignLine(0f, signHeight, BookmarkState.Noted in marked.values)) }
+                .bookmarkSigns(marked, styles.side) { listOf(SignLine(0f, signHeight, BookmarkState.Noted in marked.values)) }
                 .onGloballyPositioned { coordinates = it }
                 .pointerInput(Unit) { awaitEachGesture { pressedAt = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position } }
                 .clip(RoundedCornerShape(8.dp))
@@ -577,7 +627,7 @@ private fun BoxBlock(block: ReaderBlock, styles: ReaderStyles, readSkipped: Bool
             BasicText(
                 text = text,
                 modifier = Modifier.horizontalScroll(scroll).padding(12.dp),
-                style = styles.code.copy(color = c.fg),
+                style = styles.code.copy(color = if (isPaler) c.quiet else c.fg),
                 onTextLayout = { layout ->
                     val ranges = block.sentences.map { SentenceRange(it.id, 0, 0) } + listOfNotNull(block.cue?.let { SentenceRange(it.id, 0, 0) })
                     layouts.put(block.index, BlockTextLayout(ranges, layout, 0, placesInBox = places))
@@ -591,7 +641,11 @@ private fun BoxBlock(block: ReaderBlock, styles: ReaderStyles, readSkipped: Bool
                     .padding(top = 8.dp)
                     .then(if (cueCurrent) Modifier.background(c.hl, RoundedCornerShape(HIGHLIGHT_RADIUS)).padding(horizontal = HIGHLIGHT_PAD) else Modifier),
                 style = styles.cue,
-                color = if (cueCurrent) c.hlFg else c.fg2,
+                color = when {
+                    cueCurrent -> c.hlFg
+                    isPaler -> c.quiet
+                    else -> c.fg2
+                },
             )
         }
         Spacer(Modifier.height(PARAGRAPH_GAP))
@@ -655,7 +709,6 @@ private const val SPOKEN_WORDS_CHARS = 30
 /** Enough of a sentence to know its place in a box. */
 private const val WORDS_TO_FIND = 4
 private val WHITESPACE = Regex("\\s+")
-private const val LINE_HEIGHT_FACTOR = 1.68f
 private const val FOOTNOTE_SCALE = 0.82f
 private const val FOOTNOTE_MIN_SP = 12f
 private const val H1_SP = 26f
@@ -668,7 +721,6 @@ private const val CHIP_HEIGHT_SP = 20
 private const val BULLET = "•"
 /** A no-break space: the number never wraps away from "p.". */
 private const val PAGE_PREFIX = "p.\u00A0"
-internal val SIDE_PADDING = 16.dp
 internal val PARAGRAPH_GAP = 16.dp
 private val LIST_INDENT = 24.dp
 private val LIST_BULLET_OFFSET = 8.dp
@@ -681,7 +733,6 @@ private val SIGN_SIZE = 14.dp
 /** The sign of a box stands beside its first line. */
 private val SIGN_BOX_LINE = 40.dp
 private val HIGHLIGHT_RADIUS = 4.dp
-private val MAX_TEXT_WIDTH = 640.dp
 /* the CSS margins collapse with the 16 dp paragraph gap before them: 48 / 32 / 24 in all */
 private val H1_TOP = 32.dp
 private val H2_TOP = 16.dp

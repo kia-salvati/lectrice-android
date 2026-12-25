@@ -10,4 +10,35 @@
     <string name="metered_body">This download (%1$s) is %2$s and may use your data plan. If you wait for Wi-Fi, it starts by itself when you connect.</string>
     <string name="metered_wait">Wait for Wi-Fi</string>
     <string name="metered_now">Download now</string>
+    <!-- the look of the page -->
+    <string name="look_page_words">Calm words in a row</string>
+    <string name="look_page_usual">Usual</string>
+    <string name="look_page_airy">Airy</string>
+    <string name="look_page_clear">Clear letters</string>
+    <string name="look_size">Text size</string>
+    <string name="look_percent">%1$d %%</string>
+    <string name="look_smaller">Smaller text</string>
+    <string name="look_larger">Larger text</string>
+    <string name="look_paper">Paper</string>
+    <string name="look_paper_system">System</string>
+    <string name="look_paper_light">Light</string>
+    <string name="look_paper_cream">Cream</string>
+    <string name="look_paper_dark">Dark</string>
+    <string name="look_paper_black">Black</string>
+    <string name="look_paper_strong">Strong contrast</string>
+    <string name="look_paper_strong_dark">Strong contrast dark</string>
+    <string name="look_single">Change one thing</string>
+    <string name="look_letters">Letters</string>
+    <string name="look_letters_clear">Clear</string>
+    <string name="look_letters_dyslexic">Dyslexic</string>
+    <string name="look_lines">Lines</string>
+    <string name="look_spacing">Spacing</string>
+    <string name="look_width">Width</string>
+    <string name="look_usual">Usual</string>
+    <string name="look_narrow">Narrow</string>
+    <string name="look_wide">Wide</string>
+    <string name="look_wider">Wider</string>
+    <string name="look_quiet">Quiet the other paragraphs</string>
+    <string name="look_screen_on">Keep the screen on</string>
+    <string name="look_screen_on_sub">While it reads and the page follows</string>
 </resources>

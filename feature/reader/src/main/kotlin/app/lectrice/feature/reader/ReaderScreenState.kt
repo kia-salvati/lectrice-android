@@ -24,7 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /** [Find] is the Chapters sheet, opened in its field. [isForListening]: also over the lock screen (file 06 §3.6). */
-internal enum class ReaderSheet(val isForListening: Boolean = false) { None(true), Player, Chapters, Find, Speed(true), Sleep(true), AudioSource }
+internal enum class ReaderSheet(val isForListening: Boolean = false) { None(true), Player, Chapters, Find, Look, Speed(true), Sleep(true), AudioSource }
 
 /** The menu of a held sentence, at a place in the window. */
 internal class HeldSentence(val sentenceId: Int, val at: Offset)

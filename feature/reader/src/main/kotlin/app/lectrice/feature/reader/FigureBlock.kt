@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lectrice.core.designsystem.LectriceTextButton
 import app.lectrice.core.designsystem.LectriceTheme
@@ -134,11 +135,11 @@ internal class FigurePictures(
  * opens the viewer instead of moving playback.
  */
 @Composable
-internal fun FigureBlock(block: ReaderBlock, pictures: FigurePictures, onOpen: (blockId: Int) -> Unit, onSeePage: (pdfPage: Int) -> Unit) {
+internal fun FigureBlock(block: ReaderBlock, side: Dp, pictures: FigurePictures, onOpen: (blockId: Int) -> Unit, onSeePage: (pdfPage: Int) -> Unit) {
     val figure = block.figure ?: return
     val image = remember(figure) { FigureMath.drawable(figure.image) }
     var failed by remember(image?.id) { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = SIDE_PADDING)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = side)) {
         block.chipBeforeBlock?.let { chip ->
             PageChipButton(chip, onSeePage)
             Spacer(Modifier.height(4.dp))

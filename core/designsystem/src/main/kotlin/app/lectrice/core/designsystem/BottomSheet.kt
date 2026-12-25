@@ -1,6 +1,7 @@
 package app.lectrice.core.designsystem
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.AnchoredDraggableDefaults
 import androidx.compose.foundation.gestures.AnchoredDraggableState
@@ -65,7 +66,8 @@ enum class SheetDetent { Hidden, Half, Full }
  * (AnchoredDraggable), closes past 30 % of the way down or on a downward fling, and calls [onDismiss] once hidden.
  * [fullHeight] makes it screen − 48 dp tall (lists); otherwise it wraps its content. [halfDetent] adds the half stop,
  * as high as [halfHeight] says for the room there is (else half the sheet). A change of [targetDetent] moves the sheet there.
- * With [aboveKeyboard] it stands on the keyboard; where that leaves little room, it takes all of it.
+ * With [aboveKeyboard] it stands on the keyboard; where that leaves little room, it takes all of it. Without [darkensPage] what is
+ * behind it is seen as it is.
  */
 @Composable
 fun BottomSheet(
@@ -78,6 +80,7 @@ fun BottomSheet(
     initialDetent: SheetDetent = SheetDetent.Full,
     targetDetent: SheetDetent? = null,
     aboveKeyboard: Boolean = false,
+    darkensPage: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = LectriceTheme.colors
@@ -102,7 +105,7 @@ fun BottomSheet(
         Box(
             Modifier
                 .fillMaxSize()
-                .background(c.scrim.copy(alpha = c.scrim.alpha * shown))
+                .then(if (darkensPage) Modifier.background(c.scrim.copy(alpha = c.scrim.alpha * shown)) else Modifier)
                 .clickable(interactionSource = null, indication = null, onClickLabel = closeLabel, role = Role.Button, onClick = ::close)
                 .semantics { this.contentDescription = closeLabel },
         )
@@ -118,6 +121,7 @@ fun BottomSheet(
                 }
             }
         }
+        val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         // Anchors are offsets from the container's top, so the sheet is laid out at the top and moved by them alone.
         Column(
             Modifier
@@ -133,8 +137,9 @@ fun BottomSheet(
                     orientation = Orientation.Vertical,
                     flingBehavior = AnchoredDraggableDefaults.flingBehavior(state, positionalThreshold = { distance -> distance * CLOSE_SHARE }, animationSpec = snapSpec),
                 )
-                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                .clip(shape)
                 .background(c.bg2)
+                .border(1.dp, if (darkensPage) c.edge else c.line, shape)
                 .then(if (contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier),
         ) {
             Box(Modifier.fillMaxWidth().height(if (isLow) LOW_HANDLE_HEIGHT else 48.dp), contentAlignment = Alignment.TopCenter) {

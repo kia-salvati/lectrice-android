@@ -2,8 +2,15 @@ package app.lectrice.core.data
 
 import android.content.ContextWrapper
 import android.content.SharedPreferences
+import app.lectrice.core.model.ColumnWidth
 import app.lectrice.core.model.ComputerSettings
+import app.lectrice.core.model.Letters
+import app.lectrice.core.model.Lines
+import app.lectrice.core.model.PageLook
+import app.lectrice.core.model.Paper
 import app.lectrice.core.model.PlaybackSpeed
+import app.lectrice.core.model.Spacing
+import app.lectrice.core.model.TextSize
 import app.lectrice.core.model.Voices
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -48,6 +55,27 @@ class PreferencesSettingsStoreTest {
         assertEquals(ComputerSettings(), store().settings.value.ofComputer)
         store().update { it.copy(ofComputer = ComputerSettings(stayAwake = false)) }
         assertEquals(ComputerSettings(stayAwake = false, letterKeys = null), store().settings.value.ofComputer)
+    }
+
+    @Test
+    fun `the look of the page is kept after a restart, and an older version would find the nearest theme`() {
+        assertEquals(PageLook() to false, store().settings.value.run { look to keepScreenOn })
+        val look = PageLook(Paper.StrongDark, Letters.Clear, Lines.Wide, Spacing.Wider, ColumnWidth.Wide, quietOthers = true)
+
+        store().update { it.copy(look = look, keepScreenOn = true, textSize = TextSize.Largest) }
+
+        assertEquals(Triple(look, true, TextSize.Largest), store().settings.value.run { Triple(this.look, keepScreenOn, textSize) })
+        assertEquals("Dark", phone.settings.getString("theme", null))
+    }
+
+    @Test
+    fun `the theme and the size of an older version stay as they were`() {
+        val papers = listOf("System", "Light", "Dark", "Black", "Purple").map { theme ->
+            phone.settings.edit().putString("theme", theme).putString("textSize", "XXL").apply()
+            store().settings.value.look.paper
+        }
+        assertEquals(listOf(Paper.System, Paper.Light, Paper.Dark, Paper.Black, Paper.System), papers)
+        assertEquals(TextSize.XXL, store().settings.value.textSize)
     }
 
     @Test

@@ -72,8 +72,8 @@ import app.lectrice.core.model.SleepTimer
 import app.lectrice.core.model.Voice
 import app.lectrice.core.model.VoiceSampleState
 
-/** Where the row under the chapter line leads. */
-internal class PlaceHandlers(val onChapters: () -> Unit, val onFind: () -> Unit, val onSeePage: () -> Unit)
+/** Where the row under the chapter line leads, and "The page". */
+internal class PlaceHandlers(val onChapters: () -> Unit, val onFind: () -> Unit, val onSeePage: () -> Unit, val onLook: () -> Unit)
 
 /** R4 (file 05 §3.6). Opens at the half detent; the export page is pushed over it at the full detent. */
 @Composable
@@ -138,7 +138,7 @@ internal fun halfHeight(room: Dp): Dp = (room * HALF_SHARE).coerceIn(HALF_MIN, H
 private fun ColumnScope.PlayerContent(state: ReaderUiState, actions: ReaderActions, scrubber: ScrubberState, onOpenExport: () -> Unit, places: PlaceHandlers, onAudioSource: () -> Unit, onLibrary: () -> Unit) {
     PlaceGroup(state, actions, scrubber, places)
     SoundGroup(state, actions, onAudioSource)
-    BookGroup(state, actions, onOpenExport, onLibrary)
+    BookGroup(state, actions, places.onLook, onOpenExport, onLibrary)
     SheetBottomSpacer()
 }
 
@@ -269,9 +269,12 @@ private fun SoundGroup(state: ReaderUiState, actions: ReaderActions, onAudioSour
 }
 
 @Composable
-private fun BookGroup(state: ReaderUiState, actions: ReaderActions, onOpenExport: () -> Unit, onLibrary: () -> Unit) {
+private fun BookGroup(state: ReaderUiState, actions: ReaderActions, onLook: () -> Unit, onOpenExport: () -> Unit, onLibrary: () -> Unit) {
     val c = LectriceTheme.colors
     var prepareOpen by rememberSaveable { mutableStateOf(false) }
+
+    ListRow(stringResource(R.string.sheet_page_look), subtitle = stringResource(R.string.sheet_page_look_sub), leadingIcon = LectriceIcons.TextFields, onClick = onLook, trailing = { LectriceIcon(LectriceIcons.ChevronRight, null, tint = c.fg2) })
+    Divider(inset = 0.dp)
 
     ReadAloudRows(state.player, actions)
     Divider(inset = 0.dp)

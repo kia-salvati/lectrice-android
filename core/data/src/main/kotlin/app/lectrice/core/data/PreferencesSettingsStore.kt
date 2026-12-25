@@ -4,13 +4,17 @@ import android.content.Context
 import android.content.SharedPreferences
 import app.lectrice.core.model.AppSettings
 import app.lectrice.core.model.AudioSource
+import app.lectrice.core.model.ColumnWidth
 import app.lectrice.core.model.ComputerSettings
+import app.lectrice.core.model.Letters
+import app.lectrice.core.model.Lines
+import app.lectrice.core.model.PageLook
+import app.lectrice.core.model.Paper
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.ReadAheadMinutes
 import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.SettingsStore
-import app.lectrice.core.model.TextSize
-import app.lectrice.core.model.ThemeSetting
+import app.lectrice.core.model.Spacing
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -69,8 +73,9 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
     private fun read(): AppSettings {
         val defaults = AppSettings()
         return AppSettings(
-            theme = enumOr(prefs.getString(THEME, null), defaults.theme),
             textSize = enumOr(prefs.getString(TEXT_SIZE, null), defaults.textSize),
+            look = readLook(defaults.look),
+            keepScreenOn = prefs.getBoolean(KEEP_SCREEN_ON, defaults.keepScreenOn),
             voiceId = prefs.getString(VOICE, null) ?: defaults.voiceId,
             speed = PlaybackSpeed.fromStored(prefs.getInt(SPEED, defaults.speed.percent)),
             readAloud = ReadAloud(
@@ -92,10 +97,27 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
         )
     }
 
+    /** Until v0.2 there was only the theme. */
+    private fun readLook(defaults: PageLook) = PageLook(
+        paper = Paper.byId(prefs.getString(PAPER, null)) ?: Paper.of(enumOr(prefs.getString(THEME, null), defaults.paper.theme)),
+        letters = Letters.byId(prefs.getString(LETTERS, null)) ?: defaults.letters,
+        lines = Lines.byId(prefs.getString(LINES, null)) ?: defaults.lines,
+        spacing = Spacing.byId(prefs.getString(SPACING, null)) ?: defaults.spacing,
+        width = ColumnWidth.byId(prefs.getString(WIDTH, null)) ?: defaults.width,
+        quietOthers = prefs.getBoolean(QUIET, defaults.quietOthers),
+    )
+
     private fun write(settings: AppSettings) {
         prefs.edit()
-            .putString(THEME, settings.theme.name)
+            .putString(THEME, settings.look.paper.theme.name)
             .putString(TEXT_SIZE, settings.textSize.name)
+            .putString(PAPER, settings.look.paper.id)
+            .putString(LETTERS, settings.look.letters.id)
+            .putString(LINES, settings.look.lines.id)
+            .putString(SPACING, settings.look.spacing.id)
+            .putString(WIDTH, settings.look.width.id)
+            .putBoolean(QUIET, settings.look.quietOthers)
+            .putBoolean(KEEP_SCREEN_ON, settings.keepScreenOn)
             .putString(VOICE, settings.voiceId)
             .putInt(SPEED, settings.speed.percent)
             .putBoolean(READ_SKIPPED, settings.readAloud.skippedBlocks)
@@ -127,6 +149,13 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
         const val BOOKS_FILE = "books"
         const val THEME = "theme"
         const val TEXT_SIZE = "textSize"
+        const val PAPER = "paper"
+        const val LETTERS = "letters"
+        const val LINES = "lines"
+        const val SPACING = "spacing"
+        const val WIDTH = "width"
+        const val QUIET = "quiet"
+        const val KEEP_SCREEN_ON = "keepScreenOn"
         const val VOICE = "defaultVoice"
         const val SPEED = "defaultSpeed"
         const val READ_SKIPPED = "readSkipped"

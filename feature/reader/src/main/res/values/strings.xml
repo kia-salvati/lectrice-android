@@ -94,6 +94,10 @@
     <string name="sheet_read_aloud_footnotes">Footnotes on · code and tables off</string>
     <string name="sheet_read_aloud_code">Footnotes off · code and tables on</string>
     <string name="sheet_read_aloud_none">Footnotes off · code and tables off</string>
+    <string name="sheet_page_look">The page</string>
+    <string name="sheet_page_look_sub">Text size, paper, letters</string>
+    <!-- shown for a moment after two fingers changed the size -->
+    <string name="reader_text_size">Text %1$d %%</string>
     <string name="sheet_export">Export audiobook</string>
     <string name="sheet_export_sub">Pick the voice, quality and speed</string>
     <string name="sheet_export_needs_voice">Needs the voice</string>

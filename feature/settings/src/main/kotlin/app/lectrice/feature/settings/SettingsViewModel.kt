@@ -5,11 +5,11 @@ import androidx.lifecycle.viewModelScope
 import app.lectrice.core.model.ComputerHelperRepository
 import app.lectrice.core.model.HelperLink
 import app.lectrice.core.model.HelperState
+import app.lectrice.core.model.PageLookActions
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.ReadAheadMinutes
 import app.lectrice.core.model.SettingsStore
-import app.lectrice.core.model.TextSize
-import app.lectrice.core.model.ThemeSetting
+import app.lectrice.core.model.StoredPageLook
 import app.lectrice.core.model.VoiceModelInfo
 import app.lectrice.core.model.VoiceRepository
 import app.lectrice.core.model.VoiceSamplePlayer
@@ -54,7 +54,7 @@ class SettingsViewModel(
     private val platform: SettingsPlatform,
     private val navigation: SettingsNavigation,
     private val helper: ComputerHelperRepository? = null,
-) : ViewModel(), SettingsActions {
+) : ViewModel(), SettingsActions, PageLookActions by StoredPageLook(settings) {
     private val state = MutableStateFlow(SettingsUiState(versionLine = platform.versionLine()))
     val uiState: StateFlow<SettingsUiState> = state.asStateFlow()
 
@@ -80,10 +80,6 @@ class SettingsViewModel(
         viewModelScope.launch { state.update { it.copy(activeModel = suspendRunCatching { platform.activeModel() }.getOrNull()) } }
         viewModelScope.launch { state.update { it.copy(storageSummary = suspendRunCatching { platform.storageSummary() }.getOrDefault("—")) } }
     }
-
-    override fun setTheme(theme: ThemeSetting) = settings.update { it.copy(theme = theme) }
-
-    override fun setTextSize(size: TextSize) = settings.update { it.copy(textSize = size) }
 
     override fun setDefaultVoice(voiceId: String) = settings.update { it.copy(voiceId = voiceId) }
 

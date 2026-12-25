@@ -6,7 +6,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
 import app.lectrice.core.model.BlockKind
+import app.lectrice.core.model.BookmarkState
+import app.lectrice.core.model.PageLook
 import app.lectrice.core.model.TextSize
 
 private const val WORDS = "with quite a few calm words in a row, one line after the other, so that it needs more than one of them also on a wide screen."
@@ -21,19 +25,32 @@ internal val noTextHandlers = ReaderTextHandlers({}, {}, { _, _ -> }, {}, {}, {}
 
 /** The text alone, as the reader's screen shows it. */
 @Composable
-internal fun TestReaderText(list: LazyListState, contentPadding: PaddingValues = PaddingValues(), textSize: TextSize = TextSize.DEFAULT) = ReaderText(
-    blocks = testBlocks,
-    textSize = textSize,
+internal fun TestReaderText(
+    list: LazyListState,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(),
+    shape: TextShape = TextShape(TextSize.DEFAULT, PageLook()),
+    layouts: ReaderLayouts = remember { ReaderLayouts() },
+    handlers: ReaderTextHandlers = noTextHandlers,
+    current: ReaderSentence? = null,
+    quietOthers: Boolean = false,
+    marks: Map<Int, Map<Int, BookmarkState>> = emptyMap(),
+    blocks: List<ReaderBlock> = testBlocks,
+) = ReaderText(
+    blocks = blocks,
+    shape = shape,
+    quietOthers = quietOthers,
     readSkipped = false,
-    currentSentence = remember { mutableStateOf(null) },
-    currentBlock = remember { mutableStateOf(null) },
+    currentSentence = rememberUpdatedState(current?.id),
+    currentBlock = rememberUpdatedState(blocks.firstOrNull { current in it.sentences }?.index),
     listState = list,
-    layouts = remember { ReaderLayouts() },
+    layouts = layouts,
     contentPadding = contentPadding,
     scrollConnection = remember { object : NestedScrollConnection {} },
-    handlers = noTextHandlers,
-    marks = remember { mutableStateOf(emptyMap()) },
+    handlers = handlers,
+    marks = rememberUpdatedState(marks),
     held = remember { mutableStateOf(null) },
     foldedQuery = "",
     pictures = remember { FigurePictures({ null }) },
+    modifier = modifier,
 )

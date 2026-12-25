@@ -105,7 +105,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings by container.settings.settings.collectAsStateWithLifecycle()
             val isReady by container.transfer.isReady.collectAsStateWithLifecycle()
-            LectriceTheme(settings.theme) {
+            LectriceTheme(settings.look.paper) {
                 if (isReady) AppScreens(navigator, container)
             }
         }

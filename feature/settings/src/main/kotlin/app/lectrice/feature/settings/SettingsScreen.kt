@@ -3,13 +3,10 @@ package app.lectrice.feature.settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -35,7 +32,6 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.lectrice.core.designsystem.BottomSheet
@@ -45,22 +41,23 @@ import app.lectrice.core.designsystem.LectriceIcon
 import app.lectrice.core.designsystem.LectriceIcons
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.ListRow
+import app.lectrice.core.designsystem.PageLookControls
 import app.lectrice.core.designsystem.RadioMark
 import app.lectrice.core.designsystem.SectionHeader
-import app.lectrice.core.designsystem.SegmentedControl
 import app.lectrice.core.designsystem.SheetBottomSpacer
 import app.lectrice.core.designsystem.SheetHeader
 import app.lectrice.core.designsystem.StatusBarScrim
 import app.lectrice.core.designsystem.SpeedControl
 import app.lectrice.core.designsystem.Spinner
-import app.lectrice.core.designsystem.StepSlider
 import app.lectrice.core.designsystem.SwitchRow
 import app.lectrice.core.designsystem.Text
 import app.lectrice.core.designsystem.TopBar
+import app.lectrice.core.designsystem.rememberReadingLetters
+import app.lectrice.core.model.Lines
+import app.lectrice.core.model.PageLook
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.ReadAheadMinutes
 import app.lectrice.core.model.TextSize
-import app.lectrice.core.model.ThemeSetting
 import app.lectrice.core.model.Voice
 import app.lectrice.core.model.VoiceSampleState
 import app.lectrice.core.model.Voices
@@ -94,15 +91,8 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, onBack: () 
             SwitchRow(stringResource(R.string.settings_lock_stage), settings.listenOverLockScreen, actions::setListenOverLockScreen, subtitle = stringResource(R.string.settings_lock_stage_sub))
 
             SectionHeader(stringResource(R.string.settings_reading))
-            TextSizeControl(settings.textSize, actions::setTextSize)
-            Text(stringResource(R.string.settings_theme), Modifier.padding(start = 16.dp, top = 8.dp, end = 16.dp), style = LectriceTheme.type.labelL)
-            SegmentedControl(
-                options = listOf(R.string.settings_theme_system, R.string.settings_theme_light, R.string.settings_theme_dark, R.string.settings_theme_black).map { stringResource(it) },
-                selectedIndex = settings.theme.ordinal,
-                onSelect = { actions.setTheme(ThemeSetting.entries[it]) },
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                contentDescription = stringResource(R.string.settings_theme_a11y),
-            )
+            PageLookControls(settings.textSize, settings.look, settings.keepScreenOn, actions)
+            PagePreview(settings.textSize, settings.look)
 
             SectionHeader(stringResource(R.string.settings_voice_model))
             ListRow(state.modelSummary, subtitle = state.activeModel?.buildLine, onClick = actions::openModelPage, trailing = { ChevronRight() })
@@ -141,24 +131,15 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, onBack: () 
     }
 }
 
-/** The 5-stop slider with its S · M · L · XL · XXL labels and the live serif preview (file 04 §3.8). */
+/** A line of a book in the chosen look: here no text stands behind the controls. */
 @Composable
-private fun TextSizeControl(size: TextSize, onChange: (TextSize) -> Unit) {
-    val c = LectriceTheme.colors
-    val label = stringResource(R.string.settings_text_size)
-    Text(label, Modifier.padding(horizontal = 16.dp), style = LectriceTheme.type.labelL)
-    StepSlider(TextSize.entries.size, size.ordinal, { onChange(TextSize.entries[it]) }, Modifier.padding(horizontal = 16.dp), contentDescription = label)
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        TextSize.entries.forEach { stop ->
-            val current = stop == size
-            Text(stop.name, style = LectriceTheme.type.caption.copy(fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal), color = if (current) c.fg else c.fg2)
-        }
-    }
-    val previewSp = (size.paragraphSp + PREVIEW_EXTRA_SP).sp
+private fun PagePreview(size: TextSize, look: PageLook) {
+    val letters = rememberReadingLetters(look)
+    val sp = size.paragraphSp.sp
     Text(
         stringResource(R.string.settings_preview),
-        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        style = LectriceTheme.type.serif(previewSp, previewSp * PREVIEW_LINE_HEIGHT),
+        Modifier.padding(horizontal = look.width.marginDp.dp, vertical = 8.dp),
+        style = letters.of(LectriceTheme.type.serif(sp, sp * Lines.Usual.height)),
     )
 }
 
@@ -239,7 +220,5 @@ private fun ReadAheadSheet(current: ReadAheadMinutes, onPick: (ReadAheadMinutes)
     }
 }
 
-private const val PREVIEW_EXTRA_SP = 2
 private val SAMPLE_BUTTON = 48.dp
 private val SAMPLE_RIPPLE = 20.dp
-private const val PREVIEW_LINE_HEIGHT = 1.4f

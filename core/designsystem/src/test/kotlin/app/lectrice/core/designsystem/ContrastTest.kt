@@ -1,25 +1,26 @@
 package app.lectrice.core.designsystem
 
-import org.junit.Assert.assertTrue
+import app.lectrice.core.model.Paper
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import kotlin.math.pow
 
-/** Every text/background pair of design brief §9.2 stays ≥ 4.5:1 in light, dark and black (README §4.3). */
+/** Every text/background pair stays ≥ 4.5:1 on every paper (README §4.3), and ≥ 7:1 on the two strong ones. */
 class ContrastTest {
     @Test
-    fun lightPairsReadable() = check("light", Tokens.light)
-
-    @Test
-    fun darkPairsReadable() = check("dark", Tokens.dark)
-
-    @Test
-    fun blackPairsReadable() = check("black", Tokens.black)
-
-    private fun check(name: String, set: TokenSet) {
-        Tokens.textPairs(set).forEach { (fg, bg) ->
-            val ratio = contrast(fg, bg)
-            assertTrue("$name: ${hex(fg)} on ${hex(bg)} is ${"%.2f".format(ratio)}:1", ratio >= MIN_CONTRAST)
+    fun everyPairIsReadableOnEveryPaper() {
+        val tooLow = Paper.entries.flatMap { paper ->
+            val min = if (paper == Paper.Strong || paper == Paper.StrongDark) MIN_STRONG_CONTRAST else MIN_CONTRAST
+            Tokens.textPairs(Tokens.of(paper, isSystemDark = false)).filter { (fg, bg) -> contrast(fg, bg) < min }
+                .map { (fg, bg) -> "$paper: ${hex(fg)} on ${hex(bg)} is ${"%.2f".format(contrast(fg, bg))}:1" }
         }
+        assertEquals(emptyList<String>(), tooLow)
+    }
+
+    /** Who changes nothing sees the page of version 0.2. */
+    @Test
+    fun theSystemsPaperIsLightOrDark() {
+        assertEquals(Tokens.light to Tokens.dark, Tokens.of(Paper.System, isSystemDark = false) to Tokens.of(Paper.System, isSystemDark = true))
     }
 
     private fun contrast(a: Long, b: Long): Double {
@@ -40,6 +41,7 @@ class ContrastTest {
 
     private companion object {
         const val MIN_CONTRAST = 4.5
+        const val MIN_STRONG_CONTRAST = 7.0
         const val OFFSET = 0.05
         const val LINEAR_CUTOFF = 0.03928
         const val LINEAR_DIVISOR = 12.92

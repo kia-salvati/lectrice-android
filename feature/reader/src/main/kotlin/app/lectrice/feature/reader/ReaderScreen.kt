@@ -255,14 +255,15 @@ fun ReaderScreen(
 
     // Follow-scroll (file 04 §3.4).
     var initialDone by remember { mutableStateOf(false) }
-    val letterSize = rememberUpdatedState(density to state.textSize)
+    // The lines stay where they are when the look of the page changes: [rememberShownShape].
+    val windowDensity = rememberUpdatedState(density)
     LaunchedEffect(state.currentSentenceId, state.currentBlockIndex, state.followRequest, ui.follow, ready != null) {
         val blockIndex = state.currentBlockIndex ?: return@LaunchedEffect
         val sentenceId = state.currentSentenceId ?: return@LaunchedEffect
         if (ready == null || !ui.follow) return@LaunchedEffect
-        // As soon as the text is laid out, and again whenever the window or the letters get another size: then the text moves without a scroll.
+        // As soon as the text is laid out, and again whenever the window or Android's own letters get another size: then the text moves without a scroll.
         var isResized = false
-        snapshotFlow { listState.layoutInfo.viewportSize to letterSize.value }.filter { (viewport, _) -> viewport.height > 0 }.collect {
+        snapshotFlow { listState.layoutInfo.viewportSize to windowDensity.value }.filter { (viewport, _) -> viewport.height > 0 }.collect {
             // Larger letters are laid out by the next frame.
             if (isResized) withFrameNanos { }
             scrollToSentence(listState, layouts, blockIndex, sentenceId, band, animate = initialDone && !reduced && !isResized, force = !initialDone)
@@ -285,6 +286,17 @@ fun ReaderScreen(
     LaunchedEffect(listState) {
         snapshotFlow { chipDirection }.collect { if (it == null && !ui.follow && listState.layoutInfo.totalItemsCount > 0) ui.follow = true }
     }
+
+    val keeper = remember { LineKeeper(listState, layouts) }
+    val textSize = rememberUpdatedState(state.textSize)
+    val pinch = remember(actions) { PinchSize({ textSize.value }, actions::setTextSize, keeper::lineAt) }
+    val shape = rememberShownShape(
+        TextShape(state.textSize, state.look),
+        keeper,
+        line = { pinch.line ?: keeper.sentence(state.currentBlockIndex, state.currentSentenceId).takeIf { ui.follow } ?: keeper.lineAt(listState.layoutInfo.viewportSize.height * band.target) },
+        onShown = pinch::shown,
+    )
+    KeepScreenOn(ReadingAlong(state.isScreenKeptOn, isHeard = playing && !player.isInterrupted, follows = ui.follow, isListenOpen = ui.listenOpen, isLocked = ui.locked))
 
     // The Back button can only be used where it is seen.
     val back = state.back
@@ -354,7 +366,8 @@ fun ReaderScreen(
                 is ReaderContent.Failed -> FailedView(onBack)
                 is ReaderContent.Ready -> ReaderText(
                     blocks = content.blocks,
-                    textSize = state.textSize,
+                    shape = shape,
+                    quietOthers = state.look.quietOthers,
                     readSkipped = player?.readAloud?.skippedBlocks == true,
                     currentSentence = currentSentence,
                     currentBlock = currentBlock,
@@ -372,6 +385,7 @@ fun ReaderScreen(
                     held = heldSentence,
                     foldedQuery = state.find.foldedQuery,
                     pictures = pictures,
+                    modifier = Modifier.pinchSize(pinch),
                 )
             }
             // Opaque behind the status bar, then a short fade, so the text never meets the clock.
@@ -379,6 +393,8 @@ fun ReaderScreen(
                 StatusBarScrim()
                 Box(Modifier.fillMaxWidth().height(STATUS_FADE).background(Brush.verticalGradient(listOf(c.bg, c.bg.copy(alpha = 0f)))))
             }
+
+            PinchLabel(pinch, Modifier.align(Alignment.Center))
 
             if (ui.collapsed) ProgressLine(player?.bookPercent?.div(PERCENT) ?: 0f, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
 
@@ -662,7 +678,7 @@ private fun ReaderSheets(state: ReaderUiState, actions: ReaderActions, ui: Reade
                 exportOpen = ui.exportOpen,
                 onOpenExport = { ui.exportOpen = true },
                 onCloseExport = { ui.exportOpen = false },
-                places = PlaceHandlers(onChapters = { ui.sheet = ReaderSheet.Chapters }, onFind = { ui.sheet = ReaderSheet.Find }, onSeePage = { state.currentPage?.let(ui::seePage) }),
+                places = PlaceHandlers(onChapters = { ui.sheet = ReaderSheet.Chapters }, onFind = { ui.sheet = ReaderSheet.Find }, onSeePage = { state.currentPage?.let(ui::seePage) }, onLook = { ui.sheet = ReaderSheet.Look }),
                 onAudioSource = { ui.exportOpen = false; ui.sheet = ReaderSheet.AudioSource },
                 onLibrary = { ui.closeSheet(); ui.dropListen(); actions.openLibrary() },
                 onDismiss = ui::closeSheet,
@@ -683,6 +699,10 @@ private fun ReaderSheets(state: ReaderUiState, actions: ReaderActions, ui: Reade
                     onDismiss = { ui.sheet = ReaderSheet.None },
                 ),
             )
+        }
+        ReaderSheet.Look -> {
+            BackHandler { ui.sheet = ReaderSheet.None }
+            PageLookSheet(state, actions, onDismiss = { ui.sheet = ReaderSheet.None })
         }
         ReaderSheet.Speed -> {
             BackHandler { ui.sheet = ReaderSheet.None }

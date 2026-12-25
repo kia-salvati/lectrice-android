@@ -6,6 +6,8 @@ import app.lectrice.core.model.AudiobookMode
 import app.lectrice.core.model.BlockKind
 import app.lectrice.core.model.BookmarkState
 import app.lectrice.core.model.FigureImage
+import app.lectrice.core.model.PageLook
+import app.lectrice.core.model.PageLookActions
 import app.lectrice.core.model.PageView
 import app.lectrice.core.model.PrepareScope
 import app.lectrice.core.model.ErrorName
@@ -125,6 +127,8 @@ data class PlayerInfo(
     val status: PlaybackStatus,
     val error: ErrorName?,
     val isPlaying: Boolean,
+    /** See [app.lectrice.core.model.PlaybackState.isInterrupted]. */
+    val isInterrupted: Boolean,
     /** Pill status parts (file 05 §3.2), without the speed and sleep parts (the pill adds them by width). */
     val location: List<StatusPart>,
     /** Pill TalkBack label: "Chapter 7, page 265. Open the Listen view". */
@@ -239,6 +243,9 @@ data class BackUi(
 data class ReaderUiState(
     val content: ReaderContent = ReaderContent.Loading,
     val textSize: TextSize = TextSize.DEFAULT,
+    val look: PageLook = PageLook(),
+    /** The switch: the screen may stay on while it reads and the page follows. */
+    val isScreenKeptOn: Boolean = false,
     val currentSentenceId: Int? = null,
     /** Index of the block holding [currentSentenceId]. */
     val currentBlockIndex: Int? = null,
@@ -435,7 +442,7 @@ interface PageActions {
 }
 
 /** What the reader, its pill, sheets and the Listen view can ask for. */
-interface ReaderActions : PrepareActions, AudiobookSourceActions, BookmarkActions, NoteActions, FindActions, PageActions {
+interface ReaderActions : PageLookActions, PrepareActions, AudiobookSourceActions, BookmarkActions, NoteActions, FindActions, PageActions {
     fun playPause()
     fun next()
     fun previous()

@@ -86,6 +86,8 @@ data class PlaybackState(
     val audiobookMissing: Boolean = false,
     /** The way back after a jump. */
     val jumps: JumpHistory = JumpHistory(),
+    /** A phone call has the sound for now. [status] says what goes on by itself after it. */
+    val isInterrupted: Boolean = false,
 ) {
     val isPlaying: Boolean get() = status == PlaybackStatus.Playing || status == PlaybackStatus.Preparing || status == PlaybackStatus.CatchingUp
 }

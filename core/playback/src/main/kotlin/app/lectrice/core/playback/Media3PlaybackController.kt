@@ -761,7 +761,8 @@ class Media3PlaybackController(
             startingUp -> PlaybackStatus.Preparing
             else -> PlaybackStatus.CatchingUp
         }
-        mutable.update { it.copy(status = status, readyAheadMs = params.readyAheadMs, error = if (voiceFailed) ErrorName.SpeechEngineUnavailable else null) }
+        val isInterrupted = player.playWhenReady && player.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE
+        mutable.update { it.copy(status = status, readyAheadMs = params.readyAheadMs, error = if (voiceFailed) ErrorName.SpeechEngineUnavailable else null, isInterrupted = isInterrupted) }
     }
 
     // ---- Engine, stats, service ---------------------------------------------------------------------------------

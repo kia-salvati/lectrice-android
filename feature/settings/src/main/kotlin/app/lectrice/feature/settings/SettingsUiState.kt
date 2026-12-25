@@ -1,10 +1,9 @@
 package app.lectrice.feature.settings
 
 import app.lectrice.core.model.AppSettings
+import app.lectrice.core.model.PageLookActions
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.ReadAheadMinutes
-import app.lectrice.core.model.TextSize
-import app.lectrice.core.model.ThemeSetting
 import app.lectrice.core.model.Voice
 import app.lectrice.core.model.VoiceModelInfo
 import app.lectrice.core.model.VoiceSampleState
@@ -27,9 +26,7 @@ data class SettingsUiState(
     val helperSummary: String = "Off",
 )
 
-interface SettingsActions {
-    fun setTheme(theme: ThemeSetting)
-    fun setTextSize(size: TextSize)
+interface SettingsActions : PageLookActions {
     fun setDefaultVoice(voiceId: String)
     fun playVoiceSample(voiceId: String)
     fun stopVoiceSample()

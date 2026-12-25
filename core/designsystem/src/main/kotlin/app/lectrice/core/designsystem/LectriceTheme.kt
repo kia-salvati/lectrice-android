@@ -14,12 +14,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.lectrice.core.model.ThemeSetting
+import app.lectrice.core.model.Paper
 
 /**
  * The only file with colour values (README §4.3; v2 brief §4). Kept as ARGB `Long`s so the JVM contrast test can read
@@ -31,6 +32,8 @@ data class TokenSet(
     val bg2: Long,
     val fg: Long,
     val fg2: Long,
+    /** The paragraphs that aren't read, when the reader wants them paler. */
+    val quiet: Long,
     val line: Long,
     val accent: Long,
     val onAccent: Long,
@@ -50,6 +53,8 @@ data class TokenSet(
     val tiles: List<Long>,
     val onTiles: List<Long>,
     val isDark: Boolean,
+    /** Around sheets and banners on papers where they have the page's own colour; else nothing. */
+    val edge: Long = 0x00000000,
     /** Figures: the paper under a picture and the viewer's backdrop, text and Close button. The same in every theme. */
     val figurePaper: Long = 0xFFFFFFFF,
     val viewerBackdrop: Long = 0xE0000000,
@@ -60,7 +65,7 @@ data class TokenSet(
 
 object Tokens {
     val light = TokenSet(
-        bg = 0xFFFFFFFF, bg2 = 0xFFF3F3EF, fg = 0xFF1C1F24, fg2 = 0xFF5B636D, line = 0xFFD3D3CD,
+        bg = 0xFFFFFFFF, bg2 = 0xFFF3F3EF, fg = 0xFF1C1F24, fg2 = 0xFF5B636D, quiet = 0xFF686F78, line = 0xFFD3D3CD,
         accent = 0xFF1D5FAE, onAccent = 0xFFFFFFFF, hl = 0xFFFFE58F, hlFg = 0xFF1C1F24,
         errBg = 0xFFFBE7E5, errFg = 0xFF8B1A12, accentContainer = 0xFFDCE8F7, onAccentContainer = 0xFF0E3A6E,
         warnBg = 0xFFFFF1D0, warnFg = 0xFF6B4A00, okFg = 0xFF1E6B35, inverseBg = 0xFF1C1F24, inverseFg = 0xFFFFFFFF,
@@ -71,7 +76,7 @@ object Tokens {
     )
 
     val dark = TokenSet(
-        bg = 0xFF121417, bg2 = 0xFF1C1F24, fg = 0xFFE8E6E1, fg2 = 0xFFA8ADB5, line = 0xFF363A41,
+        bg = 0xFF121417, bg2 = 0xFF1C1F24, fg = 0xFFE8E6E1, fg2 = 0xFFA8ADB5, quiet = 0xFF82878F, line = 0xFF363A41,
         accent = 0xFF8AB8FF, onAccent = 0xFF0B1A33, hl = 0xFF4D4214, hlFg = 0xFFFFF6D8,
         errBg = 0xFF44181A, errFg = 0xFFF4B1AD, accentContainer = 0xFF22344F, onAccentContainer = 0xFFD6E6FF,
         warnBg = 0xFF3A2E0E, warnFg = 0xFFF5D27A, okFg = 0xFF8FD6A3, inverseBg = 0xFFE8E6E1, inverseFg = 0xFF121417,
@@ -87,9 +92,45 @@ object Tokens {
         hl = 0xFF3D3410, hlFg = 0xFFFFF3CC,
     )
 
+    /** Warm and calm: its own base values, the rest from light. */
+    val cream = light.copy(
+        bg = 0xFFF8F1E1, bg2 = 0xFFEFE6D2, fg = 0xFF2B2620, fg2 = 0xFF5F5748, quiet = 0xFF6D6452, line = 0xFFD3C7AC,
+        accent = 0xFF1B5798, hl = 0xFFFFE08A, hlFg = 0xFF2B2620,
+    )
+
+    /** Every text at least 7:1. Messages and covers are black and white, so what is what must be told by words, signs and lines. */
+    val strong = light.copy(
+        bg = 0xFFFFFFFF, bg2 = 0xFFFFFFFF, fg = 0xFF000000, fg2 = 0xFF333333, quiet = 0xFF444444, line = 0xFF767676,
+        accent = 0xFF003C8F, hl = 0xFFFFE600, hlFg = 0xFF000000,
+        errBg = 0xFFFFFFFF, errFg = 0xFF000000, accentContainer = 0xFFD9D9D9, onAccentContainer = 0xFF000000,
+        warnBg = 0xFFFFFFFF, warnFg = 0xFF000000, okFg = 0xFF000000, inverseBg = 0xFF000000, inverseFg = 0xFFFFFFFF,
+        tiles = List(6) { 0xFF000000 }, onTiles = List(6) { 0xFFFFFFFF }, edge = 0xFF000000,
+    )
+
+    val strongDark = dark.copy(
+        bg = 0xFF000000, bg2 = 0xFF000000, fg = 0xFFFFFFFF, fg2 = 0xFFD9D9D9, quiet = 0xFFB8B8B8, line = 0xFF949494,
+        accent = 0xFF9CC8FF, onAccent = 0xFF000000, hl = 0xFF3A3400, hlFg = 0xFFFFFFFF,
+        errBg = 0xFF000000, errFg = 0xFFFFFFFF, accentContainer = 0xFF404040, onAccentContainer = 0xFFFFFFFF,
+        warnBg = 0xFF000000, warnFg = 0xFFFFFFFF, okFg = 0xFFFFFFFF, inverseBg = 0xFFFFFFFF, inverseFg = 0xFF000000,
+        tiles = List(6) { 0xFFFFFFFF }, onTiles = List(6) { 0xFF000000 }, edge = 0xFFFFFFFF,
+    )
+
+    /** System follows the phone and uses dark (not black). */
+    fun of(paper: Paper, isSystemDark: Boolean): TokenSet = when (paper) {
+        Paper.System -> if (isSystemDark) dark else light
+        Paper.Light -> light
+        Paper.Cream -> cream
+        Paper.Dark -> dark
+        Paper.Black -> black
+        Paper.Strong -> strong
+        Paper.StrongDark -> strongDark
+    }
+
     /** The text/background pairs the design brief §9.2 measured; every one must stay ≥ 4.5:1. */
     fun textPairs(set: TokenSet): List<Pair<Long, Long>> = listOf(
-        set.fg to set.bg, set.fg to set.bg2, set.fg2 to set.bg, set.fg2 to set.bg2,
+        set.fg to set.bg, set.fg to set.bg2, set.fg2 to set.bg, set.fg2 to set.bg2, set.quiet to set.bg, set.quiet to set.bg2,
+        // The held sentence.
+        set.fg to set.accentContainer,
         set.accent to set.bg, set.accent to set.bg2, set.onAccent to set.accent,
         set.hlFg to set.hl, set.errFg to set.errBg, set.errFg to set.bg, set.errFg to set.bg2,
         set.onAccentContainer to set.accentContainer, set.warnFg to set.warnBg, set.okFg to set.bg, set.okFg to set.bg2,
@@ -103,6 +144,7 @@ class LectriceColors(set: TokenSet) {
     val bg2 = Color(set.bg2)
     val fg = Color(set.fg)
     val fg2 = Color(set.fg2)
+    val quiet = Color(set.quiet)
     val line = Color(set.line)
     val accent = Color(set.accent)
     val onAccent = Color(set.onAccent)
@@ -121,6 +163,7 @@ class LectriceColors(set: TokenSet) {
     val tiles = set.tiles.map(::Color)
     val onTiles = set.onTiles.map(::Color)
     val isDark = set.isDark
+    val edge = Color(set.edge)
     val figurePaper = Color(set.figurePaper)
     val viewerBackdrop = Color(set.viewerBackdrop)
     val viewerFg = Color(set.viewerFg)
@@ -141,8 +184,6 @@ data class LectriceSpace(val xs: Dp = 4.dp, val s: Dp = 8.dp, val m: Dp = 12.dp,
 data class LectriceSize(val touch: Dp = 48.dp, val iconS: Dp = 16.dp, val icon: Dp = 20.dp, val iconL: Dp = 24.dp)
 
 private val lightColors = LectriceColors(Tokens.light)
-private val darkColors = LectriceColors(Tokens.dark)
-private val blackColors = LectriceColors(Tokens.black)
 private val defaultType = LectriceType()
 private val defaultSpace = LectriceSpace()
 private val defaultSize = LectriceSize()
@@ -163,22 +204,14 @@ object LectriceTheme {
         @Composable get() = LocalLectriceSize.current
 }
 
-/** System follows the phone and uses dark (not black). Also sets the status/navigation bar icon colours. */
+/** Also sets the status/navigation bar icon colours. */
 @Composable
-fun LectriceTheme(theme: ThemeSetting, content: @Composable () -> Unit) {
-    val dark = when (theme) {
-        ThemeSetting.System -> isSystemInDarkTheme()
-        ThemeSetting.Light -> false
-        ThemeSetting.Dark, ThemeSetting.Black -> true
-    }
-    val colors = when {
-        theme == ThemeSetting.Black -> blackColors
-        dark -> darkColors
-        else -> lightColors
-    }
+fun LectriceTheme(paper: Paper, content: @Composable () -> Unit) {
+    val set = Tokens.of(paper, isSystemInDarkTheme())
+    val colors = remember(set) { LectriceColors(set) }
     val view = LocalView.current
     if (!view.isInEditMode) {
-        SideEffect { setSystemBarIconsLight(view, lightIcons = dark) }
+        SideEffect { setSystemBarIconsLight(view, lightIcons = set.isDark) }
     }
     CompositionLocalProvider(
         LocalLectriceColors provides colors,

@@ -42,6 +42,7 @@ plus `PATH` for the JDK, cmdline-tools and platform-tools.
 | compileSdk | **37** (`android-37.0`) | Compose foundation 1.12.1 (in BOM 2026.09.00) refuses to build against 36. |
 | targetSdk | **36** | Android 16 behaviour; nothing in the spike needs 37's. |
 | minSdk | **29** | Plan §5.2 (also the cargo-ndk `--platform`). |
+| Robolectric (tests only) | **4.18.1**, with Android 16 (`16-robolectric-13921718-2-i7`) | Newest stable. Screens are laid out and drawn, and the player runs, in the JVM tests. Android itself comes through Gradle, so its checksum is checked. |
 | uniffi | **0.32.2** | Newest (2026-09-23); the spec's pick. |
 | sherpa-onnx crate | **1.13.8** (`sherpa1`), **2.0.0** (`sherpa2`, published 2026-10-23) | The two sets the spike compares. |
 | tracing / tracing-subscriber / serde_json / thiserror | 0.1.44 / 0.3.23 / 1.0.154 / 2.0.21 | The same exact versions as the core's workspace. |

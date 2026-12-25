@@ -11,6 +11,7 @@ import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.LibraryRepository
 import app.lectrice.core.model.PageLoader
+import app.lectrice.core.model.PageLookActions
 import app.lectrice.core.model.PageRepository
 import app.lectrice.core.model.Pages
 import app.lectrice.core.model.PlaceLabels
@@ -25,12 +26,12 @@ import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.Progress
 import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.SettingsStore
+import app.lectrice.core.model.StoredPageLook
 import app.lectrice.core.model.SleepRules
 import app.lectrice.core.model.SleepTimer
 import app.lectrice.core.model.SpeechPace
 import app.lectrice.core.model.Toc
 import app.lectrice.core.model.UnsavedNotes
-import app.lectrice.core.model.Voice
 import app.lectrice.core.model.VoiceAvailability
 import app.lectrice.core.model.VoiceModelRepository
 import app.lectrice.core.model.VoiceRepository
@@ -88,7 +89,7 @@ class ReaderViewModel(
     private val clockMs: () -> Long = System::currentTimeMillis,
     /** Where the book's lookups are built (off the main thread). */
     private val computation: CoroutineDispatcher = Dispatchers.Default,
-) : ViewModel(), ReaderActions {
+) : ViewModel(), ReaderActions, PageLookActions by StoredPageLook(settings) {
     private val state = MutableStateFlow(ReaderUiState(playsWhenLoaded = playOnOpen))
     val uiState: StateFlow<ReaderUiState> = state.asStateFlow()
 
@@ -121,7 +122,7 @@ class ReaderViewModel(
         viewModelScope.launch { open() }
         viewModelScope.launch { voiceSamples.state.collect { sample -> state.update { it.copy(voiceSample = sample) } } }
         viewModelScope.launch {
-            settings.settings.collect { s -> state.update { it.copy(textSize = s.textSize, pillHintSeen = s.pillHintSeen, listenHintSeen = s.listenHintSeen) } }
+            settings.settings.collect { s -> state.update { it.copy(textSize = s.textSize, look = s.look, isScreenKeptOn = s.keepScreenOn, pillHintSeen = s.pillHintSeen, listenHintSeen = s.listenHintSeen) } }
         }
         viewModelScope.launch {
             voice.state.collect { v -> state.update { it.copy(voiceMissing = v == VoiceState.NotInstalled || v is VoiceState.Downloading) } }
@@ -231,6 +232,7 @@ class ReaderViewModel(
             status = playing.status,
             error = playing.error,
             isPlaying = playing.isPlaying,
+            isInterrupted = playing.isInterrupted,
             location = labels.pillLocation(hasToc),
             locationSpoken = spokenLocation(labels, hasToc),
             speed = playing.speed,
