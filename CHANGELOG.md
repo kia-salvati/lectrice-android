@@ -4,6 +4,20 @@ What changed in Lectrice for Android, in plain words. Versions follow [Semantic 
 minor version can change saved data. The cleaning of PDFs is made in the shared core: its
 [changelog](https://github.com/kia-salvati/lectrice/blob/main/CHANGELOG.md) has the details.
 
+## [0.2.1] - TO FILL IN: date
+
+Uses the core 0.5.1, like 0.2.0.
+
+### Fixed
+- **The voice "Full quality" can be downloaded again.** Since 26 October 2026 its download always failed, in 0.1.0 and 0.2.0: the file at the address Lectrice used, which belongs to another project, was replaced by a different
+  one. Lectrice noticed that it wasn't the expected file and refused it, after loading it twice. It now comes from a copy of the original file that we keep ourselves. "Fast" and "Small" were never affected, and a voice you have
+  installed stays as it is. An unfinished download of Full quality from the old address is removed and starts again.
+- When the file on the server isn't the one Lectrice expects, it says so before it loads 350 MB, and no longer blames your connection.
+- After you picked another voice model while a book was paused, the old one could stay in memory until the next Play. It now goes after five minutes, or when the app is closed.
+
+### Behind the scenes
+- Every day GitHub checks that each voice Lectrice offers can be downloaded and is the right file.
+
 ## [0.2.0] - 2026-12-25
 
 Uses the core 0.5.1.

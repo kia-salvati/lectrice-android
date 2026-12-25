@@ -3,7 +3,7 @@
 The Android app of [Lectrice](https://github.com/kia-salvati/lectrice), a free reader that reads PDFs aloud on your own phone. It cleans a PDF into a calm
 reading view and reads it with a natural voice (Kokoro). No account and no cloud: nothing leaves your phone. The only download is the voice, once.
 
-Status: beta (v0.2.0, core v0.5.1). The signed APK is on the [releases page](https://github.com/kia-salvati/lectrice-android/releases); what changed is in
+Status: beta (v0.2.1, core v0.5.1). The signed APK is on the [releases page](https://github.com/kia-salvati/lectrice-android/releases); what changed is in
 [CHANGELOG.md](CHANGELOG.md).
 
 ## What it does
@@ -16,7 +16,7 @@ Status: beta (v0.2.0, core v0.5.1). The signed APK is on the [releases page](htt
 
 ## Which phones
 Android 10 or newer, 64-bit ARM (arm64-v8a). Tested phones: a Galaxy S26 Ultra makes speech more than twice as fast as it is heard. A Galaxy S10+ (2019) is about as
-fast as you listen, so it can pause for a moment now and then; let it prepare chapters while it charges. The voice takes 111 MB to download, or 326 MB in full quality.
+fast as you listen, so it can pause for a moment now and then; let it prepare chapters while it charges. The voice takes 140 MB to download, or 350 MB in full quality.
 
 It isn't on Google Play. Open the APK on the phone and allow your browser or file manager to install it.
 
@@ -36,6 +36,8 @@ You need JDK 21, the Android SDK with the versions in `gradle/libs.versions.toml
 
 The tests of `core:model` read `shared-cases/` from a checkout of the main repo at `../lectrice`. To build against that checkout instead of the pinned tag, copy
 `.cargo/config.toml.example` to `.cargo/config.toml`. A release build needs a key of your own in `keystore.properties`.
+
+`scripts/check-model-links.sh` checks that every voice model in the app's list can still be downloaded and is the expected file. GitHub runs it every day.
 
 ## License
 
