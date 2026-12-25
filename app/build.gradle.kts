@@ -21,12 +21,18 @@ val hasReleaseKey = signing.getProperty("storeFile") != null
 val debugSignedRelease = providers.gradleProperty("lectrice.debugSignedRelease").map(String::toBoolean).getOrElse(false)
 
 /**
+ * `-Plectrice.unsignedRelease=true` leaves the release APK without any signature, also where the key is. No phone installs such a
+ * file. GitHub builds it that way, and scripts/sign-release.sh signs it (docs/android-release.md).
+ */
+val unsignedRelease = providers.gradleProperty("lectrice.unsignedRelease").map(String::toBoolean).getOrElse(false)
+
+/**
  * A release build without the release key fails here. It must never fall back to the debug key by itself: such an APK
  * looks like a release, and whoever installs it can't update to the real one without losing their library.
  */
 val checkReleaseSigning = tasks.register("checkReleaseSigning") {
-    val allowed = hasReleaseKey || debugSignedRelease
-    val debugSigned = !hasReleaseKey && debugSignedRelease
+    val allowed = hasReleaseKey || debugSignedRelease || unsignedRelease
+    val debugSigned = !hasReleaseKey && debugSignedRelease && !unsignedRelease
     val expected = keystoreProperties.path
     doLast {
         if (!allowed) {
@@ -91,8 +97,11 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Without the release key the build fails (checkReleaseSigning) unless the debug key was asked for by name.
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug").takeIf { debugSignedRelease }
+            // Without the release key the build fails (checkReleaseSigning) unless the debug key or no signature was asked for by name.
+            signingConfig = when {
+                unsignedRelease -> null
+                else -> signingConfigs.findByName("release") ?: signingConfigs.getByName("debug").takeIf { debugSignedRelease }
+            }
         }
     }
 
