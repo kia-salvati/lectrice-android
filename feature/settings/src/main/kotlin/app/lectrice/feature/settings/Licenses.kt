@@ -26,6 +26,8 @@ object Licenses {
         LicensedComponent("UniFFI runtime", "MPL-2.0", listOf("MPL-2.0.txt")),
         LicensedComponent("Sonic time-stretch (Rust port)", "Apache-2.0", listOf("Apache-2.0.txt")),
         LicensedComponent("Adobe Glyph List", "BSD-3-Clause", listOf("adobe-glyph-list.txt")),
+        LicensedComponent("Atkinson Hyperlegible (font)", "OFL-1.1", listOf("atkinson-hyperlegible-OFL.txt")),
+        LicensedComponent("OpenDyslexic (font)", "OFL-1.1", listOf("opendyslexic-OFL.txt")),
         LicensedComponent("Rust libraries", "MIT, Apache-2.0 and others", listOf("rust-crates.txt")),
     )
 }
