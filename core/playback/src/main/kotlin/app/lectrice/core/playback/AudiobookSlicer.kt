@@ -10,20 +10,34 @@ import app.lectrice.core.model.LectriceError
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+/** Cuts sentences out of audiobook files. Any thread; one call at a time. */
+interface SliceReader {
+    /** The sentence as a WAV clip; throws [LectriceError]. */
+    fun slice(uri: String, startMs: Long, endMs: Long): ByteArray
+
+    /** Lets go of the file and the phone's decoder. The next [slice] opens them again. */
+    fun close()
+
+    /** [close] for good: a [slice] after it fails. */
+    fun end()
+}
+
 /**
  * File 23 §3.4: one sentence of an audiobook file as a WAV clip (16-bit mono), so the player treats it like a generated
  * clip. The extractor and decoder stay open between calls (sentences are asked for in order); each slice seeks a little
  * before its start, because AAC needs the previous frame to decode the first one cleanly, and trims to the exact sample.
  */
-class AudiobookSlicer(private val context: Context) {
+class AudiobookSlicer(private val context: Context) : SliceReader {
     private var openUri: String? = null
     private var extractor: MediaExtractor? = null
     private var codec: MediaCodec? = null
     private var sampleRate = 0
     private var channels = 1
+    private var isEnded = false
 
     @Synchronized
-    fun slice(uri: String, startMs: Long, endMs: Long): ByteArray {
+    override fun slice(uri: String, startMs: Long, endMs: Long): ByteArray {
+        if (isEnded) throw LectriceError(ErrorName.FileUnreadable)
         try {
             open(uri)
             // The times come from the file's own map: never trusted to be in order or short.
@@ -39,13 +53,19 @@ class AudiobookSlicer(private val context: Context) {
     }
 
     @Synchronized
-    fun close() {
+    override fun close() {
         runCatching { codec?.stop() }
         runCatching { codec?.release() }
         runCatching { extractor?.release() }
         codec = null
         extractor = null
         openUri = null
+    }
+
+    @Synchronized
+    override fun end() {
+        isEnded = true
+        close()
     }
 
     private fun open(uri: String) {

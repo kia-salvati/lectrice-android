@@ -82,10 +82,11 @@ class Media3PlaybackController(
     private val scope: CoroutineScope,
     private val serviceClass: Class<*>,
     private val audiobooks: AudiobookRepository,
+    /** A new one for each audiobook that is played. */
+    private val slicers: () -> SliceReader = { AudiobookSlicer(context) },
 ) : PlaybackController {
     private val main = Handler(Looper.getMainLooper())
     private val params = SpeechParams()
-    private val slicer = AudiobookSlicer(context)
     val readAhead = ReadAheadController(CoreReadAhead(core), settings, engine.assembled, scope, SystemClock::elapsedRealtime, ::planAgain)
     private val generated = GeneratedSpeech(core, engine, params, readAhead)
     /** Read on ExoPlayer's loader thread. */
@@ -146,7 +147,6 @@ class Media3PlaybackController(
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .setLoadControl(loadControl)
-            .setMaxSeekToPreviousPositionMs(0)
             .build()
             .also {
                 it.addListener(listener)
@@ -175,8 +175,22 @@ class Media3PlaybackController(
         val timeline = if (source == AudioSource.Audiobook) audiobooks.timeline(opened.id)?.takeIf { it.mode == AudiobookMode.Sentences } else null
         audiobookMissing = source == AudioSource.Audiobook && timeline == null
         sentenceAudio = timeline?.let { found ->
+        val before = sentenceAudio
+        loadBook(opened, sentenceId, play)
+        endAudio(before)
+    }
+
+    /**
+     * An audiobook that isn't played any more lets go of its file and the phone's decoder. Not on this thread: it can be in the middle of a
+     * sentence.
+     */
+    private fun endAudio(before: SentenceAudioSource) {
+        if (before !== sentenceAudio) scope.launch(Dispatchers.IO) { before.end() }
+    }
+
+    private suspend fun loadBook(opened: Document, sentenceId: Int?, play: Boolean) {
             val uri = audiobooks.links.value[opened.id]?.uri ?: return@let null
-            AudiobookSlices(AudiobookPlayback(opened.id, uri, found.sentences.associateBy { it.sentenceId }), slicer)
+            AudiobookSlices(AudiobookPlayback(opened.id, uri, found.sentences.associateBy { it.sentenceId }), slicers())
         } ?: generated
         fileSpeedPercent = timeline?.fileSpeedPercent ?: PERCENT
         val built = try {
@@ -470,7 +484,7 @@ class Media3PlaybackController(
         order = null
         sentenceAudio = generated
         audiobookMissing = false
-        slicer.close()
+        sentenceAudio.rest()
         readAhead.onBook(null)
         mutable.value = PlaybackState()
         releaseEngine()
@@ -484,9 +498,10 @@ class Media3PlaybackController(
         notePause.forget()
         pauseNow()
         player.stop()
-        slicer.close()
         controllerFuture?.let(MediaController::releaseFuture)
+        val before = sentenceAudio
         controllerFuture = null
+        endAudio(before)
         engine.unloadSoon()
     }
 

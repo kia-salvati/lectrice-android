@@ -51,6 +51,12 @@ class SpeechIOException(val error: LectriceError) : IOException(error.name.name)
 sealed interface SentenceAudioSource {
     /** The sentence's WAV; throws [SpeechIOException]. */
     fun audio(documentId: String, sentenceId: Int): ByteArray
+
+    /** Lets go of what is open until the next [audio]. */
+    fun rest() = Unit
+
+    /** Another source has taken over: lets go of what is open for good, also when a sentence is still asked for. */
+    fun end() = Unit
 }
 
 /** Speech made by the core (on the phone, or by the computer helper), cached or made now. */
@@ -72,7 +78,7 @@ class GeneratedSpeech(private val core: RustCore, private val engine: EngineHost
 }
 
 /** The book's audiobook file: each sentence is its slice of the file; no engine, nothing cached. */
-class AudiobookSlices(val playback: AudiobookPlayback, private val slicer: AudiobookSlicer) : SentenceAudioSource {
+class AudiobookSlices(val playback: AudiobookPlayback, private val slicer: SliceReader) : SentenceAudioSource {
     override fun audio(documentId: String, sentenceId: Int): ByteArray {
         val slice = playback.slices[sentenceId]?.takeIf { documentId == playback.documentId } ?: throw SpeechIOException(LectriceError(ErrorName.SentenceNotFound))
         return try {
@@ -81,6 +87,10 @@ class AudiobookSlices(val playback: AudiobookPlayback, private val slicer: Audio
             throw SpeechIOException(error)
         }
     }
+
+    override fun rest() = slicer.close()
+
+    override fun end() = slicer.end()
 }
 
 /**
