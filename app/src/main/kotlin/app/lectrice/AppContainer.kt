@@ -19,6 +19,7 @@ import app.lectrice.core.data.ModelStore
 import app.lectrice.core.data.PreferencesSettingsStore
 import app.lectrice.core.data.ReservedNotesFile
 import app.lectrice.core.data.RustCore
+import app.lectrice.core.data.RustEngine
 import app.lectrice.core.model.AudiobookRepository
 import app.lectrice.core.model.BookSearch
 import app.lectrice.core.model.BookmarkRepository
@@ -83,7 +84,7 @@ class AppContainer(context: Context, debug: Boolean) {
     val bookSearch: BookSearch = coreBook
     val pages: PageRepository = coreBook
     val models = ModelStore(appContext.filesDir)
-    val engine = EngineHost(core, models, EngineFactory(models), settings, scope) { availableMemory(appContext) }
+    val engine = EngineHost(RustEngine(core), models, EngineFactory(models), settings, scope) { availableMemory(appContext) }
     val positions = PositionSaver(library, scope)
     val audiobooks: AudiobookRepository = AndroidAudiobookRepository(appContext, core)
 

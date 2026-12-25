@@ -5,6 +5,7 @@ import app.lectrice.core.model.Progress
 import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.VoiceAvailability
 import app.lectrice.core.model.VoiceState
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -27,11 +28,12 @@ import uniffi.lectrice_ffi.EngineStatus
  * needs it, unloaded after 5 idle minutes or when Android asks for memory. One engine at a time.
  */
 class EngineHost(
-    private val core: RustCore,
+    private val core: CoreEngine,
     private val models: ModelStore,
     private val factory: EngineFactory,
     private val settings: SettingsStore,
     private val scope: CoroutineScope,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
     /** What Android says is free; null when unknown. */
     private val availableMemory: () -> Long?,
 ) : VoiceAvailability {
@@ -99,13 +101,13 @@ class EngineHost(
      * Makes sure the active model is loaded; returns its engine id, or null (missing or failed: [state] says which).
      * Blocking callers (ExoPlayer's loader thread) use [ensureLoadedBlocking].
      */
-    suspend fun ensureLoaded(): String? = withContext(Dispatchers.IO) { mutex.withLock { loadLocked(activeModel()) } }
+    suspend fun ensureLoaded(): String? = withContext(io) { mutex.withLock { loadLocked(activeModel()) } }
 
     /**
      * The engine for an export while nobody listens (file 10 §3.6): [spec] (the export's model) or the active one, on
      * [exportThreads]. Never two engines at once.
      */
-    suspend fun ensureLoadedForExport(spec: ModelSpec? = null): String? = withContext(Dispatchers.IO) {
+    suspend fun ensureLoadedForExport(spec: ModelSpec? = null): String? = withContext(io) {
         mutex.withLock {
             val model = spec ?: activeModel()
             if (model == null || models.isInstalled(model)) loadLocked(model, exportThreads()) else null
@@ -129,7 +131,7 @@ class EngineHost(
 
     private fun loadLocked(model: ModelSpec?, threads: Int = threads()): String? {
         val spec = model ?: return null.also { voiceState.value = stateWithoutEngine() }
-        if (loadedModelId == spec.info.id && loadedThreads == threads) return spec.info.engineId
+        if (loadedModelId == spec.info.id && loadedThreads == threads) return spec.info.engineId.also { unloadWhenIdle() }
         // The core lets the loaded engine go before it loads the new one. A refusal leaves the loaded one in place.
         val available = availableMemory()
         Log.i(SCOPE, "memory before loading id=${spec.info.id} available=$available held=${inMemory?.info?.id}")
@@ -144,7 +146,7 @@ class EngineHost(
             return null
         }
         val started = System.nanoTime()
-        val status = core.blocking("reload_engine") { it.reloadEngine(factory.config(spec, threads)) }
+        val status = core.reload(factory.config(spec, threads))
         return when (status) {
             is EngineStatus.Ready -> {
                 loadedModelId = spec.info.id
@@ -155,6 +157,7 @@ class EngineHost(
                 assembledLoad.value = ++loads
                 if (isBack) voiceChanged.update { it + 1 }
                 Log.i(SCOPE, "engine loaded id=${status.engineId} threads=$threads ms=${(System.nanoTime() - started) / NANOS_PER_MS}")
+                unloadWhenIdle()
                 status.engineId
             }
             is EngineStatus.Failed -> {
@@ -186,22 +189,27 @@ class EngineHost(
     fun release() {
         synchronized(this) {
             users = (users - 1).coerceAtLeast(0)
-            if (users == 0) {
-                idleTimer?.cancel()
-                idleTimer = scope.launch {
-                    delay(IDLE_UNLOAD_MS)
-                    unload("idle")
-                }
-            }
+        }
+        unloadWhenIdle()
+    }
+
+    /** Also after a use that nobody holds it for: a voice sample, the computer helper, a sentence that is asked for while paused. */
+    @Synchronized
+    private fun unloadWhenIdle() {
+        if (users > 0) return
+        idleTimer?.cancel()
+        idleTimer = scope.launch {
+            delay(IDLE_UNLOAD_MS)
+            unload("idle")
         }
     }
 
     /** `onTrimMemory` (background or worse) with nothing playing, or 5 idle minutes. */
-    suspend fun unload(reason: String) = withContext(Dispatchers.IO) { unloadLocked(reason) }
+    suspend fun unload(reason: String) = withContext(io) { unloadLocked(reason) }
 
     private suspend fun unloadLocked(reason: String) = mutex.withLock {
         if (loadedModelId == null || synchronized(this) { users > 0 }) return@withLock
-        core.blocking("unload_engine") { it.unloadEngine() }
+        core.unload()
         loadedModelId = null
         inMemory = null
         assembledLoad.value = null
