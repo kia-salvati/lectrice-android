@@ -50,6 +50,7 @@ interface WorkHost {
 class BackgroundWorkService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var loop: Job? = null
+    private var lastStartId = 0
     private var holdingEngine = false
     private var lastListeningMs = 0L
     private var loadTries = Tries()
@@ -66,6 +67,7 @@ class BackgroundWorkService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         goForeground(notification(working = true))
         when (intent?.action) {
             ACTION_PAUSE_DOWNLOAD -> host.workCenter.pauseDownload()
@@ -115,7 +117,8 @@ class BackgroundWorkService : Service() {
         releaseEngine()
         notifyResult()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        // With the number: a start that is on its way keeps the service. Android closes an app whose service ends before it.
+        stopSelf(lastStartId)
     }
 
     /** The core pauses a running export when its engine is rebuilt (e.g. pairing a computer); it goes on at once. */
