@@ -119,7 +119,7 @@ data class FindUi(
     val isEmpty: Boolean get() = total == 0 && chapters.isEmpty() && notes.isEmpty() && !isSearching
 }
 
-/** A sentence that isn't read aloud (a caption, a line of code) to bring into view; the reading place is elsewhere. */
+/** A sentence to bring into view, whether it is read aloud or not (a caption, a line of code). */
 data class LookAt(val blockIndex: Int, val sentenceId: Int)
 
 /** What the pill and the player show about the current place. */
@@ -246,6 +246,13 @@ data class ReaderUiState(
     val look: PageLook = PageLook(),
     /** The switch: the screen may stay on while it reads and the page follows. */
     val isScreenKeptOn: Boolean = false,
+    /** While another book is heard, everything of the voice is null here: the current sentence, [back], [player], [listen], [banner] and [helper]. */
+    val stand: Stand = Stand.Undecided,
+    /** Where the view begins: at the current sentence, or where the book was left. Null until there is a text. */
+    val startAt: LookAt? = null,
+    /** What of this text is read aloud, whether it is the heard book or not. */
+    val readAloud: ReadAloud = ReadAloud(),
+    /** Null while the player doesn't have the book. */
     val currentSentenceId: Int? = null,
     /** Index of the block holding [currentSentenceId]. */
     val currentBlockIndex: Int? = null,
@@ -255,8 +262,10 @@ data class ReaderUiState(
     val back: BackUi? = null,
     /** Bumped on every jump the reader should follow (tap, chapter, section, slider, back to current): turns follow-scroll on. */
     val followRequest: Int = 0,
+    /** Bumped when somebody comes to the heard book once more: a banner that was closed is there again. */
+    val bannerRequest: Int = 0,
     val player: PlayerInfo? = null,
-    /** The book was opened with Play, or Play was pressed before the player has it. The next press takes it back. */
+    /** The book is to be listened to, and [player] can't say so yet: the button shows that it waits. The next press on it takes that back. */
     val playsWhenLoaded: Boolean = false,
     val listen: ListenInfo? = null,
     val voices: List<Voice> = emptyList(),
@@ -284,7 +293,7 @@ data class ReaderUiState(
     /** Said once by TalkBack. */
     val notice: BookmarkNotice? = null,
     val find: FindUi = FindUi(),
-    /** Once: brought into view instead of the current sentence. */
+    /** Once: brought into view, wherever the voice is. */
     val lookAt: LookAt? = null,
     /** The PDF page that is looked at ([PageActions.showPage]). */
     val page: PageView? = null,
@@ -408,8 +417,13 @@ interface FindActions {
     fun find(query: String)
     fun retryFind()
     fun loadMoreFound()
-    /** A jump to any sentence of the shown text. One that isn't read aloud is shown itself; the reading place is the next that is. */
+    /**
+     * A jump to a bookmark, which can be at any sentence. One that isn't read aloud is shown itself; the reading place is the next that is. In a
+     * book that is only shown, only the view goes there.
+     */
     fun goToPlace(sentenceId: Int)
+    /** A place that was found: only the view goes there, also in the heard book. */
+    fun lookAtPlace(sentenceId: Int)
     /** [ReaderUiState.lookAt] is in view. */
     fun looked()
 }
@@ -443,12 +457,18 @@ interface PageActions {
 
 /** What the reader, its pill, sheets and the Listen view can ask for. */
 interface ReaderActions : PageLookActions, PrepareActions, AudiobookSourceActions, BookmarkActions, NoteActions, FindActions, PageActions {
+    /** While the book is on its way into the player: takes it back that it is to be listened to. */
     fun playPause()
+    /** "Listen to {title}": the book takes over from the heard one, at its own place. */
+    fun listen()
     fun next()
     fun previous()
     fun nextSection()
     fun previousSection()
+    /** A sentence that was pressed. The heard book goes there, playing or not; a book that is only shown is listened to from there. */
     fun jumpToSentence(sentenceId: Int)
+    /** In a book that is only shown, only the view goes there. */
+    fun goToChapter(sentenceId: Int)
     /** Jumps there and plays. */
     fun playFrom(sentenceId: Int)
     /** To where the listening was before the last jumps. There is no way back from there. */

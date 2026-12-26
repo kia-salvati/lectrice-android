@@ -40,7 +40,10 @@ import app.lectrice.core.model.VoiceState
 import app.lectrice.core.model.suspendRunCatching
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -63,10 +66,9 @@ interface ReaderNavigation {
     fun openComputerHelper()
 }
 
-/** Opened book + what the player shows about it (files 04, 05, 06, 07, 13). */
+/** Opened book + what the player shows about it while it is the heard one (files 04, 05, 06, 07, 13). */
 class ReaderViewModel(
     private val documentId: String,
-    playOnOpen: Boolean,
     private val library: LibraryRepository,
     private val playback: PlaybackController,
     private val settings: SettingsStore,
@@ -90,14 +92,26 @@ class ReaderViewModel(
     /** Where the book's lookups are built (off the main thread). */
     private val computation: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel(), ReaderActions, PageLookActions by StoredPageLook(settings) {
-    private val state = MutableStateFlow(ReaderUiState(playsWhenLoaded = playOnOpen))
+    private val state = MutableStateFlow(ReaderUiState())
     val uiState: StateFlow<ReaderUiState> = state.asStateFlow()
 
     private var document: Document? = null
     private var order: PlaybackOrder? = null
     private var pageLabels: Map<Int, String> = emptyMap()
     private var chapterStarts: List<Int> = emptyList()
-    private val backOffer = BackOffer(playback.state.value.jumps, viewModelScope, onChange = ::publishBack)
+
+    /** The player has said which book is heard ([Stand.Undecided] is over). */
+    private var isDecided = false
+    private val stand: Stand get() = standIn(playback.state.value)
+
+    /** The view can be anywhere: the voice was in another book. */
+    private var isViewElsewhere = false
+    private var lastSkipped = 0
+
+    /** How often [refresh] was called. */
+    private val refreshes = MutableStateFlow(0)
+
+    private val backOffer = BackOffer(playback.state.value.jumps, viewModelScope, onChange = { state.update { it.copy(back = back()) } })
     private val bookmarks = BookmarkKeeper(
         documentId,
         bookmarkRepository,
@@ -113,13 +127,19 @@ class ReaderViewModel(
         onProblem = { problem -> state.update { it.copy(message = problem) } },
         onClosed = playback::goOnAfterNote,
     )
-    /** The player holds the book before until this one is loaded: until then nothing that is pressed here may reach it. */
-    private val isInPlayer: Boolean get() = playback.state.value.documentId == documentId
     private val finder = BookFinder(documentId, bookSearch, viewModelScope)
+
+    /** The chapters the words in the field are in, with those words. */
+    private var foundChapters: Pair<String, List<FoundRow>> = "" to emptyList()
     private val pages = PageLoader(pageRepository, documentId, viewModelScope)
 
+    /** The player waits for it, too, and gives the book up if it doesn't come: it can't be read, or its reader was left. */
+    private val text: Deferred<OpenedText> = viewModelScope.async { readText() }
+
     init {
-        viewModelScope.launch { open() }
+        viewModelScope.launch { showText() }
+        // What is told is only the sign to look again: by now it can be another book that is heard.
+        viewModelScope.launch { combine(playback.state, voice.state, helper.state, refreshes) { _, _, _, _ -> }.collect { showPlayback() } }
         viewModelScope.launch { voiceSamples.state.collect { sample -> state.update { it.copy(voiceSample = sample) } } }
         viewModelScope.launch {
             settings.settings.collect { s -> state.update { it.copy(textSize = s.textSize, look = s.look, isScreenKeptOn = s.keepScreenOn, pillHintSeen = s.pillHintSeen, listenHintSeen = s.listenHintSeen) } }
@@ -132,11 +152,44 @@ class ReaderViewModel(
         }
     }
 
-    private suspend fun open() {
+    /**
+     * Somebody came to this book. It isn't called for a screen that is only back after the app's process was ended: the book that was heard
+     * before that would give way to it.
+     */
+    fun open(wish: ReaderWish) {
+        // At once, so that the player knows of the wish while the text still loads.
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            playback.look(documentId, ::awaitText)
+            isDecided = true
+            refresh()
+        }
+        if (wish == ReaderWish.Listen) listen()
+        if (stand == Stand.Heard) {
+            follow()
+            state.update { it.copy(bannerRequest = it.bannerRequest + 1) }
+        }
+        // Before anything is drawn.
+        refresh()
+    }
+
+    /** [isNew]: it was made anew just now, so sentences can have other numbers than they had. */
+    private class OpenedText(val document: Document, val isNew: Boolean)
+
+    private suspend fun readText(): OpenedText {
+        val isOutdated = library.overview(documentId).isOutdated
+        if (isOutdated) state.update { it.copy(content = ReaderContent.Recleaning) }
+        return OpenedText(library.getDocument(documentId, markOpened = true), isNew = isOutdated)
+    }
+
+    private suspend fun awaitText(): Document = text.await().document
+
+    private suspend fun showText() {
         try {
-            if (library.overview(documentId).isOutdated) state.update { it.copy(content = ReaderContent.Recleaning) }
-            val opened = library.getDocument(documentId, markOpened = true)
-            val readAloud = settings.settings.value.readAloud
+            val read = text.await()
+            // Before anything can be pressed here: the page and the player have to mean the same sentence by a number.
+            if (read.isNew) playback.readAgain(documentId)
+            val opened = read.document
+            val readAloud = readAloudWhile(playback.state.value, settings.settings.value.readAloud)
             val ids = library.playbackOrder(documentId, readAloud)
             val prepared = withContext(computation) {
                 val labels = Pages.labelLookup(opened.pages)
@@ -147,11 +200,17 @@ class ReaderViewModel(
             pageLabels = prepared.labels
             chapterStarts = prepared.chapterStarts
             val start = prepared.order.startingSentenceId(opened.lastSentenceId)
-            state.update { it.copy(content = ReaderContent.Ready(opened.title, prepared.blocks, ReaderModel.outline(opened, prepared.labels, start), opened.pageCount, prepared.labels)) }
-            // It plays, if that is still wanted, as soon as the player says that it has the book ([onPlayback]).
-            if (!isInPlayer) playback.open(opened, start, play = false)
+            state.update {
+                it.copy(
+                    content = ReaderContent.Ready(opened.title, prepared.blocks, ReaderModel.outline(opened, prepared.labels, start), opened.pageCount, prepared.labels),
+                    startAt = start?.let { sentenceId -> prepared.order.viewOf(sentenceId) },
+                    readAloud = readAloud,
+                )
+            }
+            // The heard book comes with its sentence.
+            refresh()
             loadVoices()
-            observePlayback()
+            observeBook()
             viewModelScope.launch { bookmarks.kept.collect(::publishBookmarks) }
             viewModelScope.launch { combine(notes.shown, bookmarks.kept) { shown, kept -> shown to kept }.collect { (shown, kept) -> publishNote(shown, kept) } }
             viewModelScope.launch { bookmarks.changes.drop(1).collect { finder.refresh() } }
@@ -164,61 +223,74 @@ class ReaderViewModel(
                 ErrorName.DocumentNotFound -> navigation.backToLibrary(ReaderMessage.BookGone)
                 // The library is where its PDF is added again.
                 ErrorName.DocumentDamaged -> navigation.backToLibrary(ReaderMessage.BookDamaged)
-                else -> state.update { it.copy(content = ReaderContent.Failed(error.name), playsWhenLoaded = false) }
+                else -> state.update { it.copy(content = ReaderContent.Failed(error.name)) }
             }
         }
     }
 
     private class Prepared(val order: PlaybackOrder, val labels: Map<Int, String>, val blocks: List<ReaderBlock>, val chapterStarts: List<Int>)
 
+    private fun standIn(playing: PlaybackState): Stand = playing.standOf(documentId, isDecided)
+
     private suspend fun loadVoices() {
         val list = suspendRunCatching { voices.listVoices() }.getOrDefault(emptyList())
         state.update { it.copy(voices = list) }
     }
 
-    private fun observePlayback() {
-        viewModelScope.launch {
-            combine(playback.state, voice.state) { playing, voiceState -> playing to voiceState }
-                .distinctUntilChanged()
-                .collect { (playing, voiceState) -> onPlayback(playing, voiceState) }
-        }
+    private fun observeBook() {
         viewModelScope.launch {
             preparing.states.collect { publishPrepare() }
         }
         viewModelScope.launch {
             placeProblem.collect { problem -> if (problem != null) state.update { it.copy(message = ReaderMessage.PlaceNotSaved(problem)) } }
         }
-        viewModelScope.launch {
-            combine(helper.state, playback.state) { h, p -> h to p }.distinctUntilChanged().collect { (h, p) ->
-                state.update { it.copy(helper = HelperLines.of(h, p)) }
-            }
-        }
         viewModelScope.launch { helper.state.map { it.link.makesAudio to it.active?.shownName }.distinctUntilChanged().collect { publishPrepare() } }
         viewModelScope.launch { helper.notices.collect { if (it == HelperNotice.ComputerLost) state.update { s -> s.copy(message = ReaderMessage.ComputerLost) } } }
         viewModelScope.launch {
-            audiobook.links.map { it[documentId] }.distinctUntilChanged().collect { onPlayback(playback.state.value, voice.state.value) }
+            audiobook.links.map { it[documentId] }.distinctUntilChanged().collect { refresh() }
         }
         viewModelScope.launch {
-            playback.state.map { it.source }.distinctUntilChanged().collect { publishPrepare() }
+            playback.state.map { standIn(it) to it.source }.distinctUntilChanged().collect { publishPrepare() }
         }
         viewModelScope.launch {
-            playback.state.map { it.readAloud }.distinctUntilChanged().collect { readAloud ->
-                val opened = document ?: return@collect
-                val ids = suspendRunCatching { library.playbackOrder(documentId, readAloud) }.getOrNull() ?: return@collect
-                order = withContext(computation) { PlaybackOrder(ids, opened) }
-                onPlayback(playback.state.value, voice.state.value)
-            }
+            combine(playback.state, settings.settings) { playing, chosen -> readAloudWhile(playing, chosen.readAloud) }.distinctUntilChanged().collect(::orderAgain)
         }
     }
 
-    private fun onPlayback(playing: PlaybackState, voiceState: VoiceState) {
+    /** The heard book is in the order that the player has, which can be an audiobook's. */
+    private fun readAloudWhile(playing: PlaybackState, chosen: ReadAloud): ReadAloud = if (standIn(playing) == Stand.Heard) playing.readAloud else chosen
+
+    private suspend fun orderAgain(readAloud: ReadAloud) {
+        val opened = document ?: return
+        if (readAloud == state.value.readAloud) return
+        val ids = suspendRunCatching { library.playbackOrder(documentId, readAloud) }.getOrNull() ?: return
+        order = withContext(computation) { PlaybackOrder(ids, opened) }
+        state.update { it.copy(readAloud = readAloud) }
+        refresh()
+    }
+
+    /** At once, and again in a moment: by then the player can be back at the state that it told last, and it doesn't tell that twice. */
+    private fun refresh() {
+        showPlayback()
+        refreshes.update { it + 1 }
+    }
+
+    private fun showPlayback() {
+        val playing = playback.state.value
+        if (playing.documentId != null) isDecided = true
+        val now = stand
+        val playsWhenLoaded = playing.isAboutToPlay(documentId) || (now == Stand.Heard && playing.isPlaying && document == null)
+        state.update { (if (now == Stand.Heard) it else it.withoutVoice()).copy(stand = now, playsWhenLoaded = playsWhenLoaded) }
+        when (now) {
+            Stand.Heard -> showHeard(playing)
+            Stand.OnlyShown -> if (document != null) isViewElsewhere = true
+            Stand.Undecided -> Unit
+        }
+    }
+
+    private fun showHeard(playing: PlaybackState) {
         val opened = document ?: return
         val currentOrder = order ?: return
-        if (playing.documentId != documentId) return
-        if (state.value.playsWhenLoaded) {
-            state.update { it.copy(playsWhenLoaded = false) }
-            orSayAudiobookMissing(playback::play)
-        }
         val sentenceId = playing.currentSentenceId ?: return
         val rate = playing.speed.rate
         val labels = PlaceLabels.of(opened, currentOrder, sentenceId, rate, pageLabels)
@@ -255,25 +327,37 @@ class ReaderViewModel(
             audiobook = audiobook.ui(playing, state.value.voices),
         )
         backOffer.onJumps(playing.jumps)
-        publishBack()
+        val comesFromElsewhere = isViewElsewhere
+        isViewElsewhere = false
         state.update {
             it.copy(
+                startAt = currentOrder.viewOf(sentenceId) ?: it.startAt,
+                followRequest = if (comesFromElsewhere) it.followRequest + 1 else it.followRequest,
                 currentSentenceId = sentenceId,
                 currentBlockIndex = blockIndex,
                 currentPage = currentOrder.sentence(sentenceId)?.pageIndex,
+                back = back(),
                 player = player,
                 listen = listenInfo(opened, currentOrder, sentenceId, labels, bookPercent, rate),
-                banner = banner(it.banner, playing, voiceState),
+                helper = HelperLines.of(helper.state.value, playing),
+                banner = banner(it.banner, playing, voice.state.value),
                 message = if (skipped) ReaderMessage.SentenceSkipped(ErrorName.SpeechSynthesisFailed) else it.message,
                 content = (it.content as? ReaderContent.Ready)?.let { ready -> ready.copy(outline = ReaderModel.outline(opened, pageLabels, sentenceId)) } ?: it.content,
             )
         }
     }
 
-    private fun publishBack() {
+    /** Nothing that belongs to the heard book is left of it. The page stays where it is. */
+    private fun ReaderUiState.withoutVoice(): ReaderUiState =
+        copy(currentSentenceId = null, currentBlockIndex = null, currentPage = null, back = null, player = null, listen = null, banner = null, helper = null)
+
+    private fun PlaybackOrder.viewOf(sentenceId: Int): LookAt? = blockIndexOf(sentenceId)?.let { LookAt(it, sentenceId) }
+
+    private fun back(): BackUi? {
+        if (stand != Stand.Heard) return null
         val target = playback.state.value.jumps.backTo?.let { order?.resolvePlayable(it) }
         val page = target?.let { order?.sentence(it)?.pageIndex }
-        state.update { it.copy(back = page?.let { index -> BackUi(Pages.printedLabel(pageLabels, index), backOffer.isOpen) }) }
+        return page?.let { BackUi(Pages.printedLabel(pageLabels, it), backOffer.isOpen) }
     }
 
     private fun publishBookmarks(kept: BookmarkKeeper.Kept) {
@@ -287,9 +371,6 @@ class ReaderViewModel(
         val currentOrder = order ?: return
         state.update { it.copy(note = shown.sheet?.let { sheet -> ReaderModel.note(opened, currentOrder, pageLabels, sheet, kept, bookmarkRepository.maxNoteChars) }, bookmarkMessage = shown.message) }
     }
-
-    /** The chapters the words in the field are in, with those words. */
-    private var foundChapters: Pair<String, List<FoundRow>> = "" to emptyList()
 
     /** A book can have tens of thousands of titles, so they are looked through off the main thread, and once for each query. */
     private suspend fun publishFound(found: BookFinder.Found) {
@@ -311,10 +392,8 @@ class ReaderViewModel(
         state.update { it.copy(find = find) }
     }
 
-    private var lastSkipped = 0
-
     private fun banner(current: ReaderBanner?, playing: PlaybackState, voiceState: VoiceState): ReaderBanner? {
-        if (playing.isAudiobookMissing()) return ReaderBanner.AudiobookMissing
+        if (playing.isFileGone) return ReaderBanner.AudiobookMissing
         if (voiceState is VoiceState.Failed) return ReaderBanner.VoiceFailed(voiceState.lowMemory)
         if (playing.status == PlaybackStatus.VoiceFailed) return ReaderBanner.VoiceFailed()
         if (helper.state.value.link.makesAudio) return null
@@ -327,12 +406,14 @@ class ReaderViewModel(
     }
 
     private fun publishPrepare() {
-        state.update { it.copy(prepare = preparing.info(playback.state.value.source)) }
+        state.update { it.copy(prepare = preparing.info(audiobook.source)) }
     }
 
+    /** From the sentence that is heard. */
     override fun prepare(scope: PrepareScope) {
         val opened = document ?: return
         val currentOrder = order ?: return
+        if (stand != Stand.Heard) return
         if (preparing.prepare(opened, currentOrder, playback.state.value, scope)) state.update { it.copy(message = ReaderMessage.PrepareQueued) }
     }
 
@@ -415,47 +496,63 @@ class ReaderViewModel(
         is SleepTimer.Minutes -> "Stops at " + TIME.format(Instant.ofEpochMilli(clockMs() + timer.remainingMs).atZone(ZoneId.systemDefault()))
     }
 
-    override fun playPause() {
-        val waits = state.value.playsWhenLoaded
-        if (isInPlayer && !waits) return orSayAudiobookMissing(playback::togglePlayPause)
-        state.update { it.copy(playsWhenLoaded = !waits && it.content !is ReaderContent.Failed) }
+    override fun playPause() = when {
+        // Pause would be for the book that is heard until this one is there.
+        stand == Stand.OnlyShown -> listen()
+        playback.state.value.isAboutToPlay(documentId) -> playback.pause()
+        stand == Stand.Heard -> orSayAudiobookMissing(playback::togglePlayPause)
+        else -> listen()
+    }
+
+    override fun listen() = listenFrom(null)
+
+    /** Null: from the book's own place. */
+    private fun listenFrom(sentenceId: Int?) {
+        if (state.value.content !is ReaderContent.Failed) playback.listenTo(documentId, sentenceId, ::awaitText)
     }
 
     override fun next() {
-        if (isInPlayer) playback.next()
+        if (stand == Stand.Heard) playback.next()
     }
 
     override fun previous() {
-        if (isInPlayer) playback.previous()
+        if (stand == Stand.Heard) playback.previous()
     }
 
     override fun nextSection() {
         val opened = document ?: return
-        val current = playback.state.value.currentSentenceId ?: return
-        val start = Toc.nextSectionStart(opened.toc, current) ?: return
-        jump(order?.resolvePlayable(start) ?: start)
+        val current = playback.state.value.placeIn(documentId) ?: return
+        Toc.nextSectionStart(opened.toc, current)?.let(::jump)
     }
 
     override fun previousSection() {
         val opened = document ?: return
         val currentOrder = order ?: return
-        val current = playback.state.value.currentSentenceId ?: return
+        val current = playback.state.value.placeIn(documentId) ?: return
         Toc.previousSectionStart(opened.toc, current, currentOrder::resolvePlayable)?.let(::jump)
     }
 
-    override fun jumpToSentence(sentenceId: Int) = jump(order?.resolvePlayable(sentenceId) ?: sentenceId)
+    override fun jumpToSentence(sentenceId: Int) = when {
+        stand == Stand.Heard -> jump(sentenceId)
+        stand == Stand.OnlyShown || playback.state.value.isAboutToPlay(documentId) -> listenFrom(playable(sentenceId))
+        else -> Unit
+    }
+
+    private fun playable(sentenceId: Int): Int = order?.resolvePlayable(sentenceId) ?: sentenceId
+
+    override fun goToChapter(sentenceId: Int) = if (stand == Stand.Heard) jump(sentenceId) else lookAtPlace(sentenceId)
 
     override fun playFrom(sentenceId: Int) {
-        if (!isInPlayer) return
-        jumpToSentence(sentenceId)
+        if (stand != Stand.Heard) return listenFrom(playable(sentenceId))
+        jump(sentenceId)
         orSayAudiobookMissing(playback::play)
     }
 
     private fun orSayAudiobookMissing(play: () -> Unit) {
-        if (playback.state.value.isAudiobookMissing()) state.update { it.copy(message = ReaderMessage.AudiobookMissing) } else play()
+        if (playback.state.value.isFileGone) state.update { it.copy(message = ReaderMessage.AudiobookMissing) } else play()
     }
 
-    private fun PlaybackState.isAudiobookMissing(): Boolean = documentId == this@ReaderViewModel.documentId && source == AudioSource.Audiobook && audiobookMissing
+    private val PlaybackState.isFileGone: Boolean get() = source == AudioSource.Audiobook && audiobookMissing
 
     override fun pressBookmark(sentenceId: Int?) {
         (sentenceId ?: state.value.currentSentenceId)?.let(notes::press)
@@ -513,11 +610,14 @@ class ReaderViewModel(
 
     override fun goToPlace(sentenceId: Int) {
         val currentOrder = order ?: return
-        if (!isInPlayer) return
-        val blockIndex = currentOrder.blockIndexOf(sentenceId)
-        if (currentOrder.contains(sentenceId) || blockIndex == null) return jumpToSentence(sentenceId)
+        if (stand != Stand.Heard) return lookAtPlace(sentenceId)
+        if (currentOrder.contains(sentenceId) || currentOrder.blockIndexOf(sentenceId) == null) return jump(sentenceId)
         currentOrder.resolvePlayable(sentenceId)?.let(playback::jumpTo)
-        state.update { it.copy(lookAt = LookAt(blockIndex, sentenceId)) }
+        lookAtPlace(sentenceId)
+    }
+
+    override fun lookAtPlace(sentenceId: Int) {
+        order?.viewOf(sentenceId)?.let { place -> state.update { it.copy(lookAt = place) } }
     }
 
     override fun showPage(pageIndex: Int) = pages.show(pageIndex)
@@ -529,7 +629,7 @@ class ReaderViewModel(
     override fun looked() = state.update { it.copy(lookAt = null) }
 
     override fun goBack() {
-        if (!isInPlayer) return
+        if (stand != Stand.Heard) return
         playback.goBack()
         follow()
     }
@@ -540,20 +640,19 @@ class ReaderViewModel(
 
     override fun tapBlock(blockIndex: Int) {
         val currentOrder = order ?: return
-        currentOrder.firstPlayableFromBlock(blockIndex)?.let(::jump)
+        currentOrder.firstPlayableFromBlock(blockIndex)?.let(::jumpToSentence)
     }
 
+    /** Only in the heard book. */
     private fun jump(sentenceId: Int) {
-        if (!isInPlayer) return
-        playback.jumpTo(sentenceId)
+        playback.jumpTo(playable(sentenceId))
         follow()
     }
 
     private fun follow() = state.update { it.copy(followRequest = it.followRequest + 1) }
 
     override fun seekTo(fraction: Float) {
-        val target = seekTarget(fraction) ?: return
-        jump(target)
+        if (stand == Stand.Heard) seekTarget(fraction)?.let(::jump)
     }
 
     override fun seekLabel(fraction: Float): String {

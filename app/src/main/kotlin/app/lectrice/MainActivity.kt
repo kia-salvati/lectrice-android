@@ -59,6 +59,7 @@ import app.lectrice.feature.reader.ReaderMessage
 import app.lectrice.feature.reader.ReaderNavigation
 import app.lectrice.feature.reader.ReaderScreen
 import app.lectrice.feature.reader.ReaderViewModel
+import app.lectrice.feature.reader.ReaderWish
 import app.lectrice.core.link.ComputerHelperHub
 import app.lectrice.feature.settings.ChooseModelScreen
 import app.lectrice.feature.settings.ComputerHelperScreen
@@ -295,12 +296,12 @@ private fun ReaderRoute(screen: Screen.Reader, navigator: Navigator, container: 
     }
     val viewModel: ReaderViewModel = viewModel(key = screen.documentId) {
         val preparing = PreparePresenter(screen.documentId, container.prepare, container.voiceModels, container.computerHelper)
-        val audiobook = AudiobookSourcePresenter(screen.documentId, container.audiobooks, container.playback)
+        val audiobook = AudiobookSourcePresenter(screen.documentId, container.audiobooks, container.playback, container.settings)
         ReaderViewModel(
-            screen.documentId, screen.play, container.library, container.playback, container.settings, container.voices, container.voiceSamples,
+            screen.documentId, container.library, container.playback, container.settings, container.voices, container.voiceSamples,
             container.engine, container.voiceModels, navigation, preparing, audiobook, container.computerHelper, container.bookmarks, container.bookSearch, container.pages, container.unsavedNotes, container.mainScope,
             container.positions.problem,
-        )
+        ).apply { open(if (screen.play) ReaderWish.Listen else ReaderWish.Look) }
     }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val audiobookPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { viewModel.linkAudiobook(it.toString()) } }

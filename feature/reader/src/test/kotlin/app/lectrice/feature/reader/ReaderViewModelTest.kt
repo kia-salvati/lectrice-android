@@ -4,47 +4,25 @@ import androidx.lifecycle.ViewModelStore
 import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.Bookmark
 import app.lectrice.core.model.BookmarkState
-import app.lectrice.core.model.ComputerHelperRepository
-import app.lectrice.core.model.Document
-import app.lectrice.core.model.DamagedBook
-import app.lectrice.core.model.DocumentOverview
-import app.lectrice.core.model.DocumentSummary
 import app.lectrice.core.model.ErrorName
-import app.lectrice.core.model.FoundComputer
 import app.lectrice.core.model.HelperLink
-import app.lectrice.core.model.HelperNotice
 import app.lectrice.core.model.HelperState
-import app.lectrice.core.model.ImportResult
 import app.lectrice.core.model.JumpHistory
-import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.LibraryRepository
-import app.lectrice.core.model.PairResult
 import app.lectrice.core.model.PageSize
-import app.lectrice.core.model.PdfInfo
-import app.lectrice.core.model.PdfSource
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackState
 import app.lectrice.core.model.PlaybackStatus
-import app.lectrice.core.model.PrepareController
-import app.lectrice.core.model.PrepareRequest
 import app.lectrice.core.model.PrepareScope
 import app.lectrice.core.model.PrepareState
-import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.SearchMatch
-import app.lectrice.core.model.StorageUsage
-import app.lectrice.core.model.SummaryPage
 import app.lectrice.core.model.TocEntry
 import app.lectrice.core.model.UnsavedNotes
-import app.lectrice.core.model.VoiceAvailability
-import app.lectrice.core.model.VoiceSamplePlayer
-import app.lectrice.core.model.VoiceSampleState
-import app.lectrice.core.model.VoiceState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -68,13 +46,14 @@ class ReaderViewModelTest {
 
     /** Invented: chapter 1 holds sentences 0–3, chapter 2 sentences 4–5. */
     private val document = inventedDocument().copy(toc = listOf(TocEntry(0, "1. First", 1, 0, 1), TocEntry(1, "2. Second", 1, 4, 3)))
-    private val playback = OpeningPlayback()
-    private val navigation = RecordingNavigation()
-    private val prepares = FakePrepares()
-    private var left = 0
 
     /** Outlives every reader. */
     private val appScope = CoroutineScope(dispatcher)
+    private val settings = FakeSettings()
+    private val playback = BooksPlayback(appScope, settings)
+    private val navigation = RecordingNavigation()
+    private val prepares = FakePrepares()
+    private var left = 0
     private val placeProblem = MutableStateFlow<ErrorName?>(null)
 
     @Before
@@ -83,11 +62,11 @@ class ReaderViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun TestScope.viewModel(library: LibraryRepository = FakeLibrary(document), slowPhone: Boolean = true, helper: FakeHelper = FakeHelper(), bookmarks: FakeBookmarks = FakeBookmarks(), search: FakeSearch = FakeSearch(), pages: FakePages = FakePages(), notesFile: FakeNotesFile = FakeNotesFile(), computation: CoroutineDispatcher = dispatcher, playOnOpen: Boolean = false): ReaderViewModel {
+    private fun TestScope.viewModel(library: LibraryRepository = FakeLibrary(document), slowPhone: Boolean = true, helper: FakeHelper = FakeHelper(), bookmarks: FakeBookmarks = FakeBookmarks(), search: FakeSearch = FakeSearch(), pages: FakePages = FakePages(), notesFile: FakeNotesFile = FakeNotesFile(), computation: CoroutineDispatcher = dispatcher, wish: ReaderWish = ReaderWish.Look): ReaderViewModel {
         val model = ReaderViewModel(
-            document.id, playOnOpen, library, playback, FakeSettings(), FakeVoices(), NoSamples, ReadyVoice, FakeModels(slowPhone), navigation,
+            document.id, library, playback, settings, FakeVoices(), NoSamples, ReadyVoice, FakeModels(slowPhone), navigation,
             PreparePresenter(document.id, prepares, FakeModels(slowPhone), helper) { 0L },
-            AudiobookSourcePresenter(document.id, FakeAudiobooks(), playback),
+            AudiobookSourcePresenter(document.id, FakeAudiobooks(), playback, settings),
             helper,
             bookmarks,
             search,
@@ -98,6 +77,7 @@ class ReaderViewModelTest {
             clockMs = { 0L },
             computation = computation,
         )
+        model.open(wish)
         advanceUntilIdle()
         return model
     }
@@ -135,8 +115,10 @@ class ReaderViewModelTest {
         val model = viewModel(library)
 
         model.playPause()
+        advanceUntilIdle()
         assertTrue("the button shows that it waits", model.uiState.value.playsWhenLoaded)
         model.playPause()
+        advanceUntilIdle()
         assertFalse(model.uiState.value.playsWhenLoaded)
         library.isReady.complete(Unit)
         advanceUntilIdle()
@@ -147,26 +129,28 @@ class ReaderViewModelTest {
 
     @Test
     fun `a book opened with Play plays once it is there, also when the player has it already`() = runTest(dispatcher) {
-        assertFalse(viewModel(playOnOpen = true).uiState.value.playsWhenLoaded)
+        assertFalse(viewModel(wish = ReaderWish.Listen).uiState.value.playsWhenLoaded)
         assertEquals(document.id to 1, playback.opened?.first to playback.plays)
 
-        viewModel(playOnOpen = true)
+        viewModel(wish = ReaderWish.Listen)
         assertEquals(2, playback.plays)
     }
 
+    /** One that the player has plays at once. */
     @Test
     fun `the button takes back that a book was opened with Play`() = runTest(dispatcher) {
         for (held in listOf("before", document.id)) {
             playback.state.value = PlaybackState(documentId = held, currentSentenceId = 0)
             val library = WaitingLibrary(document)
-            val model = viewModel(library, playOnOpen = true)
+            val model = viewModel(library, wish = ReaderWish.Listen)
             assertTrue(model.uiState.value.playsWhenLoaded)
 
             model.playPause()
             library.isReady.complete(Unit)
             advanceUntilIdle()
 
-            assertEquals("the player had: $held", 0 to 0, playback.toggles to playback.plays)
+            assertFalse("the player had: $held", playback.state.value.isPlaying)
+            assertEquals(document.id, playback.state.value.documentId)
         }
     }
 
@@ -183,18 +167,18 @@ class ReaderViewModelTest {
         assertEquals(null to 0, playback.opened to playback.plays)
     }
 
-    /** The text is there, and the player still loads the book it was given. */
+    /** The text is there, so the wish holds. The small player shows the book then. */
     @Test
-    fun `a book that was left just before the player has it doesn't start`() = runTest(dispatcher) {
-        playback.isSlow = true
+    fun `a book that was left just before the player has it plays`() = runTest(dispatcher) {
+        playback.slow = CompletableDeferred()
         val model = viewModel()
 
         model.playPause()
         ViewModelStore().apply { put("reader", model) }.clear()
-        playback.state.value = PlaybackState(documentId = document.id, currentSentenceId = 0)
+        playback.slow?.complete(Unit)
         advanceUntilIdle()
 
-        assertEquals(0 to 0, playback.toggles to playback.plays)
+        assertEquals(document.id to 1, playback.opened?.first to playback.plays)
     }
 
     @Test
@@ -211,7 +195,7 @@ class ReaderViewModelTest {
     @Test
     fun `moving in the text doesn't move the book before`() = runTest(dispatcher) {
         playback.state.value = PlaybackState(documentId = "before", currentSentenceId = 2)
-        playback.isSlow = true
+        playback.slow = CompletableDeferred()
         val model = viewModel()
         assertTrue(model.uiState.value.content is ReaderContent.Ready)
 
@@ -543,152 +527,5 @@ class ScrubberSpeedsTest {
     }
 }
 
-private const val GONE_IMAGE = "fig-gone"
 private const val SLOW_RTF = 0.8f
 
-/** Records [open]; the state follows it like the real player (paused at the start sentence). */
-private class OpeningPlayback : PlaybackControllerFake() {
-    var opened: Pair<String, Int?>? = null
-    var source: AudioSource? = null
-    var backs = 0
-    var jumpedTo: Int? = null
-    var plays = 0
-    var toggles = 0
-    var steps = 0
-    /** It still loads the book it was given. */
-    var isSlow = false
-    /** What it was told about a note. */
-    val noted = mutableListOf<String>()
-
-    override fun waitForNote() {
-        noted += "wait"
-    }
-
-    override fun goOnAfterNote() {
-        noted += "go on"
-    }
-
-    override fun forgetNote() {
-        noted += "forget"
-    }
-
-    override fun noteOutOfSight() {
-        noted += "out of sight"
-    }
-
-    override fun noteInSight() {
-        noted += "in sight"
-    }
-
-    override fun jumpTo(sentenceId: Int) {
-        jumpedTo = sentenceId
-    }
-
-    override fun play() {
-        plays++
-    }
-
-    override fun togglePlayPause() {
-        toggles++
-    }
-
-    override fun next() {
-        steps++
-    }
-
-    override fun previous() {
-        steps++
-    }
-
-    override fun goBack() {
-        backs++
-    }
-
-    override fun open(document: Document, sentenceId: Int?, play: Boolean) {
-        opened = document.id to sentenceId
-        if (isSlow) return
-        state.value = PlaybackState(documentId = document.id, currentSentenceId = sentenceId)
-    }
-
-    override fun setAudioSource(source: AudioSource) {
-        this.source = source
-    }
-}
-
-private open class PlaybackControllerFake : app.lectrice.core.model.PlaybackController by FakePlayback() {
-    override val state = MutableStateFlow(PlaybackState())
-}
-
-private class RecordingNavigation : ReaderNavigation {
-    val backs = mutableListOf<ReaderMessage?>()
-    override fun backToLibrary(message: ReaderMessage?) {
-        backs += message
-    }
-    override fun openModelSetup() = Unit
-    override fun openComputerHelper() = Unit
-}
-
-private class FakeLibrary(private val document: Document, private val failure: ErrorName? = null, private val silent: Set<Int> = emptySet()) : LibraryRepository {
-    private val summary = DocumentSummary(document.id, document.title, "invented.pdf", document.pageCount, 6, 0, 0, null)
-    override suspend fun listRecent(limit: Int, offset: Int) = SummaryPage(listOf(summary), 1, limit, offset)
-    override suspend fun describe(source: PdfSource) = PdfInfo("invented.pdf", null)
-    override suspend fun importPdf(source: PdfSource, info: PdfInfo) = ImportResult(summary, alreadyInLibrary = false)
-    override suspend fun figureImage(documentId: String, imageId: String): ByteArray = if (imageId == GONE_IMAGE) throw LectriceError(ErrorName.ImageNotFound) else byteArrayOf(7)
-    override suspend fun getDocument(documentId: String, markOpened: Boolean): Document = failure?.let { throw LectriceError(it) } ?: document
-    override suspend fun overview(documentId: String) = DocumentOverview(summary, isOutdated = false)
-    override suspend fun listDamaged() = emptyList<DamagedBook>()
-    override suspend fun countWaiting() = 0
-    override suspend fun forgetWaiting() = Unit
-    override suspend fun playbackOrder(documentId: String, readAloud: ReadAloud) = (0 until 6) - silent
-    override suspend fun savePosition(documentId: String, sentenceId: Int, listened: Boolean) = Unit
-    override suspend fun rename(documentId: String, title: String?) = summary
-    override suspend fun removeDocument(documentId: String) = Unit
-    override suspend fun restoreDocument(documentId: String) = summary
-    override suspend fun purgeRemoved(deleteExportsFor: List<String>) = Unit
-    override suspend fun clearDocumentAudio(documentId: String) = 0L
-    override suspend fun storageUsage() = StorageUsage(1, 0, 0, 0, 0, 0, 0, emptyList())
-    override suspend fun clearAudioCache() = 0L
-}
-
-private class WaitingLibrary(private val document: Document) : LibraryRepository by FakeLibrary(document) {
-    val isReady = CompletableDeferred<Unit>()
-
-    override suspend fun getDocument(documentId: String, markOpened: Boolean): Document {
-        isReady.await()
-        return document
-    }
-}
-
-private class FakePrepares : PrepareController {
-    val requests = mutableListOf<PrepareRequest>()
-    override val states = MutableStateFlow<Map<String, PrepareState>>(emptyMap())
-    override fun prepare(request: PrepareRequest) {
-        requests += request
-    }
-    override fun cancel(documentId: String) = Unit
-}
-
-private class FakeHelper : ComputerHelperRepository {
-    override val state = MutableStateFlow(HelperState())
-    override val notices = MutableSharedFlow<HelperNotice>()
-    override val found = MutableStateFlow<List<FoundComputer>>(emptyList())
-    override fun startDiscovery() = Unit
-    override fun stopDiscovery() = Unit
-    override suspend fun pair(address: String, code: String) = PairResult.Unreachable
-    override suspend fun setEnabled(enabled: Boolean) = Unit
-    override suspend fun forget(peerId: String) = Unit
-    override suspend fun rename(peerId: String, label: String?) = Unit
-    override fun retry() = Unit
-    override fun permissionChanged() = Unit
-}
-
-private object ReadyVoice : VoiceAvailability {
-    override val state = MutableStateFlow(VoiceState.Installed)
-    override fun retry() = Unit
-}
-
-private object NoSamples : VoiceSamplePlayer {
-    override val state = MutableStateFlow(VoiceSampleState())
-    override fun play(voiceId: String) = Unit
-    override fun stop() = Unit
-}

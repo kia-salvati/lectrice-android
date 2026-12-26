@@ -139,6 +139,8 @@ fun ReaderScreen(
     exportPage: @Composable (onBack: () -> Unit) -> Unit,
     /** File 23 B2/B4: "Use another file…" / "Find it again…"; the host opens the audio picker. */
     onPickAudiobook: () -> Unit = {},
+    /** The app's frame draws the small player over this screen. A book that is only shown ([Stand.OnlyShown]) has no pill of its own then. */
+    isPlayerBelow: Boolean = false,
 ) {
     val c = LectriceTheme.colors
     val reduced = LocalReducedMotion.current
@@ -694,7 +696,7 @@ private fun ReaderSheets(state: ReaderUiState, actions: ReaderActions, ui: Reade
                 actions,
                 startsInField = ui.sheet == ReaderSheet.Find,
                 ChaptersHandlers(
-                    onPickChapter = { row -> ui.follow = true; actions.jumpToSentence(row.sentenceId); ui.sheet = ReaderSheet.None },
+                    onPickChapter = { row -> ui.follow = true; actions.goToChapter(row.sentenceId); ui.sheet = ReaderSheet.None },
                     onPickPlace = { sentenceId -> actions.goToPlace(sentenceId); ui.sheet = ReaderSheet.None },
                     onNote = actions::openNote,
                     onBack = { onGoBack(); ui.sheet = ReaderSheet.None },
