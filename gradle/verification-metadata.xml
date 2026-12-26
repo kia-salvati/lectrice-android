@@ -670,6 +670,8 @@
          <artifact name="kotlin-stdlib-2.4.21.jar">
             <sha256 value="bd8250210584cb659847dce9cda660f8e9906e5def7fbebcea93dc6dcb6a88a3" origin="Checked by hand" reason="PGP signature checked against Kotlin Release key 6F538074…27B83; the build-tools classpath is verified by checksum only"/>
          </artifact>
+         <!-- Approved by the user 2026-10-25: Gradle cached "no signature" for this file from the aliyun mirror; its
+              PGP signature was checked by hand against Kotlin Release <kt-a@jetbrains.com> (6F538074...27B83). -->
          <artifact name="kotlin-stdlib-2.4.21.module">
             <sha256 value="03b0df67c0cd74a948a45c5b03c4bbcfb31ab9b9879fb380adf7c187b6594b7f" origin="Checked by hand" reason="Mirror served no signature"/>
          </artifact>
