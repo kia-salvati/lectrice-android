@@ -7,7 +7,7 @@ import org.junit.Test
 /** The names and numbers that phone and computer share (contract of core 0.6, §4; spec of the page, §2.2). */
 class PageLookTest {
     @Test
-    fun `the values have the names of the contract, the usual one first but for the width`() {
+    fun `the values have the names of the contract, the usual one first`() {
         assertEquals(listOf("system", "light", "cream", "dark", "black", "strong", "strongDark"), Paper.entries.map { it.id })
         assertEquals(listOf("usual", "clear", "dyslexic"), Letters.entries.map { it.id })
         assertEquals(listOf("usual", "wide", "wider"), Lines.entries.map { it.id })

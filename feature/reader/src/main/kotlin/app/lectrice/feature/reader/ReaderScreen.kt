@@ -290,6 +290,8 @@ fun ReaderScreen(
     val keeper = remember { LineKeeper(listState, layouts) }
     val textSize = rememberUpdatedState(state.textSize)
     val pinch = remember(actions) { PinchSize({ textSize.value }, actions::setTextSize, keeper::lineAt) }
+    // Kept: a new one with every sentence would compose the text anew each time.
+    val pinchable = remember(pinch) { Modifier.pinchSize(pinch) }
     val shape = rememberShownShape(
         TextShape(state.textSize, state.look),
         keeper,
@@ -385,7 +387,7 @@ fun ReaderScreen(
                     held = heldSentence,
                     foldedQuery = state.find.foldedQuery,
                     pictures = pictures,
-                    modifier = Modifier.pinchSize(pinch),
+                    modifier = pinchable,
                 )
             }
             // Opaque behind the status bar, then a short fade, so the text never meets the clock.
