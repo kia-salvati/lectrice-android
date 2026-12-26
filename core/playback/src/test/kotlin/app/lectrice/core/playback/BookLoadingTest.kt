@@ -2,6 +2,7 @@ package app.lectrice.core.playback
 
 import android.os.Looper
 import app.lectrice.core.model.AudioSource
+import app.lectrice.core.model.BookPlace
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.PlaybackNotice
@@ -29,9 +30,8 @@ internal class BookLoadingTest : PlayerTest() {
     // ---- Another book -------------------------------------------------------------------------------------------
 
     @Test
-    fun `another book is opened - the one before stops, and its place is kept`() {
+    fun `another book is opened - the place of the one before is kept`() {
         open("a", 10)
-        controller.play()
         controller.next()
         open("b", 20)
         assertHeard("b", 20)
@@ -43,25 +43,14 @@ internal class BookLoadingTest : PlayerTest() {
     }
 
     @Test
-    fun `another book is opened - speech is made ahead for that one only`() {
+    fun `another book is listened to - speech is made ahead for that one only`() {
         fun isMadeAhead(id: String) = controller.readAhead.speak(id) { planAhead -> planAhead }
         useVoice("a", "b")
         open("a", 10)
         controller.play()
         assertTrue(isMadeAhead("a"))
-        open("b", 20)
-        controller.play()
+        play("b", 20)
         assertEquals(false to true, isMadeAhead("a") to isMadeAhead("b"))
-    }
-
-    @Test
-    fun `the heard book is opened at another sentence - it goes on there`() {
-        open("a", 10)
-        controller.play()
-        controller.open(book("a"), 30, play = false)
-        until("sentence 30") { sentence == 30 }
-        assertHeard("a", 30)
-        assertTrue(player.playWhenReady)
     }
 
     @Test
@@ -70,7 +59,7 @@ internal class BookLoadingTest : PlayerTest() {
         controller.setSleepTimer(SleepTimer.EndOfChapter)
         settings.sources["b"] = AudioSource.Generated
         library.slow["b"] = failure()
-        controller.open(book("b"), 20, play = false)
+        look("b")
         settle()
         assertHeard("a", 10)
         assertEquals(SleepTimer.EndOfChapter, state.sleep)
@@ -84,14 +73,14 @@ internal class BookLoadingTest : PlayerTest() {
         useVoice()
         open("a", 10)
         val lookUp = gate().also { audiobooks.slow["b"] = it }
-        controller.open(book("b"), 20, play = false)
+        look("b")
         settle()
-        controller.setAudioSource(AudioSource.Generated)
+        controller.setAudioSource("a", AudioSource.Generated)
         settle()
         assertEquals("a" to AudioSource.Generated, state.documentId to state.source)
         lookUp.complete(Unit)
         until("book b") { state.documentId == "b" }
-        assertHeard("b", 20)
+        assertHeard("b", 0)
     }
 
     @Test
@@ -99,7 +88,7 @@ internal class BookLoadingTest : PlayerTest() {
         useVoice("a")
         open("a", 10)
         val lookUp = gate().also { audiobooks.slow["a"] = it }
-        controller.setAudioSource(AudioSource.Audiobook)
+        controller.setAudioSource("a", AudioSource.Audiobook)
         settle()
         open("b", 20)
         lookUp.complete(Unit)
@@ -119,7 +108,7 @@ internal class BookLoadingTest : PlayerTest() {
             asked.countDown()
             answers.await()
         }
-        controller.setAudioSource(AudioSource.Generated)
+        controller.setAudioSource("a", AudioSource.Generated)
         until("a call") { asked.count == 0L }
         open("b", 20)
         answers.countDown()
@@ -171,7 +160,7 @@ internal class BookLoadingTest : PlayerTest() {
         repeat(20) { passTime() }
         val order = gate().also { library.slow["b"] = it }
         settings.sources["b"] = AudioSource.Generated
-        controller.open(book("b"), 20, play = false)
+        listenTo("b", 20)
         settle()
         order.complete(Unit)
         until("book b") { state.documentId == "b" }
@@ -201,7 +190,7 @@ internal class BookLoadingTest : PlayerTest() {
         }
         val told = CopyOnWriteArrayList<PlaybackNotice>()
         scope.launch(Dispatchers.Unconfined) { controller.notices.collect(told::add) }
-        controller.open(book("b"), 20, play = true)
+        listenTo("b", 20)
         until("book b") { state.documentId == "b" }
         until("file of b") { slicers.last().openUri == "file:///b.m4b" }
         settle()
@@ -228,7 +217,7 @@ internal class BookLoadingTest : PlayerTest() {
         val seen = recordStatus()
         for (source in listOf(AudioSource.Generated, AudioSource.Audiobook)) {
             val lookUp = gate().also { audiobooks.slow["a"] = it }
-            controller.setAudioSource(source)
+            controller.setAudioSource("a", source)
             settle()
             lookUp.complete(Unit)
             until("$source") { state.source == source }
@@ -246,7 +235,7 @@ internal class BookLoadingTest : PlayerTest() {
         open("a", 10)
         controller.play()
         val endCall = beginCall()
-        controller.setAudioSource(AudioSource.Generated)
+        controller.setAudioSource("a", AudioSource.Generated)
         until("speech") { state.source == AudioSource.Generated }
         settle()
         assertTrue("the call goes on", player.playWhenReady && state.isInterrupted)
@@ -258,10 +247,10 @@ internal class BookLoadingTest : PlayerTest() {
     fun `speech instead of the audiobook stops the reading when there is no voice`() {
         open("a", 10)
         controller.play()
-        controller.setAudioSource(AudioSource.Generated)
+        controller.setAudioSource("a", AudioSource.Generated)
         until("speech") { state.source == AudioSource.Generated }
         assertEquals(false to PlaybackStatus.VoiceMissing, player.playWhenReady to state.status)
-        controller.setAudioSource(AudioSource.Audiobook)
+        controller.setAudioSource("a", AudioSource.Audiobook)
         until("audiobook") { state.source == AudioSource.Audiobook }
         assertEquals("a file needs no voice", PlaybackStatus.Paused, state.status)
     }
@@ -272,7 +261,7 @@ internal class BookLoadingTest : PlayerTest() {
         open("a", 10)
         controller.play()
         audiobooks.missing += "a"
-        controller.setAudioSource(AudioSource.Audiobook)
+        controller.setAudioSource("a", AudioSource.Audiobook)
         until("audiobook") { state.source == AudioSource.Audiobook }
         assertEquals(false to PlaybackStatus.Paused, player.playWhenReady to state.status)
         assertTrue(state.audiobookMissing)
@@ -283,7 +272,7 @@ internal class BookLoadingTest : PlayerTest() {
         open("a", 10)
         controller.play()
         library.slow["a"] = failure()
-        controller.setAudioSource(AudioSource.Generated)
+        controller.setAudioSource("a", AudioSource.Generated)
         settle()
         assertHeard("a", 10)
         assertTrue(player.playWhenReady)
@@ -305,13 +294,13 @@ internal class BookLoadingTest : PlayerTest() {
         open("a", 10)
         controller.play()
         assertFalse("a file", isHeld())
-        controller.setAudioSource(AudioSource.Generated)
+        controller.setAudioSource("a", AudioSource.Generated)
         until("speech") { state.source == AudioSource.Generated }
         assertTrue("speech", isHeld())
-        controller.setAudioSource(AudioSource.Audiobook)
+        controller.setAudioSource("a", AudioSource.Audiobook)
         until("a file") { state.source == AudioSource.Audiobook }
         assertFalse("a file again", isHeld())
-        controller.open(book("b"), 20, play = true)
+        listenTo("b", 20)
         until("book b") { state.documentId == "b" }
         assertTrue("another book", isHeld())
         controller.pause()
@@ -323,7 +312,7 @@ internal class BookLoadingTest : PlayerTest() {
         useVoice("a")
         open("a", 10)
         val lookUp = gate().also { audiobooks.slow["a"] = it }
-        controller.setAudioSource(AudioSource.Audiobook)
+        controller.setAudioSource("a", AudioSource.Audiobook)
         settle()
         controller.retitle("a", "Another name")
         lookUp.complete(Unit)
@@ -400,9 +389,10 @@ internal class BookLoadingTest : PlayerTest() {
     fun `what is chosen while a book loads counts for it`() {
         useVoice("b")
         library.footnotes["b"] = setOf(20)
+        library.places["b"] = BookPlace(20, null)
         settings.update { it.copy(readAloud = withFootnotes) }
         val order = gate().also { library.slow["b"] = it }
-        controller.open(book("b"), 20, play = false)
+        look("b")
         settle()
         choose(ReadAloud())
         order.complete(Unit)
@@ -444,7 +434,7 @@ internal class BookLoadingTest : PlayerTest() {
             passTime(20)
             library.textsRead.get() == 1
         }
-        open("b", 20)
+        listenTo("b", 20)
         order.complete(Unit)
         settle()
         assertHeard("b", 20)

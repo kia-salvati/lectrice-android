@@ -246,7 +246,7 @@ internal class TakeoverTest : PlayerTest() {
         look("c")
         until("book c") { state.documentId == "c" }
         assertTrue("also when one is only opened", state.sleep is SleepTimer.Minutes)
-        controller.stop()
+        stop()
         assertEquals("its book is removed", SleepTimer.Off, state.sleep)
     }
 

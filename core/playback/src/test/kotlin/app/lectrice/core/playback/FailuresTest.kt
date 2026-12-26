@@ -99,7 +99,7 @@ internal class FailuresTest : PlayerTest() {
     }
 
     private fun again() {
-        controller.stop()
+        stop()
         settle()
         mendSound()
         failures.clear()

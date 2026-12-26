@@ -149,9 +149,6 @@ interface PlaybackController {
 
     val notices: SharedFlow<PlaybackNotice>
 
-    /** Makes [document] the current book at [sentenceId] (paused unless [play]). */
-    fun open(document: Document, sentenceId: Int?, play: Boolean)
-
     /**
      * A book is opened. True: it is the heard one now, paused at its place. False: somebody listens to another one, so this one is only shown, and
      * its text isn't asked for. [document] is the caller's own loading of it. A caller who is cancelled takes the wish back.
@@ -224,15 +221,9 @@ interface PlaybackController {
 
     fun setSleepTimer(timer: SleepTimer)
 
-    /** File 23: the current book plays from its audiobook file or from speech made on the phone. */
-    fun setAudioSource(source: AudioSource)
-
-    /** The same for any book. For one that isn't heard now it counts as soon as it is. */
+    /** File 23: the book plays from its audiobook file or from speech made on the phone. If it isn't heard now, that counts as soon as it is. */
     fun setAudioSource(documentId: String, source: AudioSource)
 
     /** The book has another name now: the lock screen and the notification show it at once. Nothing for a book that isn't open. */
     fun retitle(documentId: String, title: String)
-
-    /** Stops and forgets the current book, and the one that is on its way. */
-    fun stop()
 }

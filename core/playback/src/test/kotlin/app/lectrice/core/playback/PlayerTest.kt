@@ -9,6 +9,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import app.lectrice.core.data.ModelSpec
 import app.lectrice.core.model.AudioSource
+import app.lectrice.core.model.BookPlace
 import app.lectrice.core.model.Document
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
@@ -21,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -102,9 +104,17 @@ internal abstract class PlayerTest {
         controller.modelChanged()
     }
 
+    /** Somebody opens the book that was left there. It is the heard one then, as nobody listens to another. */
     protected fun open(id: String, sentenceId: Int) {
-        controller.open(book(id), sentenceId, play = false)
+        library.places[id] = BookPlace(sentenceId, null)
+        look(id)
         until("book $id") { state.documentId == id }
+    }
+
+    /** The heard book goes, as when it is removed. */
+    protected fun stop() {
+        state.documentId?.let { id -> scope.launch(Dispatchers.Main) { controller.stopFor(id) } }
+        until("no book") { state.documentId == null }
     }
 
     /** The state, the player and the session's titles say the same. */

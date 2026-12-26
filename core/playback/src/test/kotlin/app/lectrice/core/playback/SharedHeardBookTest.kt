@@ -10,7 +10,7 @@ internal class SharedHeardBookTest : PlayerTest() {
     @Test
     fun `which book is heard, and which one waits`() {
         for (case in sharedCases("heard-book.json").cases()) {
-            controller.stop()
+            stop()
             controller.forgetWaiting()
             settle()
             library.places.clear()

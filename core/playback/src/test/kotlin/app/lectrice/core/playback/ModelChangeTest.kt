@@ -296,6 +296,7 @@ internal class ModelChangeTest : PlayerTest() {
     fun `it changes nothing about a book that was opened meanwhile`() {
         hearHalfOfSentence10()
         val model = changeSlowly()
+        controller.pause()
         open("b", 20)
         model.complete(Unit)
         settle()

@@ -192,15 +192,6 @@ class Media3PlaybackController(
 
     // ---- PlaybackController -------------------------------------------------------------------------------------
 
-    override fun open(document: Document, sentenceId: Int?, play: Boolean) = onMain {
-        val heard = this.document
-        if (heard != null && heard.id != document.id && !play) {
-            waits.forget()
-            pauseNow()
-        }
-        startOpening(Opening(document.id, Opening.Wish.Open, play, place = sentenceId?.let { BookPlace(it, document.listenedAtMs) })) { document }
-    }
-
     override suspend fun look(documentId: String, document: suspend () -> Document): Boolean = withContext(Dispatchers.Main.immediate) {
         val before = opening
         when {
@@ -295,7 +286,7 @@ class Media3PlaybackController(
 
     private suspend fun bringIn(next: Opening, document: suspend () -> Document) {
         val text = textOrNull(document) ?: return
-        val place = next.place ?: positions.newest(text)
+        val place = positions.newest(text)
         val loaded = load(text)
         endIfReplaced()
         if (next.isTextOld) {
@@ -312,9 +303,8 @@ class Media3PlaybackController(
         opening = null
         keepBefore(next)
         // Not every place of the heard book is written.
-        val start = if (next.place == null && this.document?.id == next.documentId) here() else place
-        // Play can have been pressed since, on the lock screen for instance.
-        putIn(opened, loaded, start, next.playsAfter(player.playWhenReady), next)
+        val start = if (this.document?.id == next.documentId) here() else place
+        putIn(opened, loaded, start, next.plays, next)
         if (next.isGoingBack) settings.update { it.copy(lastPlayedDocumentId = next.documentId) }
         if (next.isNoteOpen) waitForNote()
     }
@@ -538,8 +528,6 @@ class Media3PlaybackController(
         settings.setAudioSource(documentId, source)
         if (document?.id == documentId) startChange()
     }
-
-    override fun setAudioSource(source: AudioSource) = onMain { document?.let { setAudioSource(it.id, source) } }
 
     override fun play() = onMain {
         failures.forget()
@@ -778,11 +766,6 @@ class Media3PlaybackController(
         document = opened.copy(title = title)
         refreshMetadata()
         publish()
-    }
-
-    override fun stop() = onMain {
-        withdraw()
-        letGo()
     }
 
     override suspend fun stopFor(documentId: String) {

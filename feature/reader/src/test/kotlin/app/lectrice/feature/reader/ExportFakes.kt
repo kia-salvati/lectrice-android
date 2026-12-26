@@ -118,7 +118,6 @@ internal class FakePlayback(private val settings: FakeSettings = FakeSettings())
     override val state = MutableStateFlow(PlaybackState())
     override val waiting = MutableStateFlow<BookThatWaits?>(null)
     override val notices = MutableSharedFlow<PlaybackNotice>()
-    override fun open(document: Document, sentenceId: Int?, play: Boolean) = Unit
     override suspend fun look(documentId: String, document: suspend () -> Document) = false
     override fun listenTo(documentId: String, sentenceId: Int?, document: suspend () -> Document) = Unit
     override fun goBackToWaiting() = Unit
@@ -142,13 +141,11 @@ internal class FakePlayback(private val settings: FakeSettings = FakeSettings())
     override fun setVoice(voiceId: String) = Unit
     override fun setReadAloud(readAloud: ReadAloud) = Unit
     override fun setSleepTimer(timer: SleepTimer) = Unit
-    override fun setAudioSource(source: AudioSource) = Unit
     override fun setAudioSource(documentId: String, source: AudioSource) {
         settings.setAudioSource(documentId, source)
         state.update { if (it.documentId == documentId) it.copy(source = source) else it }
     }
     override fun retitle(documentId: String, title: String) = Unit
-    override fun stop() = Unit
 }
 
 internal class FakeSettings : SettingsStore {

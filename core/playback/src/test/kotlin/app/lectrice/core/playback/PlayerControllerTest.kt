@@ -63,7 +63,7 @@ internal class PlayerControllerTest : PlayerTest() {
     fun `the phone's own voice lets go of the audiobook file`() {
         open("a", 0)
         play()
-        controller.setAudioSource(AudioSource.Generated)
+        controller.setAudioSource("a", AudioSource.Generated)
         until("closed file") { slicers.single().openUri == null }
     }
 
@@ -72,9 +72,9 @@ internal class PlayerControllerTest : PlayerTest() {
     @Test
     fun `a book that takes long to load doesn't come after the one that was opened last`() {
         val lookUp = lookUpSlowly("a")
-        controller.open(book("a"), 0, play = false)
+        look("a")
         settle()
-        controller.open(book("b"), 0, play = false)
+        look("b")
         settle()
         lookUp.complete(Unit)
         settle()
@@ -85,8 +85,8 @@ internal class PlayerControllerTest : PlayerTest() {
     @Test
     fun `of two books that load at the same time only the last one's audiobook stays open`() {
         val (lookUpOfA, lookUpOfB) = listOf("a", "b").map(::lookUpSlowly)
-        controller.open(book("a"), 0, play = false)
-        controller.open(book("b"), 0, play = false)
+        look("a")
+        look("b")
         settle()
         lookUpOfA.complete(Unit)
         settle()
@@ -97,12 +97,12 @@ internal class PlayerControllerTest : PlayerTest() {
     }
 
     @Test
-    fun `a book that was still loading doesn't come back after a stop`() {
+    fun `a book that was still loading doesn't come back after it was removed`() {
         open("a", 0)
         val lookUp = lookUpSlowly("a")
-        controller.setAudioSource(AudioSource.Audiobook)
+        controller.setAudioSource("a", AudioSource.Audiobook)
         settle()
-        controller.stop()
+        stop()
         lookUp.complete(Unit)
         settle()
         assertEquals(null, controller.state.value.documentId)

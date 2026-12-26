@@ -1,7 +1,5 @@
 package app.lectrice.core.playback
 
-import app.lectrice.core.model.BookPlace
-import app.lectrice.core.model.PlaybackController
 import kotlinx.coroutines.Job
 
 /** A book on its way into the player. Main thread. */
@@ -12,8 +10,6 @@ internal class Opening(
     var plays: Boolean,
     /** Pressed in its text; null: it goes on at its own place. */
     var sentenceId: Int? = null,
-    /** Its own place, when that is known already. */
-    val place: BookPlace? = null,
 ) {
     enum class Wish {
         /** Somebody opened it. */
@@ -25,9 +21,6 @@ internal class Opening(
 
         /** After the process was ended: the book that was played last. */
         BringBack,
-
-        /** [PlaybackController.open]. */
-        Open,
     }
 
     /** Its reader was left. */
@@ -56,7 +49,4 @@ internal class Opening(
     val isGoingBack: Boolean get() = wish == Wish.GoBack
 
     val isBroughtBack: Boolean get() = wish == Wish.BringBack
-
-    /** Until [PlaybackController.open] goes: play that is pressed anywhere meanwhile is meant for it. */
-    fun playsAfter(isPlayPressed: Boolean): Boolean = plays || (wish == Wish.Open && isPlayPressed)
 }

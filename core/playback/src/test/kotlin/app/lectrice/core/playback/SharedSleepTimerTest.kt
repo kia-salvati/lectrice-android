@@ -43,13 +43,13 @@ internal class SharedSleepTimerTest : PlayerTest() {
             listenTo("a", 10) { book("a", 0, 100) }
             arrive()
             check(case, "it took over") { hasChapters -> listenTo("b") { b(hasChapters) } }
-            controller.stop()
+            stop()
             settle()
 
             look("a") { book("a", 0, 100) }
             arrive()
             check(case, "it was opened after a pause") { hasChapters -> look("b") { b(hasChapters) } }
-            controller.stop()
+            stop()
             settle()
         }
     }

@@ -496,10 +496,10 @@ internal class TwoBooksTest : PlayerTest() {
         controller.pause()
         val lookUp = gate().also { audiobooks.slow["a"] = it }
         useVoice()
-        controller.setAudioSource(AudioSource.Generated)
-        controller.setAudioSource(AudioSource.Audiobook)
+        controller.setAudioSource("a", AudioSource.Generated)
+        controller.setAudioSource("a", AudioSource.Audiobook)
         settle()
-        controller.setAudioSource(AudioSource.Generated)
+        controller.setAudioSource("a", AudioSource.Generated)
         controller.onSwipedAway()
         lookUp.complete(Unit)
         settle()
