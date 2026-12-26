@@ -709,6 +709,7 @@ fun LectriceDialog(
 ) {
     val c = LectriceTheme.colors
     val shape = RoundedCornerShape(28.dp)
+    CoversScreen()
     Box(
         modifier
             .fillMaxWidth()

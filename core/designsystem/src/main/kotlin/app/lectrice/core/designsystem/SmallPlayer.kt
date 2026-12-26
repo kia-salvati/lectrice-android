@@ -1,6 +1,7 @@
 package app.lectrice.core.designsystem
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,6 +10,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,11 +23,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -67,13 +72,14 @@ fun SmallPlayer(
 ) {
     val c = LectriceTheme.colors
     val group = stringResource(R.string.player_group)
-    val end = if (isInLibrary) PillSizes.BESIDE_ROUND_BUTTON else PillSizes.SIDE
     // Android's bar at the side of a turned phone moves the round button, but not the reader's pill.
-    val bars = WindowInsets.navigationBars.only(if (isInLibrary) WindowInsetsSides.Bottom + WindowInsetsSides.End else WindowInsetsSides.Bottom)
+    val barAtTheSide = WindowInsets.navigationBars.asPaddingValues().calculateEndPadding(LocalLayoutDirection.current)
+    // From the library to another screen it grows as that comes in.
+    val end by animateDpAsState(if (isInLibrary) PillSizes.BESIDE_ROUND_BUTTON + barAtTheSide else PillSizes.SIDE, motionTween(LocalReducedMotion.current, SCREENS_MS), label = "smallPlayerEnd")
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
-            .windowInsetsPadding(bars)
+            .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
             .padding(start = PillSizes.SIDE, end = end, bottom = PillSizes.BOTTOM)
             .height(PillSizes.height())
             .clip(CircleShape)

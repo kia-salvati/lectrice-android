@@ -25,6 +25,9 @@ fun rememberReducedMotion(): Boolean {
 const val FADE_MS = 150
 const val HIGHLIGHT_MS = 120
 
+/** From one screen to the next. */
+const val SCREENS_MS = 220
+
 /** The default spring (README §4.1), or a snap under reduced motion. */
 fun <T> motionSpring(reduced: Boolean): AnimationSpec<T> =
     if (reduced) snap() else spring(dampingRatio = SPRING_DAMPING, stiffness = Spring.StiffnessMediumLow)

@@ -88,6 +88,7 @@ fun BottomSheet(
     val scope = rememberCoroutineScope()
     val state = remember { AnchoredDraggableState(initialValue = SheetDetent.Hidden) }
     val snapSpec = remember(reduced) { motionSpring<Float>(reduced) }
+    CoversScreen()
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val keyboard = if (aboveKeyboard) WindowInsets.ime.getBottom(LocalDensity.current) else 0
