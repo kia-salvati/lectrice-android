@@ -20,6 +20,7 @@ import app.lectrice.core.model.Paper
 import app.lectrice.core.model.TextSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -30,12 +31,12 @@ import java.lang.reflect.Proxy
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w800dp-h800dp-mdpi")
 class ReaderFramesTest {
+    @get:Rule internal val frames = DrawnFrames()
     private val book = testBook(3_000)
     private var state by mutableStateOf(ReaderUiState(ReaderContent.Ready("The Invented Book", book, emptyList(), pageCount = 1_000, pageLabels = emptyMap())))
     private var window by mutableStateOf(UPRIGHT)
     private var fontScale by mutableStateOf(1f)
     private var isAway by mutableStateOf(false)
-    private val frames = DrawnFrames()
     private val actions = object : ReaderActions by nothingAsked<ReaderActions>() {
         override fun setTextSize(size: TextSize) {
             state = state.copy(textSize = size)

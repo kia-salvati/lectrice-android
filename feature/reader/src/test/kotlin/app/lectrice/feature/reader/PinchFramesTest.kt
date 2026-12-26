@@ -18,6 +18,7 @@ import app.lectrice.core.model.Spacing
 import app.lectrice.core.model.TextSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -28,6 +29,7 @@ import kotlin.math.roundToInt
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w412dp-h800dp-mdpi")
 class PinchFramesTest {
+    @get:Rule internal val frames = DrawnFrames()
     private var size by mutableStateOf(TextSize.L)
     private var look by mutableStateOf(PageLook())
 
@@ -35,7 +37,6 @@ class PinchFramesTest {
         private val layouts = ReaderLayouts()
         private val keeper = LineKeeper(list, layouts)
         private val pinch = PinchSize({ size }, { size = it }, keeper::lineAt)
-        val frames = DrawnFrames()
 
         init {
             frames.show {
@@ -103,12 +104,12 @@ class PinchFramesTest {
     fun `at the beginning and at the end of the book`() {
         for (list in listOf(LazyListState(), LazyListState(firstVisibleItemIndex = 19))) {
             size = TextSize.L
-            val page = Page(list)
+            Page(list)
             for (to in listOf(TextSize.Largest, TextSize.S, TextSize.L)) {
-                val before = page.frames.now
-                val frames = page.frames.during { size = to }.filter { it != before }
-                assertEquals("$to: $frames", 1, frames.size)
-                assertTrue("nothing is empty", frames.single().first().lines.values.first() <= 0 && frames.single().last().lines.values.last() > 600)
+                val before = frames.now
+                val new = frames.during { size = to }.filter { it != before }
+                assertEquals("$to: $new", 1, new.size)
+                assertTrue("nothing is empty", new.single().first().lines.values.first() <= 0 && new.single().last().lines.values.last() > 600)
             }
         }
     }

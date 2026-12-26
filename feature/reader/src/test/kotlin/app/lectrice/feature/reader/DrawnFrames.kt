@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.TextLayoutResult
 import org.junit.Assert.assertEquals
+import org.junit.rules.ExternalResource
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowChoreographer
@@ -40,12 +41,12 @@ internal data class DrawnParagraph(
  * Every frame that is drawn, with the app's own clock: Compose's test rule runs effects at other moments, and between two frames the text
  * can stand where nobody sees it. The places are asked from Compose, not from what the app notes about them.
  */
-internal class DrawnFrames {
+internal class DrawnFrames : ExternalResource() {
     private lateinit var root: RootForTest
+    private lateinit var activity: ComponentActivity
     private val drawn = mutableListOf<List<DrawnParagraph>>()
-    private val activity: ComponentActivity
 
-    init {
+    override fun before() {
         // Without it Robolectric lays out and never draws.
         ShadowView.setUseRealDrawTraversals(true)
         // A frame comes when its time has come. Else each one moves the clock on, and an animation is over at once.
@@ -53,6 +54,12 @@ internal class DrawnFrames {
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(FRAME_MS))
         latest = this
         activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+    }
+
+    /** A test that failed in the middle leaves work in the queue. Compose would wait for it in every test after that, and draw nothing. */
+    override fun after() {
+        latest = null
+        during { activity.setContent { } }
     }
 
     val now: List<DrawnParagraph>
@@ -102,7 +109,7 @@ internal class DrawnFrames {
         const val SECOND_UP = MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
 
         private const val FRAME_MS = 16L
-        private val PARAGRAPH =Regex("^Paragraph (\\d+)")
+        private val PARAGRAPH = Regex("^Paragraph (\\d+)")
         private var latest: DrawnFrames? = null
 
         // Robolectric doesn't take a listener back, so there is one for all tests.
