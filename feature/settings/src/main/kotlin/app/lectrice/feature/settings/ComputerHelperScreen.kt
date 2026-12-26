@@ -77,6 +77,8 @@ import app.lectrice.core.designsystem.LectriceIcons
 import app.lectrice.core.designsystem.LectriceTextButton
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.ListRow
+import app.lectrice.core.designsystem.LocalBottomRoom
+import app.lectrice.core.designsystem.PageEnd
 import app.lectrice.core.designsystem.PrimaryButton
 import app.lectrice.core.designsystem.SectionHeader
 import app.lectrice.core.designsystem.SheetBottomSpacer
@@ -187,7 +189,7 @@ private fun HelperPage(
                 LectriceIcon(LectriceIcons.Info, null, tint = c.fg2, size = LectriceTheme.size.icon)
                 Text(stringResource(R.string.helper_help), Modifier.weight(1f), style = LectriceTheme.type.bodyS, color = c.fg2)
             }
-            Spacer(Modifier.navigationBarsPadding().height(48.dp))
+            PageEnd()
         }
 
         helper.computers.firstOrNull { it.peerId == renameFor }?.let { computer ->
@@ -351,11 +353,16 @@ private fun PairPage(title: String, onBack: () -> Unit, foot: (@Composable () ->
         TopBar(title, onBack, stringResource(R.string.common_back))
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
             body()
-            Spacer(if (foot == null) Modifier.navigationBarsPadding().height(LectriceTheme.space.xl) else Modifier.height(LectriceTheme.space.l))
+            if (foot == null) PageEnd(air = LectriceTheme.space.xl) else Spacer(Modifier.height(LectriceTheme.space.l))
         }
-        if (foot != null) Box(Modifier.navigationBarsPadding().padding(LectriceTheme.space.l)) { foot() }
+        if (foot != null) PinnedButton(foot)
     }
 }
+
+/** Under the part of a page that scrolls, above Android's own bar and the small player. */
+@Composable
+private fun PinnedButton(button: @Composable () -> Unit) =
+    Box(Modifier.navigationBarsPadding().padding(bottom = LocalBottomRoom.current).padding(LectriceTheme.space.l)) { button() }
 
 @Composable
 private fun PairListPage(
@@ -593,7 +600,7 @@ private fun DonePage(step: PairStep.Done, enabled: Boolean, actions: ComputerHel
             }
             SwitchRow(stringResource(R.string.helper_switch), enabled, actions::setEnabled)
         }
-        Box(Modifier.navigationBarsPadding().padding(LectriceTheme.space.l)) { PrimaryButton(stringResource(R.string.pair_done), actions::finishPairing) }
+        PinnedButton { PrimaryButton(stringResource(R.string.pair_done), actions::finishPairing) }
     }
 }
 

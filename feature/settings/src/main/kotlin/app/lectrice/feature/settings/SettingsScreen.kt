@@ -5,10 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -41,6 +38,7 @@ import app.lectrice.core.designsystem.LectriceIcon
 import app.lectrice.core.designsystem.LectriceIcons
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.ListRow
+import app.lectrice.core.designsystem.PageEnd
 import app.lectrice.core.designsystem.PageLookControls
 import app.lectrice.core.designsystem.RadioMark
 import app.lectrice.core.designsystem.ReadingSample
@@ -119,7 +117,7 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, onBack: () 
             )
             ListRow(stringResource(R.string.settings_licenses), onClick = actions::openLicenses, trailing = { ChevronRight() })
             ListRow(stringResource(R.string.settings_source), onClick = actions::openSourceCode, trailing = { ChevronRight() })
-            Spacer(Modifier.navigationBarsPadding().height(48.dp))
+            PageEnd()
         }
         StatusBarScrim(Modifier.align(Alignment.TopCenter))
         when (sheet) {

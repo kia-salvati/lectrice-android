@@ -13,11 +13,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -76,6 +79,7 @@ import app.lectrice.core.designsystem.LectriceTextButton
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.LinearProgress
 import app.lectrice.core.designsystem.ListRow
+import app.lectrice.core.designsystem.LocalBottomRoom
 import app.lectrice.core.designsystem.NameDialog
 import app.lectrice.core.designsystem.PlaceholderBlock
 import app.lectrice.core.designsystem.PlayButton
@@ -183,7 +187,8 @@ private fun LibraryList(state: LibraryUiState, actions: LibraryActions) {
             .collect { (last, total) -> if (last != null && last >= total - 1 - LOAD_MORE_AHEAD) actions.loadMore() }
     }
     val stacked = LocalDensity.current.fontScale >= STACK_FONT_SCALE
-    LazyColumn(state = listState, contentPadding = PaddingValues(bottom = LIST_BOTTOM_SPACE), modifier = Modifier.fillMaxSize()) {
+    val bottomSpace = maxOf(LIST_BOTTOM_SPACE, WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + LocalBottomRoom.current)
+    LazyColumn(state = listState, contentPadding = PaddingValues(bottom = bottomSpace), modifier = Modifier.fillMaxSize()) {
         item("header") { LibraryHeader(actions::openSettings) }
         if (state.listFailed) {
             item("listFailed") {
@@ -428,7 +433,7 @@ private fun ImportMenu(onPdf: () -> Unit, onAudiobook: () -> Unit, modifier: Mod
     LectriceCard(
         modifier
             .navigationBarsPadding()
-            .padding(start = LectriceTheme.space.l, end = LectriceTheme.space.l, bottom = MENU_ABOVE_FAB)
+            .padding(start = LectriceTheme.space.l, end = LectriceTheme.space.l, bottom = maxOf(ABOVE_FAB, LocalBottomRoom.current))
             .widthIn(max = MENU_MAX_WIDTH),
         radius = 12.dp,
         padding = 0.dp,
@@ -465,7 +470,7 @@ private fun LibrarySnackbarHost(snackbar: LibrarySnackbar, actions: LibraryActio
     }
     LectriceSnackbar(
         text,
-        modifier.navigationBarsPadding().padding(start = LectriceTheme.space.l, end = LectriceTheme.space.l, bottom = SNACK_ABOVE_FAB),
+        modifier.navigationBarsPadding().padding(start = LectriceTheme.space.l, end = LectriceTheme.space.l, bottom = maxOf(ABOVE_FAB, LocalBottomRoom.current)),
         actionLabel = action?.first,
         onAction = action?.second,
     )
@@ -642,6 +647,6 @@ private val LIST_BOTTOM_SPACE = 120.dp
 private val IMPORT_BAR_WIDTH = 160.dp
 private val EMPTY_TEXT_WIDTH = 320.dp
 private val ACCENT_BAR = 3.dp
-private val SNACK_ABOVE_FAB = 80.dp
-private val MENU_ABOVE_FAB = 80.dp
+/** Where the menu and the messages stand: above the round button and the small player beside it. */
+private val ABOVE_FAB = 80.dp
 private val MENU_MAX_WIDTH = 280.dp

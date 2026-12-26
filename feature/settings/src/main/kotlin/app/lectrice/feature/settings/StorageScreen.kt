@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,6 +51,8 @@ import app.lectrice.core.designsystem.LectriceTextButton
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.LinearProgress
 import app.lectrice.core.designsystem.ListRow
+import app.lectrice.core.designsystem.LocalBottomRoom
+import app.lectrice.core.designsystem.PageEnd
 import app.lectrice.core.designsystem.SectionHeader
 import app.lectrice.core.designsystem.SheetBottomSpacer
 import app.lectrice.core.designsystem.StatusBarScrim
@@ -145,7 +146,7 @@ fun StorageScreen(state: StorageUiState, actions: StorageActions, onBack: () -> 
             SectionHeader(stringResource(R.string.storage_phone))
             ListRow(stringResource(R.string.storage_free_up_phone), onClick = actions::openPhoneStorage, trailing = { ChevronRight() })
             ListRow(stringResource(R.string.storage_delete_all), titleColor = c.errFg, onClick = actions::askDeleteAll)
-            Spacer(Modifier.navigationBarsPadding().height(48.dp))
+            PageEnd()
         }
         StatusBarScrim(Modifier.align(Alignment.TopCenter))
 
@@ -154,7 +155,7 @@ fun StorageScreen(state: StorageUiState, actions: StorageActions, onBack: () -> 
                 delay(SNACK_MS)
                 actions.messageShown()
             }
-            LectriceSnackbar(message, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp))
+            LectriceSnackbar(message, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = LocalBottomRoom.current).padding(16.dp))
         }
         state.books.firstOrNull { it.documentId == bookSheetId }?.let { book ->
             StorageBookSheet(book, onClear = { actions.clearBookAudio(book.documentId); bookSheetId = null }, onRemove = { removeBookId = book.documentId }, onDismiss = { bookSheetId = null })

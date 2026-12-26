@@ -4,10 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -27,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import app.lectrice.core.designsystem.ChevronRight
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.ListRow
+import app.lectrice.core.designsystem.PageEnd
 import app.lectrice.core.designsystem.StatusBarScrim
 import app.lectrice.core.designsystem.Text
 import app.lectrice.core.designsystem.TopBar
@@ -51,7 +49,7 @@ fun LicensesScreen(onBack: () -> Unit) {
             Licenses.components.forEachIndexed { index, component ->
                 ListRow(component.name, subtitle = component.license, onClick = { openIndex = index }, trailing = { ChevronRight() })
             }
-            Spacer(Modifier.navigationBarsPadding().height(48.dp))
+            PageEnd()
         }
         StatusBarScrim(Modifier.align(Alignment.TopCenter))
     }
@@ -74,7 +72,7 @@ private fun LicenseTextScreen(component: LicensedComponent, onBack: () -> Unit) 
                 Text(component.license, Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), style = LectriceTheme.type.bodyS, color = c.fg2)
             }
             items(paragraphs) { paragraph -> Text(paragraph, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = LectriceTheme.type.bodyS) }
-            item { Spacer(Modifier.navigationBarsPadding().height(32.dp)) }
+            item { PageEnd(air = 32.dp) }
         }
         StatusBarScrim(Modifier.align(Alignment.TopCenter))
     }

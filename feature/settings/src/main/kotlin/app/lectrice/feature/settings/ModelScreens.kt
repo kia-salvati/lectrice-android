@@ -9,10 +9,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,6 +39,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.lectrice.core.designsystem.BesideOrStacked
@@ -57,6 +56,8 @@ import app.lectrice.core.designsystem.LectriceIcons
 import app.lectrice.core.designsystem.LectriceTextButton
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.LinearProgress
+import app.lectrice.core.designsystem.LocalBottomRoom
+import app.lectrice.core.designsystem.PageEnd
 import app.lectrice.core.designsystem.PlayButton
 import app.lectrice.core.designsystem.PrimaryButton
 import app.lectrice.core.designsystem.MobileDataDialog
@@ -107,15 +108,19 @@ private fun WelcomePoint(icon: androidx.compose.ui.graphics.vector.ImageVector, 
     }
 }
 
-/** The `.bottom` stack: 16 dp gutters, 8 dp gaps, 16 dp above the gesture inset. */
+/** The `.bottom` stack: 16 dp gutters, 8 dp gaps, 16 dp above the gesture inset or the small player. */
 @Composable
 private fun BottomButtons(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        modifier.fillMaxWidth().background(LectriceTheme.colors.bg).navigationBarsPadding().padding(start = LectriceTheme.space.l, end = LectriceTheme.space.l, bottom = LectriceTheme.space.l),
+        modifier.fillMaxWidth().background(LectriceTheme.colors.bg).navigationBarsPadding().padding(start = LectriceTheme.space.l, end = LectriceTheme.space.l, bottom = LectriceTheme.space.l + LocalBottomRoom.current),
         verticalArrangement = Arrangement.spacedBy(LectriceTheme.space.s),
         content = content,
     )
 }
+
+/** What the page behind [BottomButtons] of [heightPx] needs at its end. They grow with the letters, the import line and the small player, and must never cover its last line. */
+@Composable
+private fun roomForButtons(heightPx: Int, least: Dp): Dp = maxOf(least, with(LocalDensity.current) { heightPx.toDp() } + LectriceTheme.space.l)
 
 // ===== S2 =====
 
@@ -123,11 +128,9 @@ private fun BottomButtons(modifier: Modifier = Modifier, content: @Composable Co
 fun ChooseModelScreen(state: ModelSetupUiState, actions: ModelSetupActions, onImportFile: () -> Unit, onBack: () -> Unit) {
     val c = LectriceTheme.colors
     val selected = state.cards.firstOrNull { it.id == state.selectedId }
-    // The stack grows with the import line and the font size, and must never cover the last card.
-    var bottomStackPx by remember { mutableIntStateOf(0) }
-    val bottomSpace = maxOf(CHOOSE_BOTTOM_SPACE, with(LocalDensity.current) { bottomStackPx.toDp() } + LectriceTheme.space.l)
+    var buttonsPx by remember { mutableIntStateOf(0) }
     Box(Modifier.fillMaxSize().background(c.bg)) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(bottom = bottomSpace)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(bottom = roomForButtons(buttonsPx, CHOOSE_BOTTOM_SPACE))) {
             Box(Modifier.padding(start = LectriceTheme.space.xs, top = LectriceTheme.space.xs)) { LectriceIconButton(LectriceIcons.ArrowBack, stringResource(R.string.common_back), onBack) }
             Column(Modifier.padding(horizontal = LectriceTheme.space.l)) {
                 Text(stringResource(R.string.choose_title), Modifier.padding(top = LectriceTheme.space.l).semantics { heading() }, style = LectriceTheme.type.titleL)
@@ -140,7 +143,7 @@ fun ChooseModelScreen(state: ModelSetupUiState, actions: ModelSetupActions, onIm
                 HintLine(LectriceIcons.Wifi, stringResource(R.string.choose_wifi), Modifier.padding(top = LectriceTheme.space.xs))
             }
         }
-        BottomButtons(Modifier.align(Alignment.BottomCenter).onSizeChanged { bottomStackPx = it.height }) {
+        BottomButtons(Modifier.align(Alignment.BottomCenter).onSizeChanged { buttonsPx = it.height }) {
             PrimaryButton(
                 text = selected?.let { stringResource(R.string.choose_download, Sizes.format(it.downloadBytes)) } ?: stringResource(R.string.choose_disabled),
                 onClick = { selected?.let { actions.download(it.id) } },
@@ -287,8 +290,9 @@ fun DownloadScreen(state: ModelSetupUiState, actions: ModelSetupActions, onOpenP
 @Composable
 private fun DownloadingView(download: DownloadUi?, actions: ModelSetupActions, onOpenPdf: () -> Unit) {
     val c = LectriceTheme.colors
+    var buttonsPx by remember { mutableIntStateOf(0) }
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(start = LectriceTheme.space.l, top = DOWNLOAD_TOP, end = LectriceTheme.space.l, bottom = DOWNLOAD_BOTTOM_SPACE)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(start = LectriceTheme.space.l, top = DOWNLOAD_TOP, end = LectriceTheme.space.l, bottom = roomForButtons(buttonsPx, DOWNLOAD_BOTTOM_SPACE))) {
             Text(stringResource(R.string.download_title), Modifier.semantics { heading() }, style = LectriceTheme.type.titleL)
             download?.let { Text(it.modelTitle, Modifier.padding(top = LectriceTheme.space.s), style = LectriceTheme.type.body, color = c.fg2) }
             val installing = download?.installing == true
@@ -305,7 +309,7 @@ private fun DownloadingView(download: DownloadUi?, actions: ModelSetupActions, o
             // Only while it really goes on by itself: not under "stopped" or "Paused".
             if (download == null || (download.error == null && !download.paused)) InfoCard(stringResource(R.string.download_reassure), Modifier.padding(top = LectriceTheme.space.xl))
         }
-        BottomButtons(Modifier.align(Alignment.BottomCenter)) {
+        BottomButtons(Modifier.align(Alignment.BottomCenter).onSizeChanged { buttonsPx = it.height }) {
             LectriceTextButton(stringResource(R.string.download_meanwhile), onOpenPdf, Modifier.align(Alignment.CenterHorizontally))
             Row(horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.s), verticalAlignment = Alignment.CenterVertically) {
                 when {
@@ -335,8 +339,9 @@ private fun DownloadBanner(download: DownloadUi, modifier: Modifier) {
 private fun ReadyView(state: ModelSetupUiState, actions: ModelSetupActions, onOpenPdf: () -> Unit, onLibrary: () -> Unit) {
     val c = LectriceTheme.colors
     DisposableEffect(Unit) { onDispose(actions::stopSample) }
+    var buttonsPx by remember { mutableIntStateOf(0) }
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(start = LectriceTheme.space.l, top = WELCOME_TOP, end = LectriceTheme.space.l, bottom = BOTTOM_BUTTONS_SPACE)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(start = LectriceTheme.space.l, top = WELCOME_TOP, end = LectriceTheme.space.l, bottom = roomForButtons(buttonsPx, BOTTOM_BUTTONS_SPACE))) {
             LectriceIcon(LectriceIcons.CheckCircle, null, tint = c.okFg, size = 48.dp)
             Text(stringResource(R.string.ready_title), Modifier.padding(top = LectriceTheme.space.l).semantics { heading() }, style = LectriceTheme.type.titleL)
             state.readyModel?.let { Text(it, Modifier.padding(top = LectriceTheme.space.s), style = LectriceTheme.type.body, color = c.fg2) }
@@ -357,7 +362,7 @@ private fun ReadyView(state: ModelSetupUiState, actions: ModelSetupActions, onOp
             }
             if (state.slowPhone) Text(stringResource(R.string.ready_slow), Modifier.padding(top = LectriceTheme.space.l), style = LectriceTheme.type.bodyS, color = c.fg2)
         }
-        BottomButtons(Modifier.align(Alignment.BottomCenter)) {
+        BottomButtons(Modifier.align(Alignment.BottomCenter).onSizeChanged { buttonsPx = it.height }) {
             PrimaryButton(stringResource(R.string.ready_open), onOpenPdf)
             LectriceTextButton(stringResource(R.string.ready_library), onLibrary, Modifier.align(Alignment.CenterHorizontally))
         }
@@ -378,7 +383,7 @@ fun ModelPageScreen(state: ModelSetupUiState, actions: ModelSetupActions, onImpo
                 }
             }
             ImportFromFile(state, onImportFile, actions::cancelImport, Modifier.padding(start = LectriceTheme.space.l, top = LectriceTheme.space.m, end = LectriceTheme.space.l))
-            Spacer(Modifier.navigationBarsPadding().height(48.dp))
+            PageEnd()
         }
         StatusBarScrim(Modifier.align(Alignment.TopCenter))
         state.dialog?.let { SetupDialogView(it, actions) }
