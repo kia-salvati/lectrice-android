@@ -55,7 +55,9 @@ import app.lectrice.core.model.suspendRunCatching
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -260,6 +262,7 @@ class Media3PlaybackController(
         }
         val place = next.place ?: positions.newest(opened)
         val loaded = load(opened)
+        endIfReplaced()
         if (loaded == null) {
             if (next.plays || next.isGoingBack) mutableNotices.tryEmit(PlaybackNotice.NotOpened(opened.title))
             return
@@ -316,11 +319,15 @@ class Media3PlaybackController(
                 return@launch
             }
             suspendRunCatching { core.call("stop_read_ahead") { it.stopReadAhead(heard.id) } }
+            endIfReplaced()
             val current = mutable.value.currentSentenceId?.let { loaded.order.resolvePlayable(it) ?: loaded.order.lastSentenceId }
             // It can have another name by now.
             putIn(document ?: heard, loaded, current?.let { BookPlace(it, memory.heardAtMs) }, plays = player.playWhenReady)
         }
     }
+
+    /** A call that fails just when it is cancelled tells only its error. Without this, what was replaced or withdrawn would go on after it. */
+    private suspend fun endIfReplaced() = currentCoroutineContext().ensureActive()
 
     /** Null: the book can't be played. */
     private suspend fun load(opened: Document): LoadedBook? {

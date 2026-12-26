@@ -106,6 +106,26 @@ internal class BookLoadingTest : PlayerTest() {
         assertEquals("it counts the next time", AudioSource.Audiobook, settings.sources["a"])
     }
 
+    /** A call that fails ends with its error also when nobody wants its answer any more. */
+    @Test
+    fun `a change ends with its book also when the core fails just then`() {
+        useVoice()
+        open("a", 10)
+        val asked = CountDownLatch(1)
+        val answers = CountDownLatch(1)
+        speech.onCall = {
+            asked.countDown()
+            answers.await()
+        }
+        controller.setAudioSource(AudioSource.Generated)
+        until("a call") { asked.count == 0L }
+        open("b", 20)
+        answers.countDown()
+        settle()
+        assertHeard("b", 20)
+        assertEquals(AudioSource.Audiobook, state.source)
+    }
+
     /** After a media button Media3 puts a list in by itself, which it was given a moment before. */
     @Test
     fun `an item of the book before means nothing any more`() {

@@ -1,5 +1,7 @@
 package app.lectrice.core.playback
 
+import app.lectrice.core.model.ErrorName
+import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.PlaybackNotice
 import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.SleepTimer
@@ -320,6 +322,20 @@ internal class TakeoverTest : PlayerTest() {
             sentence != 10
         }
         assertEquals(listOf(PlaybackNotice.SentenceLeftOut), told)
+    }
+
+    /** The error is there already, and nobody has looked at it yet. */
+    @Test
+    fun `a book that is taken back just when it can't be loaded isn't told`() {
+        hearNotices()
+        play("a", 10)
+        val order = takeOver()
+        order.completeExceptionally(LectriceError(ErrorName.StorageFailed))
+        Thread.sleep(100)
+        controller.pause()
+        settle()
+        assertEquals(emptyList<PlaybackNotice>(), told)
+        assertHeard("a", 10)
     }
 
     /** The state is read on other threads, too: no moment may look as if nobody listened. */

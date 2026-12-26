@@ -178,11 +178,22 @@ internal class FakeSpeech(context: Context) : CoreEngine {
     /** What the core answers to everything. */
     @Volatile var error = ErrorName.Internal
 
+    /** What happens while the core is asked something, on the thread that asks. */
+    @Volatile var onCall: () -> Unit = {}
+
     @Volatile var isLoaded = false
         private set
 
     /** Without a folder for its data it fails before it looks for its library. */
-    val core = RustCore(object : ContextWrapper(context) { override fun getFilesDir(): File = throw LectriceError(error) }, debug = false)
+    val core = RustCore(
+        object : ContextWrapper(context) {
+            override fun getFilesDir(): File {
+                onCall()
+                throw LectriceError(error)
+            }
+        },
+        debug = false,
+    )
 
     fun install() {
         models.dir(ModelSpec.Fast).mkdirs()
