@@ -57,6 +57,7 @@ import app.lectrice.core.designsystem.SectionHeader
 import app.lectrice.core.designsystem.SheetBottomSpacer
 import app.lectrice.core.designsystem.StatusBarScrim
 import app.lectrice.core.designsystem.Text
+import app.lectrice.core.designsystem.canSayOwnMessage
 import app.lectrice.core.designsystem.TopBar
 import app.lectrice.core.model.Sizes
 import kotlinx.coroutines.delay
@@ -150,7 +151,8 @@ fun StorageScreen(state: StorageUiState, actions: StorageActions, onBack: () -> 
         }
         StatusBarScrim(Modifier.align(Alignment.TopCenter))
 
-        state.message?.let { message ->
+        val canSayOwn = canSayOwnMessage(state.message != null)
+        state.message?.takeIf { canSayOwn }?.let { message ->
             LaunchedEffect(message) {
                 delay(SNACK_MS)
                 actions.messageShown()

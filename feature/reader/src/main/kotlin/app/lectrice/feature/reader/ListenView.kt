@@ -96,6 +96,8 @@ import app.lectrice.core.designsystem.LectriceIconButton
 import app.lectrice.core.designsystem.LectriceIcons
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.LocalReducedMotion
+import app.lectrice.core.designsystem.LocalScreenMessages
+import app.lectrice.core.designsystem.MessagesStandHere
 import app.lectrice.core.designsystem.PillSizes
 import app.lectrice.core.designsystem.SheetBottomSpacer
 import app.lectrice.core.designsystem.SheetHeader
@@ -219,10 +221,13 @@ internal fun ListenView(
                     val back = state.back?.takeIf { it.isOffered }
                     // Over a sheet it is drawn there.
                     val message = state.bookmarkMessage?.takeIf { !isCovered }
+                    val isBarUsed = LocalScreenMessages.current?.isBarUsed == true
                     Box(Modifier.weight(1f).alpha(contentAlpha)) {
                         // The hint has the same place and comes back when the buttons are gone.
-                        Teleprompter(state, actions, Modifier.fillMaxSize(), hint = !state.listenHintSeen && back == null && message == null, onHintDone = handlers.onHintDone)
+                        Teleprompter(state, actions, Modifier.fillMaxSize(), hint = !state.listenHintSeen && back == null && message == null && !isBarUsed, onHintDone = handlers.onHintDone)
                         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = LectriceTheme.space.l).padding(bottom = LectriceTheme.space.s), verticalArrangement = Arrangement.spacedBy(LectriceTheme.space.s)) {
+                            // As it opens, this is all over the screen; until it stands they stay where they were.
+                            if (openProgress >= 1f) MessagesStandHere()
                             if (message != null) BookmarkMessageBar(message, handlers.bookmarkMessage, handlers.onMessageFocused, Modifier.align(Alignment.CenterHorizontally))
                             if (back != null) BackToPageChip(back.pageLabel, Modifier, onFocused = handlers.onBackFocused, onClick = actions::goBack)
                         }

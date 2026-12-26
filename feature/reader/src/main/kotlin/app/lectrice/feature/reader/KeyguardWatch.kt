@@ -8,9 +8,9 @@ import androidx.core.content.ContextCompat
 
 /**
  * Calls [onChange] when the screen goes on or off and when the user unlocks ([unlocked] = true), so the Listen view's
- * lock marks follow the keyguard instead of a value read once at resume (B3). Returns the unregister call.
+ * lock marks and the app's messages follow the keyguard instead of a value read once at resume (B3). Returns the unregister call.
  */
-internal fun watchKeyguard(context: Context, onChange: (unlocked: Boolean) -> Unit): () -> Unit {
+fun watchKeyguard(context: Context, onChange: (unlocked: Boolean) -> Unit): () -> Unit {
     val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = onChange(intent.action == Intent.ACTION_USER_PRESENT)
     }

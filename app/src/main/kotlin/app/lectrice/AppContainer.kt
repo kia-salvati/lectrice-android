@@ -112,6 +112,7 @@ class AppContainer(context: Context, debug: Boolean) {
     val backup by lazy { BackupWork(AndroidBackupRepository(appContext, core, BuildConfig.VERSION_NAME), settings, library, playback, imports.results, scope) }
     val transfer = PhoneTransfer(AndroidTransferRepository(appContext, core, BuildConfig.VERSION_NAME), library, settings, playback.state.map { it.status }, scope)
     val computerHelper = ComputerHelperHub(appContext, core, engine, media3.state, { settings.settings.value.readAhead.minutes }, scope)
+    val messages = MessageCenter(playback, computerHelper.notices, positions.problem, mainScope)
 
     /** Battery and heat feed the read-ahead governor (file 08 §3.3). Main thread. */
     fun start() {

@@ -14,10 +14,13 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -27,11 +30,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.LocalBottomRoom
 import app.lectrice.core.designsystem.LocalScreenCover
+import app.lectrice.core.designsystem.LocalScreenMessages
 import app.lectrice.core.designsystem.PillSizes
 import app.lectrice.core.designsystem.SCREENS_MS
 import app.lectrice.core.designsystem.ScreenCover
+import app.lectrice.core.designsystem.ScreenMessages
 import app.lectrice.core.designsystem.SmallPlayer
 import app.lectrice.core.designsystem.SmallPlayerActions
 import app.lectrice.core.model.PlaybackController
@@ -43,14 +49,17 @@ import app.lectrice.feature.reader.Stand
 import app.lectrice.feature.reader.standOf
 
 /**
- * The screens, one after the other, and above them the small player with the heard book. A screen learns through [LocalBottomRoom] what the player
- * takes of its bottom; the reader makes its own room and gets `isPlayerBelow` for that.
+ * The screens, one after the other, and above them the small player with the heard book and what the app has to say ([FrameMessages]). A screen
+ * learns through [LocalBottomRoom] what the player takes of its bottom; the reader makes its own room and gets `isPlayerBelow` for that.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AppFrame(screens: OpenScreens, playback: PlaybackController, content: @Composable (screen: Screen, isPlayerBelow: Boolean) -> Unit) {
+fun AppFrame(screens: OpenScreens, playback: PlaybackController, messages: MessageCenter, content: @Composable (screen: Screen, isPlayerBelow: Boolean) -> Unit) {
     val navigator = screens.navigator
     val playing = playback.state.collectAsStateWithLifecycle()
+    // Also while the app isn't seen: else a message from before would be drawn for a moment when it comes back, over the lock screen, too.
+    val message = messages.seen.collectAsState()
+    val messagesOf = remember { mutableStateMapOf<Screen, ScreenMessages>() }
     val cover = remember { ScreenCover() }
     val isKeyboardUp = WindowInsets.imeAnimationTarget.getBottom(LocalDensity.current) > 0
     val room = PillSizes.bottomRoom()
@@ -66,15 +75,26 @@ fun AppFrame(screens: OpenScreens, playback: PlaybackController, content: @Compo
             val isPlayerBelow by rememberIsPlayerOn(screen, navigator, playing)
             // The keyboard covers the player's place. Under a sheet the page stays as it is, also while something is typed there.
             val takesRoom = isPlayerBelow && screen !is Screen.Reader && (!isKeyboardUp || cover.isCovered)
-            CompositionLocalProvider(LocalScreenCover provides cover, LocalBottomRoom provides if (takesRoom) room else 0.dp) {
+            val own = remember { ScreenMessages(message) }
+            DisposableEffect(own) {
+                messagesOf[screen] = own
+                onDispose { messagesOf -= screen }
+            }
+            CompositionLocalProvider(LocalScreenCover provides cover, LocalScreenMessages provides own, LocalBottomRoom provides if (takesRoom) room else 0.dp) {
                 // The outgoing screen of a transition stays out of the accessibility tree.
-                Box(if (screen != navigator.top) Modifier.clearAndSetSemantics { } else Modifier) {
+                Box((if (screen != navigator.top) Modifier.clearAndSetSemantics { } else Modifier).then(own.onScreen)) {
                     screens.stores.Scope(screen, navigator.stack) { content(screen, isPlayerBelow) }
                 }
             }
         }
 
         val isWanted by rememberIsPlayerOn(navigator.top, navigator, playing)
+        val isBottomTaken = isWanted || navigator.top is Screen.Reader || navigator.top == Screen.Library
+        FrameMessages(
+            messages, message, messagesOf[navigator.top], navigator,
+            isFree = !cover.isCovered && !isKeyboardUp && navigator.top != Screen.Welcome,
+            bottom = if (isBottomTaken) room else LectriceTheme.space.l,
+        )
         val book by remember { derivedStateOf { playing.value.heardBook() } }
         // Where the reader's own pill comes in its place, it stays until the new screen stands: else the place would be empty for a moment.
         val isChanging = change.currentState != change.targetState

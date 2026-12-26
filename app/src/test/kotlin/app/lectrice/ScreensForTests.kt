@@ -30,8 +30,10 @@ import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.LocalBottomRoom
 import app.lectrice.core.model.AppSettings
 import app.lectrice.core.model.BlockKind
+import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.FoundComputer
 import app.lectrice.core.model.HelperLink
+import app.lectrice.core.model.HelperNotice
 import app.lectrice.core.model.HelperState
 import app.lectrice.core.model.ModelInstallState
 import app.lectrice.core.model.PairedComputer
@@ -74,9 +76,14 @@ import app.lectrice.feature.settings.StorageBookRow
 import app.lectrice.feature.settings.StorageScreen
 import app.lectrice.feature.settings.StorageUiState
 import app.lectrice.feature.settings.WelcomeScreen
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.android.controller.ActivityController
 import java.io.File
 import java.lang.reflect.Proxy
 
@@ -84,6 +91,9 @@ import java.lang.reflect.Proxy
 internal class AppForTests(val player: PlayerWithOneBook = PlayerWithOneBook()) {
     val screens = OpenScreens(saved = null, start = { Screen.Library }, player, removed = emptyFlow())
     val navigator: Navigator get() = screens.navigator
+    val helperNotices = MutableSharedFlow<HelperNotice>(extraBufferCapacity = 1)
+    val placeProblem = MutableStateFlow<ErrorName?>(null)
+    val messages = MessageCenter(player, helperNotices, placeProblem, CoroutineScope(Dispatchers.Main.immediate))
 
     /** What the player does when a book is opened. */
     var onOpened: (documentId: String) -> Unit = {}
@@ -102,6 +112,9 @@ internal class AppForTests(val player: PlayerWithOneBook = PlayerWithOneBook()) 
     var models by mutableStateOf(ModelSetupUiState())
     var helper by mutableStateOf(ComputerHelperUiState())
 
+    /** What a reader shows besides its text. */
+    var reader: ReaderUiState.() -> ReaderUiState by mutableStateOf({ this })
+
     init {
         fillPages()
     }
@@ -115,7 +128,9 @@ internal class AppForTests(val player: PlayerWithOneBook = PlayerWithOneBook()) 
     }
 
     private val libraryActions = unused<LibraryActions>()
-    private val readerActions = unused<ReaderActions>()
+    /** What the reader asked for. */
+    val readerAsked = mutableListOf<Pair<String, Any?>>()
+    private val readerActions = unused<ReaderActions> { name, argument -> readerAsked += name to argument }
     private val settingsActions = unused<SettingsActions>()
     private val backupActions = unused<BackupActions>()
     private val modelActions = unused<ModelSetupActions>()
@@ -126,14 +141,14 @@ internal class AppForTests(val player: PlayerWithOneBook = PlayerWithOneBook()) 
     fun Content() = CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
         focus = LocalFocusManager.current
         LectriceTheme(paper) {
-            AppFrame(screens, player) { screen, isPlayerBelow ->
+            AppFrame(screens, player, messages) { screen, isPlayerBelow ->
                 rooms[screen] = LocalBottomRoom.current
                 when (screen) {
                     Screen.Library -> LibraryScreen(library, libraryActions, onPickPdf = {})
                     is Screen.Reader -> {
                         screens.HandWish(screen.documentId) { onOpened(screen.documentId) }
                         val state by player.state.collectAsState()
-                        ReaderScreen(shownBook.copy(stand = state.standOf(screen.documentId, isDecided = true)), readerActions, onBack = {}, listenOverLockScreen = false, onOnlyListening = {}, exportPage = {}, isPlayerBelow = isPlayerBelow)
+                        ReaderScreen(shownBook.copy(stand = state.standOf(screen.documentId, isDecided = true)).reader(), readerActions, onBack = {}, listenOverLockScreen = false, onOnlyListening = {}, exportPage = {}, isPlayerBelow = isPlayerBelow)
                     }
                     Screen.Settings -> SettingsScreen(SettingsUiState(AppSettings(), storageSummary = "1.2 GB used"), settingsActions, onBack = {}, BackupStep.Idle, hasOlderBackup = false, waitingBooks = 0, backupActions, BackupPickers({}, {}, {}))
                     Screen.Welcome -> WelcomeScreen({}, {})
@@ -187,7 +202,7 @@ internal class AppForTests(val player: PlayerWithOneBook = PlayerWithOneBook()) 
 
 /** Opens [app] on a screen of this size; Android's own bars take [bars]. */
 internal class TestWindow(app: AppForTests, compose: ComposeTestRule, qualifiers: String, private val bars: Insets = Insets.of(0, 24, 0, 24)) : AutoCloseable {
-    private val activity = RuntimeEnvironment.setQualifiers(qualifiers).run {
+    val activity: ActivityController<ComponentActivity> = RuntimeEnvironment.setQualifiers(qualifiers).run {
         // Buttons take the focus of a keyboard only then.
         InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         Robolectric.buildActivity(ComponentActivity::class.java).setup()
@@ -220,11 +235,11 @@ internal class TestWindow(app: AppForTests, compose: ComposeTestRule, qualifiers
 }
 
 /** Nobody does anything on these screens; what they ask for isn't there. */
-private inline fun <reified T : Any> unused(): T = Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { self, call, arguments ->
+private inline fun <reified T : Any> unused(crossinline onCall: (name: String, argument: Any?) -> Unit = { _, _ -> }): T = Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { self, call, arguments ->
     when (call.name) {
         "equals" -> self === arguments[0]
         "hashCode" -> System.identityHashCode(self)
-        else -> null
+        else -> null.also { onCall(call.name, arguments?.firstOrNull()) }
     }
 } as T
 

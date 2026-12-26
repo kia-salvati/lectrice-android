@@ -213,7 +213,7 @@ class MainActivity : ComponentActivity() {
 private fun AppScreens(screens: OpenScreens, container: AppContainer) {
     val navigator = screens.navigator
     BackHandler(enabled = navigator.stack.size > 1) { navigator.pop() }
-    AppFrame(screens, container.playback) { screen, isPlayerBelow ->
+    AppFrame(screens, container.playback, container.messages) { screen, isPlayerBelow ->
         when (screen) {
             Screen.Library -> LibraryRoute(navigator, container)
             is Screen.Reader -> ReaderRoute(screen, screens, container, isPlayerBelow)

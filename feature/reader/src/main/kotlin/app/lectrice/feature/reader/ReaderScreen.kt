@@ -94,6 +94,7 @@ import app.lectrice.core.designsystem.Banner
 import app.lectrice.core.designsystem.BannerAction
 import app.lectrice.core.designsystem.BannerKind
 import app.lectrice.core.designsystem.BesideOrStacked
+import app.lectrice.core.designsystem.CoversScreen
 import app.lectrice.core.designsystem.HintTooltip
 import app.lectrice.core.designsystem.LectriceIcon
 import app.lectrice.core.designsystem.LectriceIconButton
@@ -106,11 +107,13 @@ import app.lectrice.core.designsystem.LinearProgress
 import app.lectrice.core.designsystem.ListenButton
 import app.lectrice.core.designsystem.LocalReducedMotion
 import app.lectrice.core.designsystem.MenuEntry
+import app.lectrice.core.designsystem.MessagesStandHere
 import app.lectrice.core.designsystem.PillSizes
 import app.lectrice.core.designsystem.ProgressLine
 import app.lectrice.core.designsystem.Spinner
 import app.lectrice.core.designsystem.StatusBarScrim
 import app.lectrice.core.designsystem.Text
+import app.lectrice.core.designsystem.canSayOwnMessage
 import app.lectrice.core.designsystem.motionSpring
 import app.lectrice.core.model.BookmarkState
 import app.lectrice.core.model.PageView
@@ -326,11 +329,14 @@ fun ReaderScreen(
 
     KeepNote(actions)
     NoteOutOfSight(actions)
-    HoldBookmarkMessage(state.bookmarkMessage, isCovered = ui.isViewerOpen || state.note != null || ui.messageFocused, actions::holdBookmarkMessage)
+    val canSayOwn = canSayOwnMessage(state.message != null || state.bookmarkMessage != null)
+    // What is drawn. A message of its own that has to wait comes afterwards.
+    val shown = if (canSayOwn) state else state.copy(message = null, bookmarkMessage = null)
+    HoldBookmarkMessage(state.bookmarkMessage, isCovered = !canSayOwn || ui.isViewerOpen || state.note != null || ui.messageFocused, actions::holdBookmarkMessage)
 
     // Snackbar messages (shown 4 s). Over an open note they would cover its buttons, so they wait for it.
-    LaunchedEffect(state.message, state.note == null) {
-        if (state.message != null && state.note == null) {
+    LaunchedEffect(shown.message, state.note == null) {
+        if (shown.message != null && state.note == null) {
             delay(SNACK_MS)
             actions.messageShown()
         }
@@ -415,7 +421,7 @@ fun ReaderScreen(
 
             PinchLabel(pinch, Modifier.align(Alignment.Center))
 
-            ReaderBanners(state, actions, ui, aboveBar, chipDirection, goBack) {
+            ReaderBanners(shown, actions, ui, aboveBar, chipDirection, goBack) {
                 ui.follow = true
                 scope.launch {
                     val place = state.currentPlace ?: return@launch
@@ -460,7 +466,7 @@ fun ReaderScreen(
         BookmarkSpoken(state.notice, actions::noticeSpoken)
 
         Box(Modifier.fillMaxSize().then(if (state.note != null) Modifier.clearAndSetSemantics { } else Modifier)) {
-            ListenLayer(state, actions, ui, scrubber, ::whenUnlocked)
+            ListenLayer(shown, actions, ui, scrubber, ::whenUnlocked)
             ReaderSheets(state, actions, ui, scrubber, onPickAudiobook, goBack, exportPage)
         }
         FigureLayer(ready?.blocks, ui, pictures)
@@ -472,8 +478,8 @@ fun ReaderScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(LectriceTheme.space.s),
             ) {
-                if (ui.sheet != ReaderSheet.None) state.bookmarkMessage?.let { BookmarkMessageBar(it, rememberBookmarkMessageHandlers(state, actions, ui, ::whenUnlocked), { focused -> ui.messageFocused = focused }) }
-                MessageSnackbar(state.message, Modifier)
+                if (ui.sheet != ReaderSheet.None) shown.bookmarkMessage?.let { BookmarkMessageBar(it, rememberBookmarkMessageHandlers(shown, actions, ui, ::whenUnlocked), { focused -> ui.messageFocused = focused }) }
+                MessageSnackbar(shown.message, Modifier)
             }
         }
         ui.held?.let { held -> SentenceMenu(held, state.marks, textHandlers) { ui.held = null } }
@@ -481,6 +487,7 @@ fun ReaderScreen(
         state.note?.takeIf { ready != null && !ui.locked }?.let { NoteSheet(it, actions) }
 
         if (scrubber.open) {
+            CoversScreen()
             BackHandler { scrubber.close() }
             Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null) { scrubber.close() })
             SpeedScrubberOverlay(scrubber, origin = ui.origin)
@@ -568,9 +575,11 @@ private fun BoxScope.ReaderBanners(state: ReaderUiState, actions: ReaderActions,
         gap = 8.dp,
     )
 
+    val messagePlace = Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = aboveTip + chipsHeight + if (chipsHeight > 0.dp) 8.dp else 0.dp)
+    MessagesStandHere(messagePlace)
     if (state.note == null && ui.sheet == ReaderSheet.None && !ui.listenOpen) {
         Column(
-            Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = aboveTip + chipsHeight + if (chipsHeight > 0.dp) 8.dp else 0.dp),
+            messagePlace,
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {

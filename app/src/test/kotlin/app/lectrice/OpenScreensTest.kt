@@ -8,12 +8,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.lectrice.core.model.BookThatWaits
 import app.lectrice.core.model.PendingRemoval
 import app.lectrice.core.model.PlaybackController
+import app.lectrice.core.model.PlaybackNotice
 import app.lectrice.core.model.PlaybackState
 import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.feature.reader.ReaderWish
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -307,6 +310,19 @@ class PlayerWithOneBook : PlaybackController by (Proxy.newProxyInstance(Playback
 
     override fun next() {
         pressed += "next"
+    }
+
+    override val waiting = MutableStateFlow<BookThatWaits?>(null)
+    override val notices = MutableSharedFlow<PlaybackNotice>(extraBufferCapacity = 8)
+
+    override fun goBackToWaiting() {
+        pressed += "back to ${waiting.value?.documentId}"
+        waiting.value = null
+    }
+
+    override fun forgetWaiting() {
+        pressed += "forget ${waiting.value?.documentId}"
+        waiting.value = null
     }
 
     override suspend fun bringBack(): Boolean {
