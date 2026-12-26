@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -14,6 +15,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.model.AppSettings
@@ -21,6 +24,7 @@ import app.lectrice.core.model.PageLook
 import app.lectrice.core.model.PageLookActions
 import app.lectrice.core.model.Paper
 import app.lectrice.core.model.ReadyPage
+import app.lectrice.core.model.Spacing
 import app.lectrice.core.model.TextSize
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -83,10 +87,24 @@ class SettingsLookTest {
         fontScale = 2f
         show()
         compose.onNodeWithText("Change one thing").performScrollTo()
-        for (paper in listOf(Paper.Light, Paper.Dark, Paper.Strong)) {
+        for (paper in listOf(Paper.Light, Paper.Dark, Paper.Strong, Paper.StrongDark)) {
             settings = settings.copy(look = PageLook(paper))
             picture("settings-200-${paper.id}")
         }
+        compose.onNodeWithText("Change one thing").performClick()
+        compose.onNodeWithText("Keep the screen on").performScrollTo()
+        picture("settings-200-single")
+    }
+
+    @Test
+    fun `the line under it has the room between words that the book gets`() {
+        settings = settings.copy(look = PageLook(spacing = Spacing.Wider))
+        show()
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("The quick reader turns the page.").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val text = layouts.single().layoutInput.text
+        val spaces = text.text.indices.filter { text.text[it] == ' ' }
+        assertEquals(spaces.map { it to 0.26f }, text.spanStyles.map { it.start to it.item.letterSpacing.value })
     }
 }
 

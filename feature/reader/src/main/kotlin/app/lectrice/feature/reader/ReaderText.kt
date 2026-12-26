@@ -98,6 +98,7 @@ import app.lectrice.core.designsystem.LocalReducedMotion
 import app.lectrice.core.designsystem.Text
 import app.lectrice.core.designsystem.endFade
 import app.lectrice.core.designsystem.rememberReadingLetters
+import app.lectrice.core.designsystem.spaceWords
 import app.lectrice.core.model.BlockKind
 import app.lectrice.core.model.BookmarkState
 import app.lectrice.core.model.ColumnWidth
@@ -236,7 +237,7 @@ internal class ReaderStyles(
     val caption: TextStyle,
     val code: TextStyle,
     val cue: TextStyle,
-    /** See [ReadingLetters.wordSpacing]. */
+    /** For [spaceWords]. */
     val wordSpacing: TextUnit?,
     /** Between the text and the edge. */
     val side: Dp,
@@ -322,7 +323,7 @@ private fun TextBlock(
             builder.append(sentence.text)
             ranges += SentenceRange(sentence.id, start, builder.length)
         }
-        styles.wordSpacing?.let { spacing -> builder.spaceWords(spacing) }
+        builder.spaceWords(styles.wordSpacing)
         BlockText(builder.toAnnotatedString(), ranges, chips, inline)
     }
     val range = highlighted?.let { id -> built.ranges.firstOrNull { it.id == id } }
@@ -394,12 +395,6 @@ private fun TextBlock(
             },
         )
     }
-}
-
-/** One span for each space: Compose has nothing for the room between words. */
-private fun AnnotatedString.Builder.spaceWords(spacing: TextUnit) {
-    val style = SpanStyle(letterSpacing = spacing)
-    toAnnotatedString().text.forEachIndexed { at, letter -> if (letter == ' ') addStyle(style, at, at + 1) }
 }
 
 /** The words that are looked for. Read off the main thread: they come a moment after the text. */

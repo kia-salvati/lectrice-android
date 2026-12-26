@@ -43,6 +43,7 @@ import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.ListRow
 import app.lectrice.core.designsystem.PageLookControls
 import app.lectrice.core.designsystem.RadioMark
+import app.lectrice.core.designsystem.ReadingSample
 import app.lectrice.core.designsystem.SectionHeader
 import app.lectrice.core.designsystem.SheetBottomSpacer
 import app.lectrice.core.designsystem.SheetHeader
@@ -134,12 +135,12 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, onBack: () 
 /** A line of a book in the chosen look: here no text stands behind the controls. */
 @Composable
 private fun PagePreview(size: TextSize, look: PageLook) {
-    val letters = rememberReadingLetters(look)
     val sp = size.paragraphSp.sp
-    Text(
+    ReadingSample(
         stringResource(R.string.settings_preview),
+        rememberReadingLetters(look),
+        LectriceTheme.type.serif(sp, sp * Lines.Usual.height),
         Modifier.padding(horizontal = look.width.marginDp.dp, vertical = 8.dp),
-        style = letters.of(LectriceTheme.type.serif(sp, sp * Lines.Usual.height)),
     )
 }
 

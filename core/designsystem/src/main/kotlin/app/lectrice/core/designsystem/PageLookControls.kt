@@ -114,7 +114,7 @@ private fun ReadyPageCard(page: ReadyPage, isChosen: Boolean, modifier: Modifier
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         val color = if (isChosen) c.onAccentContainer else c.fg
-        Text(stringResource(R.string.look_page_words), Modifier.clearAndSetSemantics { }, style = letters.of(LectriceTheme.type.serif(13.sp, 19.sp)), color = color, maxLines = 2)
+        ReadingSample(stringResource(R.string.look_page_words), letters, LectriceTheme.type.serif(13.sp, 19.sp), Modifier.clearAndSetSemantics { }, color, maxLines = 2)
         Text(name, Modifier.padding(top = 6.dp), style = LectriceTheme.type.label, color = color)
     }
 }
