@@ -14,6 +14,7 @@ import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.TimedSentence
 import uniffi.lectrice_ffi.SpeakArgs
+import uniffi.lectrice_ffi.SpokenAudio
 import java.io.IOException
 
 /** What the next `speak_sentence` calls use; written by the controller (main thread), read on ExoPlayer's loader thread. */
@@ -68,19 +69,27 @@ sealed interface SentenceAudioSource {
     fun end() = Unit
 }
 
-/** Speech made by the core (on the phone, or by the computer helper), cached or made now. */
-class GeneratedSpeech(private val core: RustCore, private val engine: EngineHost, private val params: SpeechParams, private val readAhead: ReadAheadController) : SentenceAudioSource {
+/** One sentence as speech: made on the phone or by the computer helper, now or before. Blocks; throws [LectriceError]. */
+fun interface SentenceSpeech {
+    fun speak(args: SpeakArgs): SpokenAudio
+}
+
+class CoreSentenceSpeech(private val core: RustCore) : SentenceSpeech {
+    override fun speak(args: SpeakArgs): SpokenAudio = core.blocking("speak_sentence") { it.speakSentence(args) }
+}
+
+/** The speech of the voice that is chosen now. */
+class GeneratedSpeech(private val speech: SentenceSpeech, private val engine: EngineHost, private val params: SpeechParams, private val readAhead: ReadAheadController) : SentenceAudioSource {
     override fun audio(documentId: String, sentenceId: Int): ByteArray {
-        if (engine.ensureLoadedBlocking() == null) {
-            throw SpeechIOException(documentId, LectriceError(if (engine.activeModel() == null) ErrorName.ModelMissing else ErrorName.SpeechEngineUnavailable))
-        }
         val spoken = try {
-            readAhead.speak(documentId) { planAhead ->
-                core.blocking("speak_sentence") { it.speakSentence(SpeakArgs(documentId, sentenceId.toUInt(), params.voiceId, params.rate, params.readAloud.toRecord(), planAhead)) }
+            engine.speak {
+                readAhead.speak(documentId) { planAhead ->
+                    speech.speak(SpeakArgs(documentId, sentenceId.toUInt(), params.voiceId, params.rate, params.readAloud.toRecord(), planAhead))
+                }
             }
         } catch (error: LectriceError) {
             throw SpeechIOException(documentId, error)
-        }
+        } ?: throw SpeechIOException(documentId, LectriceError(if (engine.activeModel() == null) ErrorName.ModelMissing else ErrorName.SpeechEngineUnavailable))
         params.onClip(documentId, spoken.readyAheadMs.toLong())
         return spoken.wav
     }

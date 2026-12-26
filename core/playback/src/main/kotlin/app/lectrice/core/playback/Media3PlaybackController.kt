@@ -93,12 +93,13 @@ class Media3PlaybackController(
     audiobooks: AudiobookRepository,
     /** A new one for each audiobook that is played. */
     slicers: () -> SliceReader = { AudiobookSlicer(context) },
+    speech: SentenceSpeech = CoreSentenceSpeech(core),
 ) : PlaybackController, WaitingBook {
     private val main = Handler(Looper.getMainLooper())
     private val loader = BookLoader(library, voices, settings, audiobooks, slicers)
     private val params = SpeechParams()
     val readAhead = ReadAheadController(CoreReadAhead(core), settings, engine.assembled, scope, SystemClock::elapsedRealtime, ::planAgain)
-    private val generated = GeneratedSpeech(core, engine, params, readAhead)
+    private val generated = GeneratedSpeech(speech, engine, params, readAhead)
     /** Read on ExoPlayer's loader thread. */
     @Volatile private var sentenceAudio: SentenceAudioSource = generated
     /** The book that is on its way into the player. The next one replaces it. */

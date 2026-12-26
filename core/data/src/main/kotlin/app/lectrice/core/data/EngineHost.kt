@@ -19,9 +19,13 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import uniffi.lectrice_ffi.EngineStatus
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.read
+import kotlin.concurrent.write
 
 /**
  * Owns the speech engine's lifetime (spec §5.4): loaded lazily on the first play, prepare or export, kept while anything
@@ -39,6 +43,8 @@ class EngineHost(
 ) : VoiceAvailability {
     /** Held while the engine loads or unloads; the loaded model is also read without it ([loadedModel]), hence volatile. */
     private val mutex = Mutex()
+    /** Shared by all who speak with the engine ([speak]); who loads another one has it alone. */
+    private val speaking = ReentrantReadWriteLock()
     /** What [followDownload] saw last; the voice's state goes back to it whenever no voice is installed. */
     @Volatile private var download: VoiceState.Downloading? = null
     private val voiceState = MutableStateFlow(stateWithoutEngine())
@@ -99,7 +105,7 @@ class EngineHost(
 
     /**
      * Makes sure the active model is loaded; returns its engine id, or null (missing or failed: [state] says which).
-     * Blocking callers (ExoPlayer's loader thread) use [ensureLoadedBlocking].
+     * Who asks the core for speech uses [speak].
      */
     suspend fun ensureLoaded(): String? = withContext(io) { mutex.withLock { loadLocked(activeModel()) } }
 
@@ -127,7 +133,20 @@ class EngineHost(
     /** The model whose engine is loaded now, if any. */
     fun loadedModel(): ModelSpec? = ModelSpec.byId(loadedModelId)
 
-    fun ensureLoadedBlocking(): String? = kotlinx.coroutines.runBlocking { ensureLoaded() }
+    /**
+     * What the core answers to [request], with the active model loaded for it; null without one ([state] says why). The core keeps an engine
+     * in memory until the last sentence that it makes with it, and a phone has no room for two, so another one is loaded only after that.
+     * Blocks, on ExoPlayer's loader thread for instance.
+     */
+    fun <T : Any> speak(request: () -> T): T? {
+        while (true) {
+            runBlocking { ensureLoaded() } ?: return null
+            // Another model can have been chosen since.
+            speaking.read { if (isActiveLoaded()) return request() }
+        }
+    }
+
+    private fun isActiveLoaded(): Boolean = loadedModel().let { it != null && it == activeModel() }
 
     private fun loadLocked(model: ModelSpec?, threads: Int = threads()): String? {
         val spec = model ?: return null.also { voiceState.value = stateWithoutEngine() }
@@ -146,7 +165,7 @@ class EngineHost(
             return null
         }
         val started = System.nanoTime()
-        val status = core.reload(factory.config(spec, threads))
+        val status = speaking.write { core.reload(factory.config(spec, threads)) }
         return when (status) {
             is EngineStatus.Ready -> {
                 loadedModelId = spec.info.id
