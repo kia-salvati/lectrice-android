@@ -4,6 +4,7 @@ import android.os.Looper
 import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
+import app.lectrice.core.model.PlaybackNotice
 import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.SleepTimer
@@ -17,6 +18,7 @@ import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowSystemClock
 import java.time.Duration
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -197,6 +199,8 @@ internal class BookLoadingTest : PlayerTest() {
                 repeat(50) { passTime() }
             }
         }
+        val told = CopyOnWriteArrayList<PlaybackNotice>()
+        scope.launch(Dispatchers.Unconfined) { controller.notices.collect(told::add) }
         controller.open(book("b"), 20, play = true)
         until("book b") { state.documentId == "b" }
         until("file of b") { slicers.last().openUri == "file:///b.m4b" }
@@ -204,7 +208,7 @@ internal class BookLoadingTest : PlayerTest() {
         assertHeard("b", 20)
         assertTrue(player.playWhenReady)
         assertFalse(state.audiobookMissing)
-        assertEquals(0, state.skippedCount)
+        assertEquals("nothing is left out", emptyList<PlaybackNotice>(), told)
     }
 
     // ---- Changes of the heard book ------------------------------------------------------------------------------

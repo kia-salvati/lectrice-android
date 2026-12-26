@@ -92,8 +92,6 @@ data class PlaybackState(
     val voiceStop: VoiceStop? = null,
     /** Sustained real-time factor of the loaded engine (median of the last 50 sentences); null until measured. */
     val rtf: Float? = null,
-    /** Counts sentences skipped after failing twice (file 09 §3.5); the reader shows a snackbar when it grows. */
-    val skippedCount: Int = 0,
     /** File 23: where this book's audio comes from. */
     val source: AudioSource = AudioSource.Generated,
     /** The book is set to its audiobook but the file can't be read. */

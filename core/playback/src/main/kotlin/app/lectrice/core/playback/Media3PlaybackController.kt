@@ -1096,7 +1096,6 @@ class Media3PlaybackController(
     /** The reading goes on as if the sentence had been heard to its end. */
     private fun leaveOut() {
         val current = mutable.value.currentSentenceId ?: return
-        mutable.update { it.copy(skippedCount = it.skippedCount + 1) }
         mutableNotices.tryEmit(PlaybackNotice.SentenceLeftOut)
         val next = order?.stepFrom(current, 1)
         val isTimeToSleep = player.pauseAtEndOfMediaItems

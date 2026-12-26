@@ -118,7 +118,6 @@ import app.lectrice.core.designsystem.motionSpring
 import app.lectrice.core.model.BookmarkState
 import app.lectrice.core.model.PageView
 import app.lectrice.core.model.Pages
-import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.PrepareScope
@@ -613,14 +612,11 @@ private fun BoxScope.ProblemBanner(@StringRes text: Int, @StringRes action: Int,
 private fun MessageSnackbar(message: ReaderMessage?, modifier: Modifier) {
     val text = when (message) {
         null -> return
-        ReaderMessage.ComputerLost -> stringResource(R.string.reader_snack_computer_lost)
         ReaderMessage.PrepareQueued -> stringResource(R.string.reader_snack_prepare_queued)
         ReaderMessage.BookGone -> stringResource(R.string.reader_snack_book_gone)
         ReaderMessage.AudiobookMissing -> stringResource(R.string.reader_snack_audiobook_missing)
         ReaderMessage.BookDamaged -> stringResource(R.string.reader_snack_book_damaged)
-        is ReaderMessage.SentenceSkipped -> stringResource(R.string.reader_snack_skipped)
         is ReaderMessage.AudiobookFailed -> stringResource(message.name.audiobookMessage())
-        is ReaderMessage.PlaceNotSaved -> stringResource(if (message.name == ErrorName.StorageFull) R.string.reader_snack_place_full else R.string.reader_snack_place_failed)
         is ReaderMessage.BookmarkFailed -> stringResource(message.name.bookmarkMessage())
         ReaderMessage.BookmarksNotLoaded -> stringResource(R.string.bookmark_error_not_loaded)
     }

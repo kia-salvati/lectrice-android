@@ -17,7 +17,6 @@ import app.lectrice.core.model.Pages
 import app.lectrice.core.model.PlaceLabels
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.ComputerHelperRepository
-import app.lectrice.core.model.HelperNotice
 import app.lectrice.core.model.PrepareScope
 import app.lectrice.core.model.PlaybackOrder
 import app.lectrice.core.model.PlaybackSpeed
@@ -87,8 +86,6 @@ class ReaderViewModel(
     private val unsavedNotes: UnsavedNotes,
     /** On the main thread, and longer than any screen: what was asked for is still done when the reader is left. */
     appScope: CoroutineScope,
-    /** Why places can't be saved; null while they can. */
-    private val placeProblem: StateFlow<ErrorName?>,
     private val clockMs: () -> Long = System::currentTimeMillis,
     /** Where the book's lookups are built (off the main thread). */
     private val computation: CoroutineDispatcher = Dispatchers.Default,
@@ -107,7 +104,6 @@ class ReaderViewModel(
 
     /** The view can be anywhere: the voice was in another book. */
     private var isViewElsewhere = false
-    private var lastSkipped = 0
 
     /** How often [refresh] was called. */
     private val refreshes = MutableStateFlow(0)
@@ -242,11 +238,7 @@ class ReaderViewModel(
         viewModelScope.launch {
             preparing.states.collect { publishPrepare() }
         }
-        viewModelScope.launch {
-            placeProblem.collect { problem -> if (problem != null) state.update { it.copy(message = ReaderMessage.PlaceNotSaved(problem)) } }
-        }
         viewModelScope.launch { helper.state.map { it.link.makesAudio to it.active?.shownName }.distinctUntilChanged().collect { publishPrepare() } }
-        viewModelScope.launch { helper.notices.collect { if (it == HelperNotice.ComputerLost) state.update { s -> s.copy(message = ReaderMessage.ComputerLost) } } }
         viewModelScope.launch {
             audiobook.links.map { it[documentId] }.distinctUntilChanged().collect { refresh() }
         }
@@ -299,8 +291,6 @@ class ReaderViewModel(
         val bookPercent = Progress.percentRead(sentenceId, opened.sentenceIdEnd) ?: 0
         val hasToc = opened.toc.isNotEmpty()
         val sleepShort = sleepShort(playing.sleep)
-        val skipped = playing.skippedCount > lastSkipped
-        lastSkipped = playing.skippedCount
         val player = PlayerInfo(
             status = playing.status,
             error = playing.error,
@@ -342,7 +332,6 @@ class ReaderViewModel(
                 listen = listenInfo(opened, currentOrder, sentenceId, labels, bookPercent, rate),
                 helper = HelperLines.of(helper.state.value, playing),
                 banner = banner(it.banner, playing, voice.state.value),
-                message = if (skipped) ReaderMessage.SentenceSkipped(ErrorName.SpeechSynthesisFailed) else it.message,
                 content = (it.content as? ReaderContent.Ready)?.let { ready -> ready.copy(outline = ReaderModel.outline(opened, pageLabels, sentenceId)) } ?: it.content,
             )
         }

@@ -354,10 +354,8 @@ sealed interface PrepareSummary {
     data class Ready(val upTo: String) : PrepareSummary
 }
 
+/** About this book. What is about the reading is said on any screen ([app.lectrice.core.model.AppMessages]). */
 sealed interface ReaderMessage {
-    /** File 24 §2, once per session: "Your computer isn't reachable. The phone carries on by itself." */
-    data object ComputerLost : ReaderMessage
-
     /** "Lectrice prepares this chapter while the phone charges. ⋯ shows how far it is." */
     data object PrepareQueued : ReaderMessage
 
@@ -369,17 +367,12 @@ sealed interface ReaderMessage {
     /** Adding its PDF again repairs it. */
     data object BookDamaged : ReaderMessage
 
-    data class SentenceSkipped(val name: ErrorName) : ReaderMessage
-
     /**
      * File 23 §3.7 snackbar: `AudiobookUnreadable` "This file isn't an audiobook Lectrice can play.",
      * `AudiobookOtherBook` "This audiobook belongs to another book.", `AudiobookNotLectrice` "This audiobook can't follow
      * the text, so it can't be played here yet.", else "The audiobook couldn't be opened."
      */
     data class AudiobookFailed(val name: ErrorName) : ReaderMessage
-
-    /** The place in the book can't be saved. Said once, until it works again. */
-    data class PlaceNotSaved(val name: ErrorName) : ReaderMessage
 
     /** The last change to a bookmark didn't work and was taken back. */
     data class BookmarkFailed(val name: ErrorName) : ReaderMessage

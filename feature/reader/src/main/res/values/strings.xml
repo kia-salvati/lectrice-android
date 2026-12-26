@@ -24,7 +24,6 @@
     <string name="reader_figure_enlarge">Enlarge</string>
     <string name="reader_figure_close">Close</string>
     <string name="reader_figure_zoom_hint">Pinch or double-tap to zoom</string>
-    <string name="reader_snack_skipped">One sentence couldn’t be read. It was left out.</string>
     <string name="reader_snack_prepare_queued">Lectrice prepares this chapter while the phone charges. ⋯ shows how far it is.</string>
     <string name="reader_snack_book_gone">This book isn’t in the library any more.</string>
     <string name="reader_snack_book_damaged">This book’s saved data is damaged. Add its PDF again to repair it.</string>
@@ -218,8 +217,6 @@
     <string name="audio_source_remove">Remove link</string>
     <string name="pill_audiobook_a11y">Playing from the audiobook file</string>
     <string name="pill_audiobook_missing">File missing</string>
-    <string name="reader_snack_place_full">Your place isn’t being saved: your phone is out of space. Free some space, and Lectrice saves it again.</string>
-    <string name="reader_snack_place_failed">Your place isn’t being saved. Lectrice couldn’t write to the phone’s storage. It keeps trying.</string>
     <string name="audiobook_use_phone_voice">Use this phone’s voice</string>
     <string name="banner_audiobook_missing">This book’s audiobook file can’t be read. It may have been deleted or moved. Go on with this phone’s voice, or find the file again: ⋯, then Audio.</string>
     <string name="reader_snack_audiobook_missing">The audiobook file can’t be read. Under ⋯, Audio, pick “Made on this phone” to go on here.</string>
@@ -287,7 +284,6 @@
     <string name="bookmark_error_space">The change to your bookmarks couldn’t be saved: your phone is out of space. Free some space, then try again.</string>
     <string name="bookmark_error_other">The bookmark couldn’t be saved. Try again.</string>
 
-    <string name="reader_snack_computer_lost">Your computer isn’t reachable. The phone carries on by itself.</string>
     <string name="sheet_helper">Computer helper</string>
     <string name="sheet_helper_fix">Fix</string>
     <string name="sheet_prepare_on">Prepare on %1$s</string>

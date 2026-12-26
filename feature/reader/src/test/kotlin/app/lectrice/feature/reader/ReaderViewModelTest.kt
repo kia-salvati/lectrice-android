@@ -25,7 +25,6 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -56,7 +55,6 @@ class ReaderViewModelTest {
     private val navigation = RecordingNavigation()
     private val prepares = FakePrepares()
     private var left = 0
-    private val placeProblem = MutableStateFlow<ErrorName?>(null)
 
     @Before
     fun setUp() = Dispatchers.setMain(dispatcher)
@@ -75,7 +73,6 @@ class ReaderViewModelTest {
             pages,
             UnsavedNotes(bookmarks, notesFile, appScope, dispatcher) { left++ },
             appScope,
-            placeProblem,
             clockMs = { 0L },
             computation = computation,
         )
@@ -464,20 +461,6 @@ class ReaderViewModelTest {
         val model = viewModel()
         model.playFrom(5)
         assertEquals(5 to 1, playback.jumpedTo to playback.plays)
-    }
-
-    @Test
-    fun `a place that can't be saved is said once, and again only after it worked`() = runTest(dispatcher) {
-        val model = viewModel()
-        val said = { advanceUntilIdle(); model.uiState.value.message.also { model.messageShown() } }
-        placeProblem.value = ErrorName.StorageFull
-        assertEquals(ReaderMessage.PlaceNotSaved(ErrorName.StorageFull), said())
-        placeProblem.value = ErrorName.StorageFull
-        assertNull(said())
-        placeProblem.value = null
-        assertNull(said())
-        placeProblem.value = ErrorName.StorageFull
-        assertEquals(ReaderMessage.PlaceNotSaved(ErrorName.StorageFull), said())
     }
 
     @Test

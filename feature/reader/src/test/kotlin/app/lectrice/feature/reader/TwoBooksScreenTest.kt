@@ -22,7 +22,6 @@ import app.lectrice.core.model.UnsavedNotes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -53,7 +52,7 @@ class TwoBooksScreenTest {
             shown.id, FakeLibrary(shown), playback, settings, FakeVoices(), NoSamples, FakeVoice(), FakeModels(), RecordingNavigation(),
             PreparePresenter(shown.id, FakePrepares(), FakeModels(), helper) { 0L },
             AudiobookSourcePresenter(shown.id, FakeAudiobooks(), playback, settings),
-            helper, bookmarks, FakeSearch(total = 1), FakePages(), UnsavedNotes(bookmarks, FakeNotesFile(), appScope, Dispatchers.Main) {}, appScope, MutableStateFlow(null),
+            helper, bookmarks, FakeSearch(total = 1), FakePages(), UnsavedNotes(bookmarks, FakeNotesFile(), appScope, Dispatchers.Main) {}, appScope,
             computation = Dispatchers.Main,
         )
         model.open(ReaderWish.Look)

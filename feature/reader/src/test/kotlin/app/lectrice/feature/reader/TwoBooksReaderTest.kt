@@ -24,7 +24,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
@@ -64,7 +63,7 @@ class TwoBooksReaderTest {
     /** Another book, in the middle of a sentence that this one has, too, and with all that a player can have to say. */
     private val another = PlaybackState(
         documentId = "another", currentSentenceId = 3, status = PlaybackStatus.Playing, wasPlayed = true, source = AudioSource.Audiobook, audiobookMissing = true,
-        jumps = JumpHistory(backTo = 5, arrival = 7), skippedCount = 2, readyAheadMs = 60_000, title = "Another Book",
+        jumps = JumpHistory(backTo = 5, arrival = 7), readyAheadMs = 60_000, title = "Another Book",
     )
     private val anotherPaused = another.copy(status = PlaybackStatus.Paused)
 
@@ -78,7 +77,7 @@ class TwoBooksReaderTest {
         shown.id, library, playback, settings, voices, NoSamples, FakeVoice(), FakeModels(slowPhone = true), RecordingNavigation(),
         PreparePresenter(shown.id, prepares, FakeModels(slowPhone = true), helper) { 0L },
         AudiobookSourcePresenter(shown.id, audiobooks, playback, settings),
-        helper, bookmarks, FakeSearch(), FakePages(), UnsavedNotes(bookmarks, FakeNotesFile(), appScope, dispatcher) {}, appScope, MutableStateFlow(null),
+        helper, bookmarks, FakeSearch(), FakePages(), UnsavedNotes(bookmarks, FakeNotesFile(), appScope, dispatcher) {}, appScope,
         clockMs = { 0L },
         computation = dispatcher,
     )
@@ -114,12 +113,11 @@ class TwoBooksReaderTest {
         assertNothingOfTheVoice(model.uiState.value)
         assertEquals(ownPlace, model.uiState.value.startAt)
         assertEquals("the reading isn't touched", another to 0, playback.state.value to playback.asked)
-        assertEquals("no message about a sentence of the other book", null, model.uiState.value.message)
 
-        playback.state.value = another.copy(currentSentenceId = 4, jumps = JumpHistory(backTo = 0, arrival = 8), skippedCount = 3)
+        playback.state.value = another.copy(currentSentenceId = 4, jumps = JumpHistory(backTo = 0, arrival = 8))
         advanceUntilIdle()
         assertNothingOfTheVoice(model.uiState.value)
-        assertEquals(ownPlace to null, model.uiState.value.startAt to model.uiState.value.message)
+        assertEquals(ownPlace, model.uiState.value.startAt)
     }
 
     @Test

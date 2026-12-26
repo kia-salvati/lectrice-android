@@ -90,7 +90,7 @@ sealed interface PairResult {
     data object Unreachable : PairResult
 }
 
-/** One-off things the reader shows (a snackbar), never a dialog. */
+/** One-off things to say on any screen ([AppMessages]), never in a dialog. */
 sealed interface HelperNotice {
     /** File 24 §2: once per session, when the link goes while playing. */
     data object ComputerLost : HelperNotice
