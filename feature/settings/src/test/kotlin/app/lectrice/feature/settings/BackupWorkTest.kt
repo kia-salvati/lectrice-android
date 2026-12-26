@@ -139,6 +139,18 @@ class BackupWorkTest {
     }
 
     @Test
+    fun `what fails after it was cancelled isn't told as a failure`() = runTest {
+        val model = viewModel()
+        backups.answers = CompletableDeferred()
+        backups.failsWhenCancelled = true
+        model.open("content://cloud/1")
+        advanceTimeBy(1_000)
+        model.cancel()
+        advanceTimeBy(1_000)
+        assertEquals(BackupStep.Idle, model.step.value)
+    }
+
+    @Test
     fun `a cancel before anything ran ends it too, and one after the end changes nothing`() = runTest {
         val model = viewModel()
         model.save("content://drive/1")
@@ -255,6 +267,9 @@ private class FakeBackups : BackupRepository {
     /** Set: the other app doesn't answer. */
     var answers: CompletableDeferred<Unit>? = null
     var keepsOlderWhenCancelled = false
+
+    /** The other app's answer to it is an error. */
+    var failsWhenCancelled = false
     var older = false
 
     override suspend fun save(uri: String, settings: BackupSettings): SavedBackup {
@@ -289,6 +304,7 @@ private class FakeBackups : BackupRepository {
         try {
             answers?.await()
         } catch (cancelled: CancellationException) {
+            if (failsWhenCancelled) throw LectriceError(ErrorName.FileUnreadable)
             if (!keepsOlderWhenCancelled) throw cancelled
             older = true
             throw BackupNotSaved(ErrorName.RequestCancelled, UnsavedFile.Kept)

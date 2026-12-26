@@ -1,8 +1,11 @@
 package app.lectrice.core.playback
 
+import app.lectrice.core.model.ErrorName
+import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.VoiceSampleState
 import app.lectrice.core.model.VoiceSampleState.Phase
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -11,6 +14,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -22,9 +26,18 @@ class VoiceSamplesTest {
     private val sound = FakeSound()
     private val book = FakeBook()
 
-    /** A clip takes a second to make; there is none for [BROKEN]. */
+    /** The core takes a second for a clip, and can't be stopped in it. It fails with [BROKEN]. */
+    private suspend fun clip(voiceId: String): ByteArray? = try {
+        withContext(NonCancellable) {
+            delay(MAKE_MS)
+            if (voiceId == BROKEN) throw LectriceError(ErrorName.Internal) else byteArrayOf(1)
+        }
+    } catch (_: LectriceError) {
+        null
+    }
+
     private fun TestScope.samples() = VoiceSamples(
-        { voiceId -> delay(MAKE_MS); if (voiceId == BROKEN) null else byteArrayOf(1) },
+        ::clip,
         sound,
         book,
         backgroundScope,
@@ -80,6 +93,24 @@ class VoiceSamplesTest {
         runCurrent()
         assertFalse(book.isPlaying)
         make()
+        sound.end()
+        assertTrue(book.isPlaying)
+    }
+
+    @Test
+    fun `one that fails when another was asked for already doesn't end that one`() = runTest {
+        val samples = samples()
+        samples.play("af_bella")
+        make()
+        samples.play(BROKEN)
+        advanceTimeBy(MAKE_MS / 2)
+        samples.play("bf_emma")
+        advanceTimeBy(MAKE_MS / 2)
+        runCurrent()
+        assertEquals(VoiceSampleState("bf_emma", Phase.Loading), samples.state.value)
+        assertFalse("the book goes on between two samples", book.isPlaying)
+        make()
+        assertEquals(VoiceSampleState("bf_emma", Phase.Playing), samples.state.value)
         sound.end()
         assertTrue(book.isPlaying)
     }
