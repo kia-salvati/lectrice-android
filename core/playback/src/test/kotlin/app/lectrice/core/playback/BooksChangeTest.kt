@@ -423,7 +423,7 @@ internal class BooksChangeTest : PlayerTest() {
         val reading = begin { controller.readAgain("a") }
         settle()
         controller.next()
-        until("the old number") { library.saved.last() == "a" to 11 }
+        until("the old number") { library.saved.lastOrNull() == "a" to 11 }
         lookUp.complete(Unit)
         until("end of the call") { reading.isCompleted }
         assertHeard("a", 15)
@@ -478,7 +478,11 @@ internal class BooksChangeTest : PlayerTest() {
             library.texts.clear()
             play("a", 10)
             makeAnew("a", from = 4, placeAt = 15)
+            // Neither of them is ready before both are asked for.
+            val load = slow("a")
             order.forEach { it() }
+            settle()
+            load.complete(Unit)
             until("speech") { state.source == AudioSource.Generated }
             settle()
             assertHeard("a", 15)
