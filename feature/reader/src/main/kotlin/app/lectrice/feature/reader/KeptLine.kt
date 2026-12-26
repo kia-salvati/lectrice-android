@@ -16,6 +16,7 @@ import app.lectrice.core.model.Lines
 import app.lectrice.core.model.PageLook
 import app.lectrice.core.model.Spacing
 import app.lectrice.core.model.TextSize
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -32,7 +33,6 @@ internal class KeptLine(val blockIndex: Int, val offset: Int?, val share: Float,
 /** Finds a line, and holds it at its height while the text is laid out anew. Heights are those of the list's own space. */
 internal class LineKeeper(private val listState: LazyListState, private val layouts: ReaderLayouts) {
     private var held: KeptLine? = null
-    private var heldFor: TextShape? = null
 
     /** The line at [y], or the nearest one. */
     fun lineAt(y: Float): KeptLine? {
@@ -52,20 +52,23 @@ internal class LineKeeper(private val listState: LazyListState, private val layo
         return KeptLine(item.index, offset, 0f, y).takeIf { y in 0f..listState.layoutInfo.viewportSize.height.toFloat() }
     }
 
-    /** From the first frame with this [shape] on, [line] stands where it stands now. Ends with a cancellation when a finger scrolls: then no line is held. */
-    suspend fun hold(shape: TextShape, line: () -> KeptLine?) {
-        // A page on its way to the next sentence stops first: until then the list can't be moved in time.
-        listState.stopScroll()
-        val now = line() ?: return
-        held = now
-        heldFor = shape
-        // Its block begins there: near enough that hardly anything is laid out in vain, and in view however small it gets.
-        listState.requestScrollToItem(now.blockIndex, offsetFor(now, inItem = 0f))
+    /** A page on its way to the next sentence stands still. False: a finger scrolls, and that goes on. */
+    suspend fun stop(): Boolean = coroutineScope {
+        val stopping = launch { listState.stopScroll() }
+        stopping.join()
+        !stopping.isCancelled
     }
 
-    /** The text is laid out in [shape] and not drawn yet: now it is known where in its block the line went. */
-    suspend fun laidOut(shape: TextShape) {
-        val line = held?.takeIf { shape == heldFor } ?: return
+    /** The next layout is the one of the new text, and in it [line] stands where it stands now. */
+    fun hold(line: KeptLine) {
+        held = line
+        // Its block begins there: near enough that hardly anything is laid out in vain, and in view however small it gets.
+        listState.requestScrollToItem(line.blockIndex, offsetFor(line, inItem = 0f))
+    }
+
+    /** The text is laid out and not drawn yet: now it is known where in its block the line went. */
+    suspend fun laidOut() {
+        val line = held ?: return
         // First: moving the list is a layout, too, and a finger that scrolls just now ends this.
         held = null
         val item = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == line.blockIndex } ?: return
@@ -89,8 +92,7 @@ internal fun rememberShownShape(wanted: TextShape, keeper: LineKeeper, line: () 
     val currentOnShown by rememberUpdatedState(onShown)
     LaunchedEffect(wanted) {
         if (wanted == shown) return@LaunchedEffect
-        // On its own, as the new letters come also when a finger scrolls.
-        launch { keeper.hold(wanted, currentLine) }.join()
+        if (keeper.stop()) currentLine()?.let(keeper::hold)
         shown = wanted
         currentOnShown()
     }

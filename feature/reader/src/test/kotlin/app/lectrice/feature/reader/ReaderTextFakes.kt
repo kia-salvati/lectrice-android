@@ -39,7 +39,7 @@ internal fun TestReaderText(
     marks: Map<Int, Map<Int, BookmarkState>> = emptyMap(),
     held: ReaderSentence? = null,
     blocks: List<ReaderBlock> = testBlocks,
-    onLaidOut: suspend (TextShape) -> Unit = {},
+    onLaidOut: suspend () -> Unit = {},
 ) = ReaderText(
     blocks = blocks,
     shape = shape,

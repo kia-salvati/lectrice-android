@@ -197,8 +197,8 @@ internal fun ReaderText(
     /** The words that are looked for ([Folding.query]) are underlined; empty: none. */
     foldedQuery: String,
     pictures: FigurePictures,
-    /** The text is laid out in this shape and not drawn yet: what is scrolled now, without an animation, shows at once. */
-    onLaidOut: suspend (TextShape) -> Unit,
+    /** The text is laid out and not drawn yet: what is scrolled now, without an animation, shows at once. */
+    onLaidOut: suspend () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val styles = rememberReaderStyles(shape)
@@ -212,7 +212,7 @@ internal fun ReaderText(
                 .fillMaxSize()
                 .nestedScroll(scrollConnection)
                 // Undispatched: an effect, or a coroutine that waits for its turn, comes after the drawing.
-                .onGloballyPositioned { scope.launch(start = CoroutineStart.UNDISPATCHED) { onLaidOut(shape) } },
+                .onGloballyPositioned { scope.launch(start = CoroutineStart.UNDISPATCHED) { onLaidOut() } },
         ) {
             items(blocks, key = { it.id }, contentType = { it.kind }) { block ->
                 val highlighted by remember(block.index) {

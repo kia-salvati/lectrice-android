@@ -147,6 +147,19 @@ class ReaderFramesTest {
         assertEquals("the sentence stays, $pages", old.last().topOf(MIDDLE + 4), new.single().topOf(MIDDLE + 4))
     }
 
+    /** The place of the page is the finger's then: no line is held. */
+    @Test
+    fun `other letters while a finger scrolls don't take the page away from it`() {
+        open(heardAt(MIDDLE))
+        frames.during { frames.touch(MotionEvent.ACTION_DOWN, 600f) }
+        for (y in 580 downTo 500 step 20) frames.during(ms = 32) { frames.touch(MotionEvent.ACTION_MOVE, y.toFloat()) }
+        val top = frames.now.first()
+        val after = frames.during { state = state.copy(textSize = TextSize.XL) }.last().first()
+        assertEquals(top.number to top.lineTop(0), after.number to after.lineTop(0))
+        frames.during { frames.touch(MotionEvent.ACTION_MOVE, 490f) }
+        assertEquals("it goes on with the finger", after.lineTop(0) - 10, frames.now.first().lineTop(0))
+    }
+
     private companion object {
         val UPRIGHT = DpSize(412.dp, 800.dp)
         val TURNED = DpSize(800.dp, 412.dp)

@@ -288,9 +288,9 @@ fun ReaderScreen(
     // The lines stay where they are when the look of the page changes: [rememberShownShape].
     val windowDensity = rememberUpdatedState(density)
     var laidOutFor by remember { mutableStateOf<Pair<IntSize, Density>?>(null) }
-    val onLaidOut: suspend (TextShape) -> Unit = remember(keeper) {
-        { shape ->
-            keeper.laidOut(shape)
+    val onLaidOut: suspend () -> Unit = remember {
+        {
+            keeper.laidOut()
             val window = listState.layoutInfo.viewportSize to windowDensity.value
             if (window != laidOutFor) {
                 laidOutFor = window
