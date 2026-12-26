@@ -267,6 +267,18 @@ internal class BookLoadingTest : PlayerTest() {
         assertTrue(state.audiobookMissing)
     }
 
+    /** After another cleaning its sentences have other numbers, and those of the file would be some sentences off. */
+    @Test
+    fun `an audiobook is looked up for the text that is read`() {
+        library.texts["a"] = book("a").copy(cleanerVersion = 5)
+        look("a") { book("a").copy(cleanerVersion = 5) }
+        until("book a") { state.documentId == "a" }
+        library.texts["a"] = madeAnew("a", from = 4).copy(cleanerVersion = 21)
+        val change = scope.launch(Dispatchers.Main) { controller.readAgain("a") }
+        until("the new text") { change.isCompleted }
+        assertEquals(listOf("a" to 5, "a" to 21), audiobooks.askedFor.distinct())
+    }
+
     @Test
     fun `a change that can't be loaded leaves the book as it was`() {
         open("a", 10)

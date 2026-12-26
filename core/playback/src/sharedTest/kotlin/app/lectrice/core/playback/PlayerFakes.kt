@@ -170,7 +170,11 @@ internal class FakeAudiobooks(vararg documentIds: String) : AudiobookRepository 
     val missing = mutableSetOf<String>()
 
     override val links = MutableStateFlow(documentIds.associateWith { AudiobookLink(it, "file:///$it.m4b", AudiobookKind.OwnExport, AudiobookMode.Sentences, false, 100, 100, SENTENCES * SENTENCE_MS, null, "$it.m4b", 1, 0, 0) })
-    override suspend fun timeline(documentId: String): AudiobookTimeline? {
+    /** The books, and the rules that had made their texts. */
+    val askedFor = CopyOnWriteArrayList<Pair<String, Int>>()
+
+    override suspend fun timeline(documentId: String, cleanerVersion: Int): AudiobookTimeline? {
+        askedFor += documentId to cleanerVersion
         slow[documentId]?.await()
         if (documentId in missing) return null
         return AudiobookTimeline(AudiobookMode.Sentences, 100, SENTENCES * SENTENCE_MS, List(SENTENCES) { TimedSentence(it, it * SENTENCE_MS, (it + 1) * SENTENCE_MS) })
