@@ -52,10 +52,12 @@ private class JsonReader(private val text: String) {
 
     private fun string(): String {
         take('"')
-        val end = text.indexOf('"', at)
-        val content = text.substring(at, end)
-        check('\\' !in content) { "escapes are not supported" }
-        at = end + 1
-        return content
+        return buildString {
+            while (text[at] != '"') {
+                if (text[at] == '\\') check(text[++at] == '"') { "of the escapes only \\\" is supported" }
+                append(text[at++])
+            }
+            at++
+        }
     }
 }
