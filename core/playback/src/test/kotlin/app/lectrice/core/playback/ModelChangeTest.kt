@@ -22,8 +22,8 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /** Another voice model: the sentence that is heard ends in the old voice, and the next one comes in the new one. Nothing is said twice or left out. */
 internal class ModelChangeTest : PlayerTest() {
-    /** What was heard of a sentence, up to where the player left it. */
-    private data class Heard(val sentenceId: Int, val fromMs: Long, val toMs: Long)
+    /** What was heard of a sentence: from where on, and which model said it to its end. Null: it was left before that. */
+    private data class Heard(val sentenceId: Int, val by: ModelSpec?, val fromMs: Long = 0)
 
     private val heard = mutableListOf<Heard>()
 
@@ -57,7 +57,7 @@ internal class ModelChangeTest : PlayerTest() {
 
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
                 val sentenceId = checkNotNull(oldPosition.mediaItem).mediaId.substringAfter(':').toInt()
-                if (hasSounded) heard += Heard(sentenceId, began, oldPosition.positionMs)
+                if (hasSounded) heard += Heard(sentenceId, ModelSpec.entries.find { it.sentenceMs == oldPosition.positionMs }, began)
                 began = newPosition.positionMs
                 hasSounded = player.isPlaying
             }
@@ -69,14 +69,10 @@ internal class ModelChangeTest : PlayerTest() {
         checkNotNull(sentence) >= sentenceId && state.status == PlaybackStatus.Playing
     }
 
-    /** The model that a sentence is heard in: the player asks for it once more for each new item. */
-    private fun modelOf(sentenceId: Int): ModelSpec? = speech.spoken.lastOrNull { it.sentenceId == sentenceId }?.model
-
-    /** The rest of sentence 10, and then the next one in [model]. */
+    /** The rest of sentence 10 in the old voice, and then the next ones in that of [model]. */
     private fun assertReadsOnIn(model: ModelSpec) {
-        readUntil(12)
-        assertEquals(listOf(Heard(10, HALF, SENTENCE_MS), Heard(11, 0, SENTENCE_MS)), heard.take(2))
-        assertEquals(listOf(model, model), listOf(11, 12).map(::modelOf))
+        readUntil(13)
+        assertEquals(listOf(Heard(10, Fast, HALF), Heard(11, model), Heard(12, model)), heard.take(3))
         assertEquals("engines in memory", 1, speech.mostInMemory)
     }
 
@@ -92,7 +88,6 @@ internal class ModelChangeTest : PlayerTest() {
         assertEquals(10 to PlaybackStatus.Playing, sentence to state.status)
         assertReadsOnIn(Full)
         assertEquals("nothing was paused", emptyList<Boolean>(), plays)
-        assertEquals("the rest of sentence 10 was there", Fast, modelOf(10))
         assertEquals("each model is loaded once", listOf(Fast, Full), speech.loads.toList())
     }
 
@@ -141,8 +136,7 @@ internal class ModelChangeTest : PlayerTest() {
         settle()
         old.complete(Unit)
         readUntil(13)
-        assertEquals(listOf(Heard(10, HALF, SENTENCE_MS), Heard(11, 0, SENTENCE_MS), Heard(12, 0, SENTENCE_MS)), heard.take(3))
-        assertEquals(listOf(Fast, Full), listOf(11, 12).map(::modelOf))
+        assertEquals(listOf(Heard(10, Fast, HALF), Heard(11, Fast), Heard(12, Full)), heard.take(3))
         assertEquals("engines in memory", 1, speech.mostInMemory)
     }
 
@@ -156,9 +150,7 @@ internal class ModelChangeTest : PlayerTest() {
         settle()
         assertFalse(player.playWhenReady)
         controller.play()
-        readUntil(12)
-        assertEquals(listOf(Heard(10, HALF, SENTENCE_MS), Heard(11, 0, SENTENCE_MS)), heard.take(2))
-        assertEquals(Full, modelOf(11))
+        assertReadsOnIn(Full)
     }
 
     @Test
@@ -230,9 +222,10 @@ internal class ModelChangeTest : PlayerTest() {
         useModel(Full)
         settle()
         assertFalse(player.playWhenReady)
+        heard.clear()
         controller.play()
         readUntil(31)
-        assertEquals(Full, modelOf(30))
+        assertEquals(Heard(30, Full), heard.first())
     }
 
     /** Swiped away, the player keeps its place but not its sound. */
@@ -247,8 +240,7 @@ internal class ModelChangeTest : PlayerTest() {
         heard.clear()
         controller.play()
         readUntil(11)
-        assertEquals(Heard(10, 0, SENTENCE_MS), heard.first())
-        assertEquals(listOf(Full, Full), listOf(10, 11).map(::modelOf))
+        assertEquals(Heard(10, Full), heard.first())
     }
 
     @Test
@@ -263,7 +255,8 @@ internal class ModelChangeTest : PlayerTest() {
         assertEquals(position to PlaybackStatus.Playing, player.currentPosition to state.status)
         assertSame("the next sentence isn't cut out again", items[11], itemsInPlayer[11])
         readUntil(12)
-        assertEquals(listOf(Heard(10, HALF, SENTENCE_MS), Heard(11, 0, SENTENCE_MS)), heard.take(2))
+        // In the file a sentence is as long as one of Fast.
+        assertEquals(listOf(Heard(10, Fast, HALF), Heard(11, Fast)), heard.take(2))
         assertEquals(emptyList<Boolean>(), plays)
         assertEquals("a file needs no voice", emptyList<ModelSpec>(), speech.loads.toList())
     }
@@ -280,7 +273,7 @@ internal class ModelChangeTest : PlayerTest() {
         model.complete(Unit)
         readUntil(21)
         assertEquals("b", state.documentId)
-        assertEquals(Full, modelOf(20))
+        assertEquals(Heard(20, Full), heard.first { it.sentenceId == 20 })
         assertTrue(player.playWhenReady)
     }
 
@@ -297,7 +290,7 @@ internal class ModelChangeTest : PlayerTest() {
         order.complete(Unit)
         playsAt("b", 20)
         readUntil(21)
-        assertEquals(Full, modelOf(20))
+        assertEquals(Heard(20, Full), heard.first { it.sentenceId == 20 })
     }
 
     @Test
@@ -321,7 +314,7 @@ internal class ModelChangeTest : PlayerTest() {
         assertHeard("a", 40)
         assertTrue(player.playWhenReady)
         readUntil(41)
-        assertEquals(Full, modelOf(40))
+        assertEquals(Heard(40, Full), heard.first { it.sentenceId == 40 })
     }
 
     @Test
@@ -351,8 +344,7 @@ internal class ModelChangeTest : PlayerTest() {
         assertEquals(11 to PlaybackStatus.Paused, sentence to state.status)
         assertEquals(SleepTimer.Off, state.sleep)
         controller.play()
-        readUntil(12)
-        assertEquals(Full, modelOf(11))
+        assertReadsOnIn(Full)
     }
 
     @Test
@@ -411,9 +403,7 @@ internal class ModelChangeTest : PlayerTest() {
         assertEquals(11, sentence)
         speech.broken.clear()
         controller.play()
-        readUntil(12)
-        assertEquals(listOf(Heard(10, HALF, SENTENCE_MS), Heard(11, 0, SENTENCE_MS)), heard.take(2))
-        assertEquals(Full, modelOf(11))
+        assertReadsOnIn(Full)
     }
 
     private companion object {

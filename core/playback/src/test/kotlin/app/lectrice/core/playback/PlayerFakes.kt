@@ -177,15 +177,17 @@ internal class FakeAudiobooks(vararg documentIds: String) : AudiobookRepository 
     }
 }
 
-/** [SENTENCE_MS] of silence as a WAV clip. */
-private val silence: ByteArray = run {
+/** So much silence as a WAV clip. */
+private fun silence(ms: Long): ByteArray {
     val sampleRate = 8_000
-    val dataBytes = (sampleRate * 2 * SENTENCE_MS / 1_000).toInt()
+    val dataBytes = (sampleRate * 2 * ms / 1_000).toInt()
     val clip = ByteBuffer.allocate(44 + dataBytes).order(ByteOrder.LITTLE_ENDIAN)
     clip.put("RIFF".toByteArray()).putInt(36 + dataBytes).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1)
     clip.putInt(sampleRate).putInt(sampleRate * 2).putShort(2).putShort(16).put("data".toByteArray()).putInt(dataBytes)
-    clip.array()
+    return clip.array()
 }
+
+private val cutOut = silence(SENTENCE_MS)
 
 /** Remembers which file is open. */
 internal class FakeSlicer : SliceReader {
@@ -200,7 +202,7 @@ internal class FakeSlicer : SliceReader {
     override fun slice(uri: String, startMs: Long, endMs: Long): ByteArray {
         openUri = uri
         onSlice()
-        return silence
+        return cutOut
     }
 
     override fun close() {
@@ -212,6 +214,9 @@ internal class FakeSlicer : SliceReader {
         close()
     }
 }
+
+/** Each model has its own pace, so the length of a sentence tells who has said it. */
+internal val ModelSpec.sentenceMs: Long get() = SENTENCE_MS + ordinal * 200
 
 /** A sentence as a voice has said it. */
 internal data class Spoken(val sentenceId: Int, val model: ModelSpec, val voiceId: String = Voices.DEFAULT_VOICE_ID)
@@ -231,7 +236,7 @@ internal class FakeSpeech(context: Context) : CoreEngine, SentenceSpeech {
     /** What happens while the core is asked something, on the thread that asks. */
     @Volatile var onCall: () -> Unit = {}
 
-    /** Each sentence is [SENTENCE_MS] of silence. */
+    /** Each sentence is silence, as long as its model takes for it ([sentenceMs]). */
     @Volatile var speaks = false
 
     /** The sentences that were made, in that order. */
@@ -303,7 +308,7 @@ internal class FakeSpeech(context: Context) : CoreEngine, SentenceSpeech {
         } finally {
             synchronized(making) { making -= engine }
         }
-        return SpokenAudio(silence, durationMs = SENTENCE_MS.toUInt(), readyAheadMs = 0u)
+        return SpokenAudio(silence(engine.model.sentenceMs), durationMs = engine.model.sentenceMs.toUInt(), readyAheadMs = 0u)
     }
 
     /** Nobody can interrupt it, like a call of the core. */
