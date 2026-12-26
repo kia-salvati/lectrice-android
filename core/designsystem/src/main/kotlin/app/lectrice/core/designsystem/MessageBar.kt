@@ -114,6 +114,7 @@ private fun AppMessage.text(): String = when (this) {
     is AppMessage.PlaceNotSaved -> stringResource(if (isStorageFull) R.string.message_place_storage_full else R.string.message_place_not_saved)
     AppMessage.NoChapters -> stringResource(R.string.message_no_chapters)
     is AppMessage.NotOpened -> stringResource(R.string.message_not_opened, isolated(shortTitle(title)))
+    is AppMessage.ModelNotLoaded -> stringResource(if (lowMemory) R.string.message_model_no_memory else R.string.message_model_not_loaded, wanted, used)
 }
 
 /** With the whole title. */

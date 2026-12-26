@@ -358,6 +358,8 @@ class BottomDrawingsTest {
             AppMessage.PlaceNotSaved(isStorageFull = false),
             AppMessage.NoChapters,
             AppMessage.NotOpened(LONG),
+            AppMessage.ModelNotLoaded("Full quality", "Fast", lowMemory = false),
+            AppMessage.ModelNotLoaded("Full quality", "Fast", lowMemory = true),
         )
     }
 }

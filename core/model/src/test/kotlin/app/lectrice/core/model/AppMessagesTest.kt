@@ -153,6 +153,17 @@ class AppMessagesTest {
     }
 
     @Test
+    fun `but it isn't told once places are saved again`() {
+        messages.inSight(false)
+        messages.post(AppMessage.PlaceNotSaved(false))
+        messages.post(AppMessage.ComputerLost)
+        messages.placeIsSaved()
+        messages.inSight(true)
+        assertSeenFor(4_000, AppMessage.ComputerLost)
+        assertNull(messages.seen)
+    }
+
+    @Test
     fun `a newer plain one stands behind that the place isn't saved`() {
         messages.post(AppMessage.PlaceNotSaved(false))
         pass(1_000)

@@ -27,6 +27,9 @@ sealed interface AppMessage {
     data object NoChapters : Plain
 
     data class NotOpened(val title: String) : Plain
+
+    /** A voice model that was just chosen; [used], the one before, is the chosen one again. */
+    data class ModelNotLoaded(val wanted: String, val used: String, val lowMemory: Boolean) : Plain
 }
 
 /** How long it is seen. */
@@ -101,6 +104,9 @@ class AppMessages(private val elapsedMs: () -> Long) {
 
     /** The book that waited is heard again, or it is gone. */
     fun nobodyWaits() = change { pending -= MessageKind.Waits }
+
+    /** Places are saved again. However late it is told, it has to be true. */
+    fun placeIsSaved() = change { pending -= MessageKind.PlaceNotSaved }
 
     /** The button of the message was pressed. */
     fun pressed() = change { shown?.let { pending -= it.message.kind } }
