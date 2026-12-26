@@ -1,5 +1,6 @@
 package app.lectrice.core.model
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
@@ -90,8 +91,12 @@ class ImportQueue(private val library: LibraryRepository, private val scope: Cor
         jobsState.update { jobs -> jobs.map { if (it.key == key) it.copy(running = true) else it } }
         return try {
             ImportOutcome.Imported(library.importPdf(source, library.describe(source)))
-        } catch (error: LectriceError) {
-            ImportOutcome.Failed(jobsState.value.firstOrNull { it.key == key }?.displayName.orEmpty(), error)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            // Anything unforeseen is told, too: uncaught here, it would close the app.
+            val known = error as? LectriceError ?: LectriceError(ErrorName.Internal, error)
+            ImportOutcome.Failed(jobsState.value.firstOrNull { it.key == key }?.displayName.orEmpty(), known)
         }
     }
 

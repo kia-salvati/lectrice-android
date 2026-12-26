@@ -93,6 +93,19 @@ class ImportQueueTest {
 
         assertEquals(listOf<ImportOutcome>(ImportOutcome.Cancelled), outcomes)
     }
+
+    @Test
+    fun `an unforeseen error is told like any other, and the next import runs`() = runTest {
+        val (queue, outcomes) = queue()
+        library.finish.completeExceptionally(IllegalStateException("invented"))
+        queue.enqueue(PdfSource("a"))
+        queue.enqueue(PdfSource("b"))
+        advanceTimeBy(CLEAN_UP_MS)
+        runCurrent()
+
+        assertEquals(listOf(ErrorName.Internal, ErrorName.Internal), outcomes.map { (it as ImportOutcome.Failed).error.name })
+        assertTrue(queue.jobs.value.isEmpty())
+    }
 }
 
 private const val CLEAN_UP_MS = 100L
