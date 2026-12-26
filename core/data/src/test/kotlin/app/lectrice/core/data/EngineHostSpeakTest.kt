@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -105,6 +106,16 @@ class EngineHostSpeakTest {
         assertEquals(ModelSpec.Fast, host.speak(::modelInUse))
         assertEquals(listOf(ModelSpec.Fast), engine.loads)
         assertEquals("who waits for a voice is told", before + 1, host.voiceChanges.value)
+    }
+
+    @Test
+    fun `a sentence that is asked for right after Try again gets a new engine`() {
+        install(ModelSpec.Fast)
+        val host = EngineHost(engine, models, EngineFactory(models), settings, CoroutineScope(StandardTestDispatcher())) { null }
+        host.speak {}
+        host.retry()
+        host.speak {}
+        assertEquals(listOf(ModelSpec.Fast, ModelSpec.Fast), engine.loads)
     }
 
     @Test
