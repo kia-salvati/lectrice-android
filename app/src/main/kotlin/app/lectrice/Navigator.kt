@@ -3,12 +3,14 @@ package app.lectrice
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.lectrice.feature.reader.ReaderWish
 
 /** The screens we control (spec §4.5: one Activity, our own back stack). Sheets are screen state, not screens. */
 sealed interface Screen {
     data object Library : Screen
 
-    data class Reader(val documentId: String, val play: Boolean) : Screen
+    /** Only [Navigator.showBook] puts one on the stack. */
+    data class Reader(val documentId: String) : Screen
 
     data object Settings : Screen
 
@@ -31,9 +33,16 @@ sealed interface Screen {
     data object ComputerHelper : Screen
 }
 
-/** A tiny back stack. [push] and [replaceTop] animate forward; [pop] animates back. */
+/** What the reader of a book is to do. [isOnlyBack]: nobody has opened it, its screen is there again after a restart. */
+class BookWish(val documentId: String, val wish: ReaderWish, val isOnlyBack: Boolean = false)
+
+/** A tiny back stack. [push] and [replaceTop] animate forward; [pop] animates back. It has one reader at most. */
 class Navigator(start: List<Screen>) {
     var stack by mutableStateOf(start)
+        private set
+
+    /** Until the reader has taken it. */
+    var wish by mutableStateOf<BookWish?>(null)
         private set
 
     /** True while the last change went back (for the transition direction). */
@@ -45,6 +54,32 @@ class Navigator(start: List<Screen>) {
     fun push(screen: Screen) {
         lastWasBack = false
         stack = stack.filterNot { it == screen } + screen
+    }
+
+    /**
+     * Somebody opens a book. Its reader is on the stack already: back to it. Else a new one comes in the place of another book's reader, or on top.
+     * What stood above the reader goes.
+     */
+    fun showBook(documentId: String, wish: ReaderWish) {
+        val reader = Screen.Reader(documentId)
+        this.wish = BookWish(documentId, wish)
+        lastWasBack = reader in stack
+        stack = stack.takeWhile { it !is Screen.Reader } + reader
+    }
+
+    /** After a restart: a reader that is there again looks at its book, but not in the place of a book that is heard. */
+    fun lookIfNoneIsHeard() {
+        val reader = stack.firstNotNullOfOrNull { it as? Screen.Reader } ?: return
+        if (wish?.documentId != reader.documentId) wish = BookWish(reader.documentId, ReaderWish.Look, isOnlyBack = true)
+    }
+
+    fun takeWish(documentId: String): BookWish? = wish?.takeIf { it.documentId == documentId }?.also { wish = null }
+
+    /** The book was removed. A page above its reader stays: that is where it can be brought back. */
+    fun closeBook(documentId: String) {
+        val reader = Screen.Reader(documentId)
+        if (top == reader) lastWasBack = true
+        stack -= reader
     }
 
     fun replaceTop(screen: Screen) {
