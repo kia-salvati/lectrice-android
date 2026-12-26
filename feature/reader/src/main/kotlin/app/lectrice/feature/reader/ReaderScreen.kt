@@ -280,7 +280,10 @@ fun ReaderScreen(
             initialDone = state.stand != Stand.Undecided
         }
     }
-    LaunchedEffect(state.currentPlace, state.followRequest, ui.follow, ready != null) { follow(false) }
+    LaunchedEffect(state.currentPlace, state.followRequest, ui.follow, ready != null) {
+        // The page doesn't move under two fingers. The line between them stays until the sentence after this one.
+        if (pinch.line == null) follow(false)
+    }
     // The first layout, and each one after the window or Android's own letters got another size, is put in its place before it is drawn.
     // The lines stay where they are when the look of the page changes: [rememberShownShape].
     val windowDensity = rememberUpdatedState(density)

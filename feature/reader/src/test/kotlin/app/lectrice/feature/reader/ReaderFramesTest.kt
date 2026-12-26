@@ -131,6 +131,9 @@ class ReaderFramesTest {
     @Test
     fun `the line between two fingers stays while it reads`() = assertLineStaysBetweenFingers {}
 
+    @Test
+    fun `the page doesn't go to a sentence that begins under two fingers`() = assertLineStaysBetweenFingers { state = heardAt(checkNotNull(state.currentSentenceId) + 2) }
+
     private fun List<DrawnParagraph>.lineHeight(): Int = first { it.lines.size > 1 }.lines.values.zipWithNext { one, two -> two - one }.first()
 
     @Test
