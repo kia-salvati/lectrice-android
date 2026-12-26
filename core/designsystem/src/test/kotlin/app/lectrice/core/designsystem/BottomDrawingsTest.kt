@@ -259,6 +259,20 @@ class BottomDrawingsTest {
     }
 
     @Test
+    fun `under the text, the button of a message stands at the right end`() {
+        message = AppMessage.Waits("a", LONG, "265")
+        show { Messages() }
+        val text = { compose.onNodeWithText("waits at", substring = true).getBoundsInRoot() }
+        val button = { compose.onNodeWithText("Go back").getBoundsInRoot() }
+        assertEquals("beside it", text().right + 8.dp, button().left)
+        width = 360
+        fontScale = 2f
+        compose.waitForIdle()
+        assertTrue(button().top >= text().bottom)
+        assertEquals(360.dp - 16.dp - 8.dp, button().right)
+    }
+
+    @Test
     fun `a finger holds a message, also when it goes under the finger`() {
         message = AppMessage.ComputerLost
         show { Messages() }

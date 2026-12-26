@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
@@ -71,6 +72,8 @@ private fun Message(message: AppMessage, onAction: (AppMessage) -> Unit, onHold:
                     isTouched = false
                 }
             },
+        // Under the text, the button stands at the right.
+        horizontalArrangement = Arrangement.End,
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Text(message.text(), Modifier.padding(top = 14.dp, bottom = 14.dp, end = LectriceTheme.space.s).semantics { contentDescription = spoken }, style = LectriceTheme.type.label)
