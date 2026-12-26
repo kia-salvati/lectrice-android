@@ -81,6 +81,7 @@ import app.lectrice.core.designsystem.PageEnd
 import app.lectrice.core.designsystem.PrimaryButton
 import app.lectrice.core.designsystem.MobileDataDialog
 import app.lectrice.core.designsystem.RadioMark
+import app.lectrice.core.designsystem.SaysOwnMessage
 import app.lectrice.core.designsystem.SecondaryButton
 import app.lectrice.core.designsystem.SpeedControl
 import app.lectrice.core.designsystem.SheetBottomSpacer
@@ -89,7 +90,6 @@ import app.lectrice.core.designsystem.Spinner
 import app.lectrice.core.designsystem.SwitchMark
 import app.lectrice.core.designsystem.Text
 import app.lectrice.core.designsystem.UsesScreen
-import app.lectrice.core.designsystem.canSayOwnMessage
 import app.lectrice.core.designsystem.switchable
 import app.lectrice.core.model.Document
 import app.lectrice.core.model.PlaybackSpeed
@@ -118,8 +118,9 @@ fun ExportPage(state: ExportUiState, actions: ExportActions, onBack: () -> Unit,
         }
     }
     LaunchedEffect(Unit) { actions.pageOpened() }
-    // The sheet covers the app's messages, so there it says its own at once.
-    val message = state.message?.takeIf { book == null || canSayOwnMessage(hasOne = true) }
+    val message = state.message
+    // The sheet covers the app's messages.
+    if (message != null && book != null) SaysOwnMessage()
     LaunchedEffect(message) {
         if (message != null) {
             delay(SNACK_MS)

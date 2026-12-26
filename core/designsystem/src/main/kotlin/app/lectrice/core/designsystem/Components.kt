@@ -646,13 +646,22 @@ enum class BannerKind { Warn, Err }
 
 /** Inline message: icon + text, actions on their own line at the right. */
 @Composable
-fun Banner(kind: BannerKind, icon: ImageVector, text: String, modifier: Modifier = Modifier, extra: (@Composable ColumnScope.() -> Unit)? = null, actions: (@Composable RowScope.() -> Unit)? = null) {
+fun Banner(
+    kind: BannerKind,
+    icon: ImageVector,
+    text: String,
+    modifier: Modifier = Modifier,
+    extra: (@Composable ColumnScope.() -> Unit)? = null,
+    /** With too little room the text scrolls above the buttons. Not on a page that scrolls itself. */
+    keepsButtons: Boolean = false,
+    actions: (@Composable RowScope.() -> Unit)? = null,
+) {
     val c = LectriceTheme.colors
     val bg = if (kind == BannerKind.Warn) c.warnBg else c.errBg
     val fg = if (kind == BannerKind.Warn) c.warnFg else c.errFg
     val shape = RoundedCornerShape(12.dp)
     Column(modifier.fillMaxWidth().clip(shape).background(bg).border(1.dp, c.edge, shape).padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(if (keepsButtons) Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()) else Modifier, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             LectriceIcon(icon, null, tint = fg)
             Column(Modifier.weight(1f)) {
                 Text(text, style = LectriceTheme.type.bodyS, color = fg)

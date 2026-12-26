@@ -89,12 +89,12 @@ import app.lectrice.core.designsystem.PlaceholderBlock
 import app.lectrice.core.designsystem.PlayButton
 import app.lectrice.core.designsystem.PrimaryButton
 import app.lectrice.core.designsystem.ProgressBarSmall
+import app.lectrice.core.designsystem.SaysOwnMessage
 import app.lectrice.core.designsystem.SheetBottomSpacer
 import app.lectrice.core.designsystem.StatusLine
 import app.lectrice.core.designsystem.StatusBarScrim
 import app.lectrice.core.designsystem.Text
 import app.lectrice.core.designsystem.UsesScreen
-import app.lectrice.core.designsystem.canSayOwnMessage
 import app.lectrice.core.model.BookNames
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.Sizes
@@ -129,8 +129,7 @@ fun LibraryScreen(state: LibraryUiState, actions: LibraryActions, onPickPdf: () 
             )
         }
         OpenPdfButton({ importMenuOpen = !importMenuOpen }, Modifier.align(Alignment.BottomEnd))
-        val canSayOwn = canSayOwnMessage(state.snackbar != null)
-        state.snackbar?.takeIf { canSayOwn }?.let { LibrarySnackbarHost(it, actions, Modifier.align(Alignment.BottomCenter)) }
+        state.snackbar?.let { LibrarySnackbarHost(it, actions, Modifier.align(Alignment.BottomCenter)) }
         state.bookSheet?.let { BookSheet(it, canExport = !state.isVoiceMissing, actions) }
         state.rename?.let { RenameDialog(it, actions) }
         state.removeConfirm?.let { RemoveDialog(it, stopsVoice = it.documentId == state.listenedToId, actions) }
@@ -482,6 +481,7 @@ private fun ImportMenu(onPdf: () -> Unit, onAudiobook: () -> Unit, modifier: Mod
 
 @Composable
 private fun LibrarySnackbarHost(snackbar: LibrarySnackbar, actions: LibraryActions, modifier: Modifier) {
+    SaysOwnMessage()
     LaunchedEffect(snackbar) {
         delay(if (snackbar is LibrarySnackbar.Removed) UNDO_MS else SNACK_MS)
         actions.snackbarDismissed()

@@ -125,6 +125,39 @@ class RemovalTest {
     }
 
     @Test
+    fun `a removal without undo is deleted at once`() = runTest {
+        val removal = controller()
+        removal.removeForGood("kite", "The Kite")
+        assertEquals(listOf("remove kite", "purge, exports of ") to listOf("kite"), calls to purged)
+        assertTrue(removal.ids().isEmpty())
+    }
+
+    /** The core deletes all removed books together. */
+    @Test
+    fun `it leaves the books their way back that were removed with undo, and their time as it was`() = runTest {
+        val removal = controller()
+        removal.remove("kite", "The Kite", deleteExports = true)
+        advanceTimeBy(RemovalController.UNDO_WINDOW_MS - 1_000)
+        removal.removeForGood("lamp", "The Lamp")
+        assertEquals(listOf("kite" to true, "lamp" to false), removal.pending.value.map { it.documentId to it.canComeBack })
+        advanceTimeBy(999)
+        assertEquals(emptyList<String>(), purged)
+        advanceTimeBy(2)
+        assertEquals("purge, exports of kite", calls.last())
+        assertEquals(listOf("kite", "lamp"), purged)
+    }
+
+    @Test
+    fun `an undo doesn't bring it back, it is deleted then`() = runTest {
+        val removal = controller()
+        removal.remove("kite", "The Kite", deleteExports = false)
+        removal.removeForGood("lamp", "The Lamp")
+        removal.undo()
+        assertEquals(listOf("remove kite", "remove lamp", "restore kite", "purge, exports of "), calls)
+        assertEquals(listOf("lamp"), purged)
+    }
+
+    @Test
     fun `a book whose PDF was added again stays, and the other one still has its way back`() = runTest {
         val removal = controller()
         removal.remove("kite", "The Kite", deleteExports = true)

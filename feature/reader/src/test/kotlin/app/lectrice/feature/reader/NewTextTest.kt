@@ -21,6 +21,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -285,6 +286,48 @@ class NewTextTest {
         model.listen()
         advanceUntilIdle()
         assertEquals(old.id to 3, playback.opened)
+    }
+
+    @Test
+    fun `Try again opens a book that couldn't be read, and the player gets it as at every opening`() = runTest(dispatcher) {
+        for ((playing, stand) in listOf(PlaybackState() to Stand.Heard, another to Stand.OnlyShown)) {
+            library.failure = ErrorName.Internal
+            val model = readerWhile(playing)
+            model.tryAgain()
+            advanceUntilIdle()
+            assertTrue("it fails once more", model.uiState.value.content is ReaderContent.Failed)
+
+            library.failure = null
+            val openings = library.openings
+            model.tryAgain()
+            // A finger can be quicker than the page.
+            model.tryAgain()
+            assertEquals(ReaderContent.Loading, model.uiState.value.content)
+            advanceUntilIdle()
+            assertEquals(old.texts to stand, model.sentences() to model.uiState.value.stand)
+            assertEquals("read once", openings + 1, library.openings)
+            assertEquals("no voice starts by that", 0, playback.plays)
+
+            model.tryAgain()
+            advanceUntilIdle()
+            assertEquals("there is nothing to try again", openings + 1, library.openings)
+        }
+    }
+
+    /** The import has repaired the book, and the player is just told. */
+    @Test
+    fun `Try again while an import of the same book ends reads it once`() = runTest(dispatcher) {
+        library.failure = ErrorName.Internal
+        val model = readerWhile(another)
+        library.failure = null
+        val openings = library.openings
+        playback.slow = CompletableDeferred()
+        appScope.launch { model.readTextAgain() }
+        runCurrent()
+        model.tryAgain()
+        playback.slow?.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(old.texts to openings + 1, model.sentences() to library.openings)
     }
 
     @Test

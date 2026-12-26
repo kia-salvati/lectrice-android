@@ -19,11 +19,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -70,6 +71,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -83,6 +85,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -125,6 +128,9 @@ internal class ListenHandlers(
     val onMessageFocused: (Boolean) -> Unit,
     val onOpenSheet: (ReaderSheet) -> Unit,
     val onHintDone: () -> Unit,
+    /** The button of the reason why the voice has stopped ([ProblemBanner]). */
+    val onProblemAction: () -> Unit,
+    val onHideProblem: () -> Unit,
     /** The Back button got the keyboard's focus, or lost it. */
     val onBackFocused: (Boolean) -> Unit,
 )
@@ -145,6 +151,8 @@ internal fun ListenView(
     locked: Boolean,
     /** A sheet is open over it. */
     isCovered: Boolean,
+    /** The reason why the voice has stopped was closed. */
+    isProblemHidden: Boolean,
     backEnabled: Boolean,
     handlers: ListenHandlers,
 ) {
@@ -217,14 +225,19 @@ internal fun ListenView(
                         },
                     )
                 }
-                val prompter: @Composable ColumnScope.() -> Unit = {
+                val problem = state.banner?.problem?.takeIf { !isProblemHidden }
+                Spoken(problem?.let { stringResource(it.text) }.orEmpty())
+                val banner: @Composable () -> Unit = {
+                    if (problem != null) ProblemBanner(problem, handlers.onProblemAction, handlers.onHideProblem, Modifier.alpha(contentAlpha), keepsButtons = true)
+                }
+                val prompter: @Composable () -> Unit = {
                     val back = state.back?.takeIf { it.isOffered }
                     // Over a sheet it is drawn there.
                     val message = state.bookmarkMessage?.takeIf { !isCovered }
                     val isBarUsed = LocalScreenMessages.current?.isBarUsed == true
-                    Box(Modifier.weight(1f).alpha(contentAlpha)) {
+                    Box(Modifier.fillMaxSize().alpha(contentAlpha)) {
                         // The hint has the same place and comes back when the buttons are gone.
-                        Teleprompter(state, actions, Modifier.fillMaxSize(), hint = !state.listenHintSeen && back == null && message == null && !isBarUsed, onHintDone = handlers.onHintDone)
+                        Teleprompter(state, actions, Modifier.fillMaxSize(), onlyCurrent = problem != null, hint = !state.listenHintSeen && back == null && message == null && !isBarUsed && problem == null, onHintDone = handlers.onHintDone)
                         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = LectriceTheme.space.l).padding(bottom = LectriceTheme.space.s), verticalArrangement = Arrangement.spacedBy(LectriceTheme.space.s)) {
                             // As it opens, this is all over the screen; until it stands they stay where they were.
                             if (openProgress >= 1f) MessagesStandHere()
@@ -238,16 +251,12 @@ internal fun ListenView(
                 }
                 if (landscape) {
                     Row(Modifier.fillMaxSize()) {
-                        Column(Modifier.weight(LANDSCAPE_TEXT_SHARE).fillMaxHeight()) {
-                            top()
-                            prompter()
-                        }
+                        ListenStage(top, banner, prompter, Modifier.weight(LANDSCAPE_TEXT_SHARE).fillMaxHeight())
                         Column(Modifier.weight(1f - LANDSCAPE_TEXT_SHARE).fillMaxHeight(), verticalArrangement = Arrangement.Center) { zone() }
                     }
                 } else {
                     Column(Modifier.fillMaxSize()) {
-                        top()
-                        prompter()
+                        ListenStage(top, banner, prompter, Modifier.weight(1f))
                         zone()
                     }
                 }
@@ -261,6 +270,31 @@ internal fun ListenView(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * What stands above the buttons: the title, why the voice has stopped, and the text in the room that is left, so the [banner] covers nothing. On a
+ * small phone, or with large letters, not even one line of text can be left: then it takes the title's place. It never reaches the buttons.
+ */
+@Composable
+private fun ListenStage(top: @Composable () -> Unit, banner: @Composable () -> Unit, text: @Composable () -> Unit, modifier: Modifier) {
+    val statusBar = WindowInsets.statusBars
+    Layout(listOf(top, banner, text), modifier) { (tops, banners, texts), room ->
+        val upTo = { height: Int -> Constraints(minWidth = room.maxWidth, maxWidth = room.maxWidth, maxHeight = height.coerceAtLeast(0)) }
+        val title = tops.single().measure(upTo(room.maxHeight))
+        val highest = statusBar.getTop(this)
+        val problem = banners.singleOrNull()?.measure(upTo(room.maxHeight - highest))
+        val lineOfText = CURRENT_LINE_SP.sp.roundToPx() + LINE_AIR.roundToPx()
+        val isUnderTitle = problem == null || title.height + problem.height + lineOfText <= room.maxHeight
+        val problemY = if (isUnderTitle) title.height else highest
+        val textY = maxOf(title.height, problemY + (problem?.height ?: 0))
+        val prompter = texts.single().measure(upTo(room.maxHeight - textY))
+        layout(room.maxWidth, room.maxHeight) {
+            if (isUnderTitle) title.place(0, 0)
+            problem?.place(0, problemY)
+            prompter.place(0, textY)
         }
     }
 }
@@ -307,9 +341,9 @@ private fun ListenTopBar(bookTitle: String, title: String, bookmark: BookmarkSta
     }
 }
 
-/** Previous / current (3 dp accent bar) / next, fades top and bottom, tap = play/pause with the flash, swipe = ± sentence. */
+/** Previous / current (3 dp accent bar) / next, fades top and bottom, tap = play/pause with the flash, swipe = ± sentence. [onlyCurrent]: there is little room. */
 @Composable
-private fun Teleprompter(state: ReaderUiState, actions: ReaderActions, modifier: Modifier, hint: Boolean, onHintDone: () -> Unit) {
+private fun Teleprompter(state: ReaderUiState, actions: ReaderActions, modifier: Modifier, onlyCurrent: Boolean, hint: Boolean, onHintDone: () -> Unit) {
     val c = LectriceTheme.colors
     val reduced = LocalReducedMotion.current
     val haptics = LocalHapticFeedback.current
@@ -399,8 +433,8 @@ private fun Teleprompter(state: ReaderUiState, actions: ReaderActions, modifier:
                 .padding(start = LectriceTheme.space.m),
             verticalArrangement = Arrangement.spacedBy(LectriceTheme.space.l, Alignment.CenterVertically),
         ) {
-            if (density.fontScale >= TALL_FONT_SCALE) {
-                // At a very large font the neighbours give their space to the current sentence, which scrolls if it still doesn't fit.
+            if (onlyCurrent || density.fontScale >= TALL_FONT_SCALE) {
+                // At a very large font, too, the neighbours give their space to the current sentence, which scrolls if it still doesn't fit.
                 Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { CurrentSlot(listen, readSkipped, finished, playing, whole = true) }
             } else {
                 val previous = if (finished) listen.current else listen.previous
@@ -641,6 +675,8 @@ private val BACK_SHIFT = 24.dp
 private val DRAG_SCALE_DISTANCE = 300.dp
 private val FLING_VELOCITY = 1000.dp
 private val TOP_BAR_HEIGHT = 56.dp
+/** Above and below one line of the sentence, where there is no room for more. */
+private val LINE_AIR = 16.dp
 private val FADE_HEIGHT = 24.dp
 private val GLIDE_DISTANCE = 40.dp
 private val SWIPE_DISTANCE = 48.dp

@@ -122,7 +122,8 @@ class LibraryViewModel(
         }
         viewModelScope.launch { playback.state.map { it.listenedToId }.distinctUntilChanged().collect { id -> state.update { it.copy(listenedToId = id) } } }
         viewModelScope.launch {
-            removal.pending.collect { removed ->
+            // Not those that were removed for good, in Storage.
+            removal.pending.map { books -> books.filter { it.canComeBack } }.distinctUntilChanged().collect { removed ->
                 state.update { current ->
                     when {
                         removed.isNotEmpty() -> current.copy(snackbar = LibrarySnackbar.Removed(removed.map { it.title }))

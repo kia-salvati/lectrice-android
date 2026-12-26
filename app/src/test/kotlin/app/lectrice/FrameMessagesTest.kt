@@ -4,7 +4,9 @@ import android.app.KeyguardManager
 import android.content.Intent
 import android.os.Looper
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -24,9 +26,11 @@ import app.lectrice.core.model.Paper
 import app.lectrice.core.model.PlaybackNotice
 import app.lectrice.core.model.PlaybackState
 import app.lectrice.core.model.PlaybackStatus
+import app.lectrice.core.model.VoiceStop
 import app.lectrice.feature.library.IncomingConfirm
 import app.lectrice.feature.library.LibrarySnackbar
 import app.lectrice.feature.reader.BookmarkMessage
+import app.lectrice.feature.reader.ReaderBanner
 import app.lectrice.feature.reader.ReaderMessage
 import app.lectrice.feature.reader.ReaderWish
 import org.junit.After
@@ -214,68 +218,77 @@ class FrameMessagesTest {
 
     // ===== the screen's own message =====
 
+    /** It answers what somebody has just done, and its Undo runs out. */
     @Test
-    fun `the book that waits goes before the screen's own message, which has its time afterwards, and all others go behind it`() {
+    fun `each screen's own message goes before the book that waits, which loses no time by it`() {
         open()
         val undo = LibrarySnackbar.Removed(listOf("Invented Book 3"))
-        then { app.library = app.library.copy(snackbar = undo) }
-        then { app.messages.post(AppMessage.Added("d", "invented.pdf")) }
-        assertEquals("its own first", true to false, isSeen("Undo") to isSeen("invented.pdf"))
-        then { player.waiting.value = c }
-        assertEquals("one at a time", false to true, isSeen("Undo") to isSeen("The Long Book"))
-        pass(10_100)
-        assertEquals("not lost", true to false, isSeen("Undo") to isSeen("invented.pdf"))
-        then { app.library = app.library.copy(snackbar = null) }
-        assertTrue(isSeen("invented.pdf"))
-    }
-
-    @Test
-    fun `the same in the reader and in Storage`() {
-        open()
-        for ((screen, own) in listOf<Pair<Screen, () -> Unit>>(
-            Screen.Reader("b") to { app.reader = { copy(message = ReaderMessage.PrepareQueued) } },
-            Screen.Storage() to { app.storage = app.storage.copy(message = "Lectrice prepares nothing.") },
+        for ((name, screen, own) in listOf<Triple<String, Screen, () -> Unit>>(
+            Triple("Undo", Screen.Library) { app.library = app.library.copy(snackbar = undo) },
+            Triple("Undo", Screen.Reader("b")) { app.reader = { copy(bookmarkMessage = BookmarkMessage.Added(3)) } },
+            Triple("Lectrice prepares", Screen.Reader("b")) { app.reader = { copy(message = ReaderMessage.PrepareQueued) } },
+            Triple("Cleared nothing", Screen.Storage()) { app.storage = app.storage.copy(message = "Cleared nothing.") },
+            Triple("can’t follow the text", Screen.Export("b")) { app.export = ExportPagesForTests.all.getValue("ready-message") },
         )) {
             show(screen)
-            then(own)
             then { player.waiting.value = c }
-            assertEquals("$screen", false to true, isSeen("Lectrice prepares") to isSeen("The Long Book"))
-            then { player.waiting.value = null }
-            assertTrue("$screen", isSeen("Lectrice prepares"))
+            pass(4_000)
+            then(own)
+            assertEquals("$name on $screen", true to false, isSeen(name) to isSeen("The Long Book"))
+            pass(30_000)
+            assertEquals("$name on $screen", emptyList<String>(), player.pressed)
+            then { app.fillPages(); app.reader = { this } }
+            assertEquals("$name on $screen", false to true, isSeen(name) to isSeen("The Long Book"))
+            pass(5_500)
+            assertTrue("$name on $screen", isSeen("The Long Book"))
+            pass(600)
+            assertEquals("$name on $screen", false, isSeen("The Long Book"))
+            player.waiting.value = null
+            player.pressed.clear()
         }
     }
 
     @Test
-    fun `the export page's own message waits behind it and has its whole time afterwards`() {
+    fun `the same in the Listen view`() {
         open()
-        show(Screen.Export("b"))
-        val own = "This audiobook can’t follow the text."
-        val isOver = { "messageShown" in app.exportAsked }
-        // Its time is counted on the screen, by Compose's clock.
-        val stays = { ms: Long -> then { compose.mainClock.advanceTimeBy(ms) } }
+        openListenView()
         then { player.waiting.value = c }
-        then { app.export = ExportPagesForTests.all.getValue("ready-message") }
-        stays(6_000)
-        assertEquals(listOf(false, true, false), listOf(isSeen(own), isSeen("The Long Book"), isOver()))
-        then { player.waiting.value = null }
-        stays(3_000)
-        assertEquals(true to false, isSeen(own) to isOver())
-        stays(1_500)
-        assertTrue(isOver())
+        then { app.reader = { heard().copy(bookmarkMessage = BookmarkMessage.Added(3)) } }
+        assertEquals(true to false, isSeen("Undo") to isSeen("The Long Book"))
+        then { app.reader = heard }
+        assertEquals(false to true, isSeen("Undo") to isSeen("The Long Book"))
     }
 
-    /** Else its Undo could be over before anybody saw it. */
     @Test
-    fun `the time of a bookmark's message stands still while the book that waits goes first`() {
+    fun `its time runs from the first moment, also while a book waits`() {
         open()
-        show(Screen.Reader("b"))
-        val holds = { app.readerAsked.filter { it.first == "holdBookmarkMessage" }.map { it.second } }
-        then { app.reader = { copy(bookmarkMessage = BookmarkMessage.Added(3)) } }
-        assertEquals(true to false, isSeen("Undo") to holds().last())
         then { player.waiting.value = c }
-        assertEquals(false to true, isSeen("Undo") to holds().last())
-        then { player.waiting.value = null }
-        assertEquals(true to false, isSeen("Undo") to holds().last())
+        // It is counted on the screen, by Compose's clock.
+        val stays = { ms: Long -> then { compose.mainClock.advanceTimeBy(ms) } }
+        show(Screen.Export("b"))
+        then { app.export = ExportPagesForTests.all.getValue("ready-message") }
+        stays(4_500)
+        assertTrue("messageShown" in app.exportAsked)
+        show(Screen.Reader("b"))
+        then { app.reader = { copy(bookmarkMessage = BookmarkMessage.Added(3)) } }
+        assertEquals("not held", false, app.readerAsked.last { it.first == "holdBookmarkMessage" }.second)
+    }
+
+    /** Both have the same place. */
+    @Test
+    fun `not for one frame does the app's message stand on it`() {
+        // Bars that stand still, so that only the messages change.
+        open(plays.copy(status = PlaybackStatus.Paused))
+        then { player.waiting.value = c }
+        compose.mainClock.autoAdvance = false
+        app.library = app.library.copy(snackbar = LibrarySnackbar.Removed(listOf("Invented Book 3")))
+        val drawn = List(6) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onRoot().captureToImage().asAndroidBitmap().takeIf { isSeen("Undo") }
+        }.filterNotNull()
+        compose.mainClock.autoAdvance = true
+        assertTrue("${drawn.size} frames", drawn.size >= 3)
+        drawn.forEachIndexed { index, picture -> assertTrue("frame $index", picture.sameAs(drawn.last())) }
     }
 
     // ===== where =====
@@ -365,6 +378,33 @@ class FrameMessagesTest {
                 picture("heard")
                 openListenView()
                 picture("listen")
+            }
+            window!!.close()
+            compose.waitForIdle()
+        }
+    }
+
+    /** With a message of the app's at its place below, in the last one. */
+    @Test
+    fun `pictures of the Listen view whose voice has stopped`() {
+        val reasons = mapOf(
+            "sentences" to ReaderBanner.VoiceFailed(why = VoiceStop.SentencesFailed), "memory" to ReaderBanner.VoiceFailed(lowMemory = true), "file" to ReaderBanner.AudiobookMissing,
+        )
+        for ((name, qualifiers) in listOf("360" to "w360dp-h640dp-xhdpi", "412" to "w412dp-h892dp-xhdpi", "892" to "w892dp-h412dp-land-xhdpi")) {
+            open(qualifiers = qualifiers)
+            for ((look, paper) in listOf("light" to Paper.Light, "dark" to Paper.Dark, "strong" to Paper.StrongDark)) for (scale in listOf(1f, 2f)) {
+                app.paper = paper
+                app.fontScale = scale
+                show(Screen.Library)
+                openListenView()
+                val picture = { of: String -> compose.onRoot().picture("stopped-$name-$look-${(scale * 100).toInt()}-$of") }
+                for ((reason, banner) in reasons) {
+                    then { app.reader = { heard().run { copy(banner = banner, player = player?.copy(status = PlaybackStatus.VoiceFailed, isPlaying = false)) } } }
+                    picture(reason)
+                }
+                then { player.waiting.value = c }
+                picture("file-message")
+                then { player.waiting.value = null }
             }
             window!!.close()
             compose.waitForIdle()

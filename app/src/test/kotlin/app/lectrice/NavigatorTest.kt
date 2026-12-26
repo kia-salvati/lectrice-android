@@ -81,7 +81,7 @@ class NavigatorTest {
     }
 
     @Test
-    fun `the reader of a removed book goes, and the page where the removal can be undone stays`() {
+    fun `the reader of a removed book goes, and the page above it, where it was removed, stays`() {
         assertEquals(listOf(Screen.Library, Screen.Storage(1_234)), after(Screen.Library, a, Screen.Storage(1_234)) { closeBook("a") }.stack)
         assertEquals("another book was removed", listOf(Screen.Library, a), after(Screen.Library, a) { closeBook("b") }.stack)
         val onTop = after(Screen.Library, a) { closeBook("a") }

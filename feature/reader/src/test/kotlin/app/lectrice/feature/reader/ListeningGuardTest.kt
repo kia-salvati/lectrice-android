@@ -65,6 +65,14 @@ class ListeningGuardTest {
     }
 
     @Test
+    fun `a locked phone tries the voice again, and doesn't choose another sound for the book`() {
+        val done = mutableListOf<String>()
+        locked.problemAction(ReaderBanner.VoiceFailed()) { done += "plays" }
+        locked.problemAction(ReaderBanner.AudiobookMissing) { done += "phone's voice" }
+        assertEquals(listOf("plays") to 1, done to waiting.size)
+    }
+
+    @Test
     fun `an open note keeps the window behind the lock screen`() {
         val listening = ReaderUiState(listen = LISTENING)
         assertTrue(listening.showsOnlyListening(ui))

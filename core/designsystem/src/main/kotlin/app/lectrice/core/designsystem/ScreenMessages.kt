@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.dp
 import app.lectrice.core.model.AppMessage
 
 /**
- * What a screen and the app's [MessageBar] know of each other: whether the screen has a message of its own ([canSayOwnMessage]), and where messages
+ * What a screen and the app's [MessageBar] know of each other: whether the screen has a message of its own ([SaysOwnMessage]), and where messages
  * stand on a screen whose bottom the app's frame doesn't know ([MessagesStandHere]). [seen]: the bar's.
  */
 @Stable
@@ -41,7 +41,6 @@ class ScreenMessages(private val seen: State<AppMessage?>) {
     val place: PaddingValues? get() = places.lastOrNull()?.value
 
     val isBarUsed: Boolean get() = seen.value != null
-    internal val isOwnFirst: Boolean get() = seen.value !is AppMessage.Waits
 
     /** For the box that the whole screen is in. */
     val onScreen: Modifier = Modifier.onPlaced { screen = it }
@@ -75,17 +74,14 @@ class ScreenMessages(private val seen: State<AppMessage?>) {
 /** Null where no frame is around the screen: it says everything itself. */
 val LocalScreenMessages = staticCompositionLocalOf<ScreenMessages?> { null }
 
-/** For a screen that draws messages of its own. False: not now, the book that waits for "Go back" goes first. */
+/** For as long as this is there the screen draws a message of its own, and the app's wait. */
 @Composable
-fun canSayOwnMessage(hasOne: Boolean): Boolean {
-    val messages = LocalScreenMessages.current ?: return true
-    if (hasOne) {
-        DisposableEffect(messages) {
-            messages.addOwn()
-            onDispose { messages.removeOwn() }
-        }
+fun SaysOwnMessage() {
+    val messages = LocalScreenMessages.current ?: return
+    DisposableEffect(messages) {
+        messages.addOwn()
+        onDispose { messages.removeOwn() }
     }
-    return messages.isOwnFirst
 }
 
 /** The app's messages stand on this line, as wide as it is. Of several the one that came last counts. */

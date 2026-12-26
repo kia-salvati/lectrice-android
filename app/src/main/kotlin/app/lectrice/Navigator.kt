@@ -81,7 +81,7 @@ class Navigator(start: List<Screen>) {
 
     fun takeWish(documentId: String): BookWish? = wish?.takeIf { it.documentId == documentId }?.also { wish = null }
 
-    /** The book was removed. Another page above its reader or its export page stays: that is where it can be brought back. */
+    /** The book was removed. Another page above its reader or its export page stays: that is Storage, where somebody has just removed it. */
     fun closeBook(documentId: String) {
         val pages = setOf(Screen.Reader(documentId), Screen.Export(documentId))
         if (top in pages) lastWasBack = true
