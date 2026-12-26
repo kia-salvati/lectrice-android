@@ -6,7 +6,6 @@
     <string name="common_ok">OK</string>
     <string name="common_loading">…</string>
     <string name="common_try_again">Try again</string>
-    <string name="common_something_wrong">Something went wrong.</string>
 
     <!-- backup -->
     <string name="backup_error_invalid">This isn’t a Lectrice backup, or it is damaged. Choose a file that Lectrice saved as a backup.</string>
@@ -235,8 +234,6 @@
 
     <!-- T3 -->
     <string name="storage_title">Storage</string>
-    <string name="storage_used">%1$s used by Lectrice</string>
-    <string name="storage_free">%1$s free on this phone</string>
     <string name="storage_models">Voice models</string>
     <string name="storage_books">Books</string>
     <string name="storage_cache">Audio cache</string>

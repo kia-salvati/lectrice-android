@@ -25,9 +25,7 @@ import app.lectrice.core.model.suspendRunCatching
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
@@ -67,8 +65,6 @@ class WorkCenter(
         scope.launch { imports.jobs.map { it.isNotEmpty() }.distinctUntilChanged().filter { it }.collect { startService() } }
         scope.launch { imports.results.filterIsInstance<ImportOutcome.Failed>().collect(::onImportFailed) }
     }
-    private val downloadError = MutableStateFlow<ErrorName?>(null)
-    val lastDownloadError: StateFlow<ErrorName?> = downloadError.asStateFlow()
 
     val download: StateFlow<DownloadProgress?> get() = installer.progress
 
@@ -81,7 +77,6 @@ class WorkCenter(
         val running = installer.progress.value?.takeIf { isDownloading }
         if (running != null && (running.spec == spec || running.state == ModelInstallState.Installing)) return
         downloadJob?.cancel()
-        downloadError.value = null
         installer.publish(DownloadProgress(spec, installer.downloadedBytes(spec), spec.info.downloadBytes, null, ModelInstallState.Downloading(installer.downloadedBytes(spec), spec.info.downloadBytes, false, false, false), wifiOnly))
         downloadJob = scope.launch {
             try {
@@ -94,7 +89,6 @@ class WorkCenter(
             } catch (error: Exception) {
                 // Anything unforeseen is shown too: uncaught here, it would close the app.
                 val name = (error as? LectriceError)?.name ?: ErrorName.Internal
-                downloadError.value = name
                 installer.publish(DownloadProgress(spec, installer.downloadedBytes(spec), spec.info.downloadBytes, null, ModelInstallState.Failed(name), wifiOnly))
                 Log.w(SCOPE, "download failed", error)
             }
