@@ -24,6 +24,7 @@ import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.TimedSentence
 import app.lectrice.core.model.Voice
 import app.lectrice.core.model.VoiceRepository
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
@@ -72,15 +73,22 @@ private object NoVoices : VoiceRepository {
 }
 
 /** Every book has an audiobook of [SENTENCES] sentences. */
-private class FakeAudiobooks(vararg documentIds: String) : AudiobookRepository by notUsed() {
+internal class FakeAudiobooks(vararg documentIds: String) : AudiobookRepository by notUsed() {
+    /** The books whose audiobook takes time to look up, until it is completed. */
+    val slow = mutableMapOf<String, CompletableDeferred<Unit>>()
+
     override val links = MutableStateFlow(documentIds.associateWith { AudiobookLink(it, "file:///$it.m4b", AudiobookKind.OwnExport, AudiobookMode.Sentences, false, 100, 100, SENTENCES * SENTENCE_MS, null, "$it.m4b", 1, 0, 0) })
-    override suspend fun timeline(documentId: String) =
-        AudiobookTimeline(AudiobookMode.Sentences, 100, SENTENCES * SENTENCE_MS, List(SENTENCES) { TimedSentence(it, it * SENTENCE_MS, (it + 1) * SENTENCE_MS) })
+    override suspend fun timeline(documentId: String): AudiobookTimeline {
+        slow[documentId]?.await()
+        return AudiobookTimeline(AudiobookMode.Sentences, 100, SENTENCES * SENTENCE_MS, List(SENTENCES) { TimedSentence(it, it * SENTENCE_MS, (it + 1) * SENTENCE_MS) })
+    }
 }
 
 /** Remembers which file is open. */
 internal class FakeSlicer : SliceReader {
-    var openUri: String? = null
+    @Volatile var openUri: String? = null
+        private set
+    @Volatile var isEnded = false
         private set
 
     override fun slice(uri: String, startMs: Long, endMs: Long): ByteArray {
@@ -92,13 +100,16 @@ internal class FakeSlicer : SliceReader {
         openUri = null
     }
 
-    override fun end() = close()
+    override fun end() {
+        isEnded = true
+        close()
+    }
 }
 
-/** The real player and controller, with nothing of the core: books "a" and "b" play from their audiobooks unless [settings] says otherwise. */
-internal fun testController(context: Context, scope: CoroutineScope, settings: FakeSettings, slicer: SliceReader): Media3PlaybackController {
+/** The real player and controller, with nothing of the core: [settings] says which of the books of [audiobooks] play from them. */
+internal fun testController(context: Context, scope: CoroutineScope, settings: FakeSettings, audiobooks: FakeAudiobooks, slicers: () -> SliceReader): Media3PlaybackController {
     val models = ModelStore(File(context.filesDir, "models"))
     val core = RustCore(context, debug = false)
     val engine = EngineHost(notUsed<CoreEngine>(), models, EngineFactory(models), settings, scope) { null }
-    return Media3PlaybackController(context, core, engine, FakeLibrary, NoVoices, settings, PositionSaver(FakeLibrary, scope), scope, PlaybackService::class.java, FakeAudiobooks("a", "b")) { slicer }
+    return Media3PlaybackController(context, core, engine, FakeLibrary, NoVoices, settings, PositionSaver(FakeLibrary, scope), scope, PlaybackService::class.java, audiobooks, slicers)
 }

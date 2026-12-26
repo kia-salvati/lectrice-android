@@ -92,6 +92,9 @@ class Media3PlaybackController(
     private val generated = GeneratedSpeech(core, engine, params, readAhead)
     /** Read on ExoPlayer's loader thread. */
     @Volatile private var sentenceAudio: SentenceAudioSource = generated
+    /** Still open: the player may ask them for a sentence until its list is made for [sentenceAudio]. */
+    private val replacedAudio = mutableListOf<SentenceAudioSource>()
+    private var loadJob: Job? = null
     private val mutable = MutableStateFlow(PlaybackState())
     override val state: StateFlow<PlaybackState> = mutable.asStateFlow()
 
@@ -169,21 +172,33 @@ class Media3PlaybackController(
             player.clearMediaItems()
             sleep.set(SleepTimer.Off)
         }
-        scope.launch(Dispatchers.Main) { load(document, sentenceId, play) }
+        startLoading { load(document, sentenceId, play) }
+    }
+
+    /** What was asked for last counts: an audiobook in another app can take a minute to look up, and must not come after it. Main thread. */
+    private fun startLoading(load: suspend () -> Unit): Job {
+        loadJob?.cancel()
+        return scope.launch(Dispatchers.Main) { load() }.also { loadJob = it }
     }
 
     private suspend fun load(opened: Document, sentenceId: Int?, play: Boolean) {
-        val before = sentenceAudio
         loadBook(opened, sentenceId, play)
-        endAudio(before)
+        endReplacedAudio()
+    }
+
+    private fun useAudio(source: SentenceAudioSource) {
+        if (source !== sentenceAudio) replacedAudio += sentenceAudio
+        sentenceAudio = source
     }
 
     /**
      * An audiobook that isn't played any more lets go of its file and the phone's decoder. Not on this thread: it can be in the middle of a
      * sentence.
      */
-    private fun endAudio(before: SentenceAudioSource) {
-        if (before !== sentenceAudio) scope.launch(Dispatchers.IO) { before.end() }
+    private fun endReplacedAudio() {
+        val replaced = replacedAudio.toList()
+        replacedAudio.clear()
+        scope.launch(Dispatchers.IO) { replaced.forEach(SentenceAudioSource::end) }
     }
 
     private suspend fun loadBook(opened: Document, sentenceId: Int?, play: Boolean) {
@@ -192,10 +207,11 @@ class Media3PlaybackController(
         val source = settings.audioSource(opened.id)
         val timeline = if (source == AudioSource.Audiobook) audiobooks.timeline(opened.id)?.takeIf { it.mode == AudiobookMode.Sentences } else null
         audiobookMissing = source == AudioSource.Audiobook && timeline == null
-        sentenceAudio = timeline?.let { found ->
+        val slices = timeline?.let { found ->
             val uri = audiobooks.links.value[opened.id]?.uri ?: return@let null
             AudiobookSlices(AudiobookPlayback(opened.id, uri, found.sentences.associateBy { it.sentenceId }), slicers())
-        } ?: generated
+        }
+        useAudio(slices ?: generated)
         fileSpeedPercent = timeline?.fileSpeedPercent ?: PERCENT
         val built = try {
             buildOrder(opened, readAloud)
@@ -261,7 +277,7 @@ class Media3PlaybackController(
         saveNow()
         player.pause()
         player.clearMediaItems()
-        scope.launch(Dispatchers.Main) {
+        startLoading {
             if (source == AudioSource.Audiobook) suspendRunCatching { core.call("stop_read_ahead") { it.stopReadAhead(opened.id) } }
             load(opened, current, wasPlaying)
         }
@@ -496,11 +512,11 @@ class Media3PlaybackController(
         player.clearMediaItems()
         sleep.set(SleepTimer.Off)
         settleJob?.cancel()
+        loadJob?.cancel()
         document = null
         order = null
-        val before = sentenceAudio
-        sentenceAudio = generated
-        endAudio(before)
+        useAudio(generated)
+        endReplacedAudio()
         audiobookMissing = false
         readAhead.onBook(null)
         mutable.value = PlaybackState()
@@ -849,7 +865,11 @@ class Media3PlaybackController(
     suspend fun resumeLastBook(): Boolean {
         val id = settings.settings.value.lastPlayedDocumentId ?: return false
         val opened = suspendRunCatching { library.getDocument(id, markOpened = false) }.getOrNull() ?: return false
-        withContext(Dispatchers.Main) { load(opened, opened.lastSentenceId, play = false) }
+        withContext(Dispatchers.Main) {
+            // A book that somebody opens meanwhile goes first.
+            val opening = loadJob?.takeIf { it.isActive } ?: startLoading { load(opened, opened.lastSentenceId, play = false) }
+            opening.join()
+        }
         return true
     }
 
