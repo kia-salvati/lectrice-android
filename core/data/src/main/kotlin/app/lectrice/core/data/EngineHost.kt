@@ -281,9 +281,14 @@ class EngineHost(
         Log.i(SCOPE, "engine unloaded ($reason)")
     }
 
-    /** The user picked another model, or a download finished: the next [ensureLoaded] loads it. */
-    suspend fun modelChanged() = mutex.withLock {
-        loadedModelId = null
+    /** The user picked another model, or another computer helps: the next [ensureLoaded] loads it. */
+    suspend fun modelChanged() = mutex.withLock { onChangeLocked(isLoadedStill = false) }
+
+    /** [spec] was downloaded or imported, for the first time or anew. Another one that is in use stays loaded: a reader would hear the gap. */
+    suspend fun modelInstalled(spec: ModelSpec) = mutex.withLock { onChangeLocked(isLoadedStill = spec != activeModel()) }
+
+    private fun onChangeLocked(isLoadedStill: Boolean) {
+        if (!isLoadedStill) loadedModelId = null
         voiceState.value = stateWithoutEngine()
         voiceChanged.update { it + 1 }
     }

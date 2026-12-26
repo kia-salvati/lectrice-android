@@ -94,6 +94,28 @@ class EngineHostSpeakTest {
         assertTrue(engine.isLoaded)
     }
 
+    /** Loading takes seconds, and that would be heard. */
+    @Test
+    fun `a model that is installed beside the one in use doesn't have that one loaded again`() {
+        install(ModelSpec.Fast)
+        host.speak(::modelInUse)
+        val before = host.voiceChanges.value
+        install(ModelSpec.Small)
+        runBlocking { host.modelInstalled(ModelSpec.Small) }
+        assertEquals(ModelSpec.Fast, host.speak(::modelInUse))
+        assertEquals(listOf(ModelSpec.Fast), engine.loads)
+        assertEquals("who waits for a voice is told", before + 1, host.voiceChanges.value)
+    }
+
+    @Test
+    fun `the model in use is loaded again when it is installed anew`() {
+        install(ModelSpec.Fast)
+        host.speak(::modelInUse)
+        runBlocking { host.modelInstalled(ModelSpec.Fast) }
+        host.speak(::modelInUse)
+        assertEquals(listOf(ModelSpec.Fast, ModelSpec.Fast), engine.loads)
+    }
+
     @Test
     fun `two sentences are made at the same time`() {
         install(ModelSpec.Fast)

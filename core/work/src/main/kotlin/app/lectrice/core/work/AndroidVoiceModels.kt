@@ -131,7 +131,7 @@ class AndroidVoiceModels(
             // A paused or failed download of the same model has nothing left to do.
             cancelDownload(spec)
             if (settings.settings.value.activeModelId == null || engine.activeModel() == null) settings.update { it.copy(activeModelId = spec.info.id) }
-            engine.modelChanged()
+            engine.modelInstalled(spec)
             ModelImport(spec.info, alreadyInstalled = false)
         } finally {
             // A cancel that comes after the unpacked model got its name is too late, at whatever step it is noticed: the

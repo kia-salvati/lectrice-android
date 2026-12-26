@@ -88,7 +88,7 @@ class WorkCenter(
                 installer.install(spec, network)
                 installer.publish(DownloadProgress(spec, spec.info.downloadBytes, spec.info.downloadBytes, null, ModelInstallState.Installed, wifiOnly))
                 if (engine.activeModel() == spec || settings.settings.value.activeModelId == null) settings.update { it.copy(activeModelId = spec.info.id) }
-                engine.modelChanged()
+                engine.modelInstalled(spec)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
