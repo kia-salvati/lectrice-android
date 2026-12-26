@@ -76,6 +76,7 @@ class LibraryViewModelTest {
     private fun TestScope.viewModel(): LibraryViewModel {
         val playback = object : PlaybackController by unused() {
             override val state = MutableStateFlow(PlaybackState())
+            override suspend fun stopFor(documentId: String) = Unit
             override fun retitle(documentId: String, title: String) {
                 retitled += documentId to title
             }

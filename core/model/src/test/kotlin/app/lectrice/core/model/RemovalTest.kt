@@ -43,17 +43,60 @@ class RemovalTest {
         if (documentId == failing) throw LectriceError(ErrorName.StorageFull)
     }
 
+    private var onStopFor: suspend (String) -> Unit = {}
+
+    private val settings = object : SettingsStore by unused() {
+        override val settings = MutableStateFlow(AppSettings())
+        override fun update(change: (AppSettings) -> AppSettings) {
+            settings.value = change(settings.value)
+        }
+        override fun forgetBook(documentId: String) = Unit
+    }
+
     private fun TestScope.controller(): RemovalController {
         val playback = object : PlaybackController by unused() {
-            override val state = MutableStateFlow(PlaybackState())
-        }
-        val settings = object : SettingsStore by unused() {
-            override fun forgetBook(documentId: String) = Unit
+            override suspend fun stopFor(documentId: String) = onStopFor(documentId)
         }
         return RemovalController(library, playback, settings, backgroundScope) { purged += it }
     }
 
     private fun RemovalController.ids() = pending.value.map { it.documentId }
+
+    @Test
+    fun `the core removes a book only when the player has written its place`() = runTest {
+        val written = CompletableDeferred<Unit>()
+        onStopFor = { written.await() }
+        val remove = launch { controller().remove("kite", "The Kite", deleteExports = false) }
+        runCurrent()
+        assertEquals(emptyList<String>(), calls)
+        written.complete(Unit)
+        remove.join()
+        assertEquals(listOf("remove kite"), calls)
+    }
+
+    /** A button on a headset, for instance, brings the book back that was played last. */
+    @Test
+    fun `the player lets go also of a book that came back while the core removed it`() = runTest {
+        onStopFor = { calls += "stop $it" }
+        val removal = controller()
+        removal.remove("kite", "The Kite", deleteExports = false)
+        assertEquals(listOf("stop kite", "remove kite", "stop kite"), calls)
+        assertEquals(listOf("kite"), removal.ids())
+    }
+
+    /** Its PDF can be added again, and nobody has listened to that one. */
+    @Test
+    fun `a restart doesn't bring back a book that was deleted`() = runTest {
+        settings.update { it.copy(lastPlayedDocumentId = "kite") }
+        val removal = controller()
+        removal.remove("lamp", "The Lamp", deleteExports = false)
+        removal.purgeNow()
+        assertEquals("another one was deleted", "kite", settings.settings.value.lastPlayedDocumentId)
+        removal.remove("kite", "The Kite", deleteExports = false)
+        assertEquals("there is still a way back", "kite", settings.settings.value.lastPlayedDocumentId)
+        removal.purgeNow()
+        assertEquals(null, settings.settings.value.lastPlayedDocumentId)
+    }
 
     @Test
     fun `a second book removed within seconds leaves the first its way back`() = runTest {

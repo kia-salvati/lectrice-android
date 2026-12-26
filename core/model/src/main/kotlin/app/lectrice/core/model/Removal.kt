@@ -41,9 +41,11 @@ class RemovalController(
     suspend fun remove(documentId: String, title: String, deleteExports: Boolean) = once {
         timer?.cancel()
         try {
-            if (playback.state.value.documentId == documentId) playback.stop()
+            playback.stopFor(documentId)
             library.removeDocument(documentId)
             pendingState.update { it.without(documentId) + PendingRemoval(documentId, title, deleteExports) }
+            // It can have come back while the core was busy: a headset's button brings the book that was played last.
+            playback.stopFor(documentId)
         } finally {
             if (pendingState.value.isNotEmpty()) startTimer()
         }
@@ -68,6 +70,7 @@ class RemovalController(
         suspendRunCatching { library.purgeRemoved(removals.filter { it.deleteExports }.map { it.documentId }) }
         removals.forEach { removal ->
             settings.forgetBook(removal.documentId)
+            settings.update { if (it.lastPlayedDocumentId == removal.documentId) it.copy(lastPlayedDocumentId = null) else it }
             onPurged(removal.documentId)
         }
     }
