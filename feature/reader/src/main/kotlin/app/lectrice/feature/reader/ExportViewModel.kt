@@ -42,7 +42,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -115,7 +114,7 @@ data class ExportUiState(
     /** The voice model whose download would use mobile data. */
     val askMobileData: MobileDataQuestion? = null,
     val message: ExportMessage? = null,
-    /** The open book is set to play from its audiobook file. */
+    /** The book is set to play from its audiobook file. */
     val isListeningFromFile: Boolean = false,
     val voiceSample: VoiceSampleState = VoiceSampleState(),
 )
@@ -221,9 +220,6 @@ class ExportViewModel(
             state.update { it.copy(voices = list, voiceId = Voices.usable(it.voiceId, list)) }
             if (state.value.voiceId != picked) recompute()
         }
-        viewModelScope.launch {
-            playback.state.map { it.documentId == document.id && it.source == AudioSource.Audiobook }.collect { fromFile -> state.update { it.copy(isListeningFromFile = fromFile) } }
-        }
         viewModelScope.launch { platform.sampleState.collect { sample -> state.update { it.copy(voiceSample = sample) } } }
         viewModelScope.launch {
             combine(exports.exports, exports.systemPauseCause, models.statuses, models.download) { list, causes, _, _ -> list to causes }.collect { (list, causes) ->
@@ -238,6 +234,8 @@ class ExportViewModel(
         }
         viewModelScope.launch { suspendRunCatching { exports.refresh() } }
     }
+
+    private fun showSource() = state.update { it.copy(isListeningFromFile = settings.audioSource(document.id) == AudioSource.Audiobook) }
 
     private fun showChoose() {
         choosing = true
@@ -375,9 +373,9 @@ class ExportViewModel(
         }
     }
 
-    /** From the saved place's chapter (or the first when not started / finished), as far as fits. */
+    /** From the chapter where the book is read (or the first when not started / finished), as far as fits. */
     private fun suggestion(choices: List<RangeChoice>, whole: ExportEstimate, speed: PlaybackSpeed, free: Long): Pair<Int, Int>? {
-        val place = playback.state.value.currentSentenceId ?: document.lastSentenceId ?: 0
+        val place = playback.state.value.placeIn(document.id) ?: document.lastSentenceId ?: 0
         val start = choices.indexOfLast { it.firstSentence <= place }.coerceAtLeast(0)
         val lengths = choices.map { choice -> rangeMs(whole, choice.index, choice.index, choices) }
         val end = ExportSpace.suggestEnd(lengths, start, speed, free) ?: return null
@@ -574,7 +572,7 @@ class ExportViewModel(
                     state.update { it.copy(message = ExportMessage.CantFollowText) }
                     return@launch
                 }
-                playback.setAudioSource(AudioSource.Audiobook)
+                setSource(AudioSource.Audiobook)
                 closings.emit(Unit)
             } catch (error: LectriceError) {
                 if (error.name == ErrorName.FileUnreadable) showFileGone(export, isGone = true) else state.update { it.copy(message = ExportMessage.Failed(error.name)) }
@@ -583,11 +581,19 @@ class ExportViewModel(
     }
 
     override fun usePhoneVoice() {
-        playback.setAudioSource(AudioSource.Generated)
+        setSource(AudioSource.Generated)
         viewModelScope.launch { closings.emit(Unit) }
     }
 
-    override fun pageOpened() = lookForFile()
+    private fun setSource(source: AudioSource) {
+        playback.setAudioSource(document.id, source)
+        showSource()
+    }
+
+    override fun pageOpened() {
+        showSource()
+        lookForFile()
+    }
 
     private fun launchExport(block: suspend (AudioExport) -> Unit) {
         val export = (state.value.page as? ExportPage.Progress)?.export ?: return

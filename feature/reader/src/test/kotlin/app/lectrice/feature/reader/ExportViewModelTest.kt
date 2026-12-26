@@ -9,6 +9,8 @@ import app.lectrice.core.model.PauseReason
 import app.lectrice.core.model.SystemPauseCause
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackState
+import app.lectrice.core.model.PlaybackStatus
+import app.lectrice.core.model.TocEntry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -29,9 +31,10 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class ExportViewModelTest {
     private val dispatcher = StandardTestDispatcher()
-    private val document = inventedDocument()
+    private var document = inventedDocument()
     private val platform = FakeExportPlatform()
-    private val playback = FakePlayback()
+    private val settings = FakeSettings()
+    private val playback = FakePlayback(settings)
     private val audiobooks = FakeAudiobooks()
 
     @Before
@@ -40,7 +43,7 @@ class ExportViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun TestScope.viewModel(exports: FakeExports, settings: FakeSettings = FakeSettings(), models: FakeModels = FakeModels()): ExportViewModel {
+    private fun TestScope.viewModel(exports: FakeExports, settings: FakeSettings = this@ExportViewModelTest.settings, models: FakeModels = FakeModels()): ExportViewModel {
         val model = ExportViewModel(document, exports, models, FakeVoices(), playback, settings, platform, audiobooks)
         advanceUntilIdle()
         return model
@@ -222,6 +225,47 @@ class ExportViewModelTest {
 
         assertEquals(listOf(AudioSource.Generated, 3, 1), listOf(playback.state.value.source, playback.state.value.currentSentenceId, closed))
         page.cancel()
+    }
+
+    /** Another book, heard from its audiobook or not, near its end. */
+    private fun another(source: AudioSource) = PlaybackState(documentId = "another", currentSentenceId = 5, status = PlaybackStatus.Playing, wasPlayed = true, source = source)
+
+    @Test
+    fun `the page speaks of the sound of its own book and changes only that, whichever book is heard`() = runTest(dispatcher) {
+        val exports = FakeExports()
+        exports.list.value = listOf(savedExport)
+        playback.state.value = another(AudioSource.Audiobook)
+        val model = viewModel(exports)
+        assertFalse(model.uiState.value.isListeningFromFile)
+
+        playback.state.value = another(AudioSource.Generated)
+        model.listenFromFile()
+        advanceUntilIdle()
+        assertEquals(AudioSource.Audiobook to another(AudioSource.Generated), settings.audioSource(document.id) to playback.state.value)
+        assertTrue(model.uiState.value.isListeningFromFile)
+
+        playback.state.value = another(AudioSource.Audiobook)
+        model.usePhoneVoice()
+        advanceUntilIdle()
+        assertEquals(AudioSource.Generated to another(AudioSource.Audiobook), settings.audioSource(document.id) to playback.state.value)
+        assertFalse(model.uiState.value.isListeningFromFile)
+
+        settings.setAudioSource(document.id, AudioSource.Audiobook)
+        model.pageOpened()
+        assertTrue("it was chosen elsewhere since", model.uiState.value.isListeningFromFile)
+    }
+
+    @Test
+    fun `a part begins at the book's own place, not at the sentence of another book`() = runTest(dispatcher) {
+        document = document.copy(toc = listOf(TocEntry(0, "1. First", 1, 0, 1), TocEntry(1, "2. Second", 1, 2, 2), TocEntry(2, "3. Third", 1, 4, 3)), lastSentenceId = 2)
+        playback.state.value = another(AudioSource.Generated)
+        val model = viewModel(FakeExports())
+        model.openPart()
+        assertEquals(1, model.uiState.value.rangeFrom)
+
+        playback.state.value = another(AudioSource.Generated).copy(documentId = document.id)
+        model.openPart()
+        assertEquals("the heard one goes from where it is read", 2, model.uiState.value.rangeFrom)
     }
 
     @Test

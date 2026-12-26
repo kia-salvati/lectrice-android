@@ -114,7 +114,7 @@ internal class FakeVoices : VoiceRepository {
     override suspend fun listVoices() = listOf(Voice("af_heart", "Heart", VoiceLanguage.EnUs, VoiceGender.Female), Voice("bf_emma", "Emma", VoiceLanguage.EnGb, VoiceGender.Female))
 }
 
-internal class FakePlayback : PlaybackController {
+internal class FakePlayback(private val settings: FakeSettings = FakeSettings()) : PlaybackController {
     override val state = MutableStateFlow(PlaybackState())
     override val waiting = MutableStateFlow<BookThatWaits?>(null)
     override val notices = MutableSharedFlow<PlaybackNotice>()
@@ -142,8 +142,11 @@ internal class FakePlayback : PlaybackController {
     override fun setVoice(voiceId: String) = Unit
     override fun setReadAloud(readAloud: ReadAloud) = Unit
     override fun setSleepTimer(timer: SleepTimer) = Unit
-    override fun setAudioSource(source: AudioSource) = state.update { it.copy(source = source) }
-    override fun setAudioSource(documentId: String, source: AudioSource) = Unit
+    override fun setAudioSource(source: AudioSource) = Unit
+    override fun setAudioSource(documentId: String, source: AudioSource) {
+        settings.setAudioSource(documentId, source)
+        state.update { if (it.documentId == documentId) it.copy(source = source) else it }
+    }
     override fun retitle(documentId: String, title: String) = Unit
     override fun stop() = Unit
 }
@@ -153,8 +156,11 @@ internal class FakeSettings : SettingsStore {
     override fun update(change: (AppSettings) -> AppSettings) {
         settings.value = change(settings.value)
     }
-    override fun audioSource(documentId: String) = AudioSource.Generated
-    override fun setAudioSource(documentId: String, source: AudioSource) = Unit
+    private val sources = mutableMapOf<String, AudioSource>()
+    override fun audioSource(documentId: String) = sources[documentId] ?: AudioSource.Generated
+    override fun setAudioSource(documentId: String, source: AudioSource) {
+        sources[documentId] = source
+    }
     override fun isSlowTipShown(documentId: String) = false
     override fun setSlowTipShown(documentId: String) = Unit
     override fun forgetBook(documentId: String) = Unit
