@@ -108,7 +108,7 @@ internal class DrawnFrames : ExternalResource() {
         const val SECOND_DOWN = MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
         const val SECOND_UP = MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
 
-        private const val FRAME_MS = 16L
+        const val FRAME_MS = 16L
         private val PARAGRAPH = Regex("^Paragraph (\\d+)")
         private var latest: DrawnFrames? = null
 
