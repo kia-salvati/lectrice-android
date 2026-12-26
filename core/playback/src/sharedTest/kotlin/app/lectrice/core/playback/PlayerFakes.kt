@@ -336,11 +336,12 @@ internal fun testEngine(scope: CoroutineScope, settings: SettingsStore, speech: 
 internal fun testController(
     context: Context,
     scope: CoroutineScope,
-    settings: FakeSettings,
-    library: FakeLibrary,
-    audiobooks: FakeAudiobooks,
-    voices: FakeVoices,
+    settings: SettingsStore,
+    library: LibraryRepository,
+    audiobooks: AudiobookRepository,
+    voices: VoiceRepository,
     speech: FakeSpeech,
     engine: EngineHost,
+    positions: PositionSaver = PositionSaver(library, scope),
     slicers: () -> SliceReader,
-) = Media3PlaybackController(context, speech.core, engine, library, voices, settings, PositionSaver(library, scope), scope, PlaybackService::class.java, audiobooks, slicers, speech)
+) = Media3PlaybackController(context, speech.core, engine, library, voices, settings, positions, scope, PlaybackService::class.java, audiobooks, slicers, speech)
