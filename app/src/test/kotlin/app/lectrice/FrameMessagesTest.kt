@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.core.graphics.Insets
 import app.lectrice.core.model.AppMessage
 import app.lectrice.core.model.BlockKind
@@ -311,6 +312,33 @@ class FrameMessagesTest {
         compose.onNodeWithContentDescription("Back to reading").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         assertTrue("above the pill again", (boundsOf("Previous sentence").top - message().bottom) / density in 4f..28f)
+    }
+
+    @Test
+    fun `the Listen view's hint has the same place and waits`() {
+        open()
+        then { player.waiting.value = c }
+        openListenView()
+        app.reader = { heard().copy(listenHintSeen = false) }
+        compose.waitForIdle()
+        assertEquals(true to false, isSeen("The Long Book") to isSeen("Got it"))
+        then { player.waiting.value = null }
+        assertTrue(isSeen("Got it"))
+    }
+
+    @Test
+    fun `it isn't drawn over the speeds beside the held Pause`() {
+        open()
+        app.reader = heard
+        show(Screen.Reader("a"))
+        then { player.waiting.value = c }
+        val pause = compose.onNodeWithContentDescription("Pause")
+        pause.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(700)
+        compose.waitForIdle()
+        assertEquals(true to false, isSeen("1.25×") to isSeen("The Long Book"))
+        then { pause.performTouchInput { up() } }
+        assertTrue(isSeen("The Long Book"))
     }
 
     @Test
