@@ -67,6 +67,9 @@ class LibraryViewModelTest {
     private val retitled = mutableListOf<Pair<String, String>>()
     private lateinit var removal: RemovalController
 
+    /** One that is older than the library's screen. */
+    private var imports: ImportQueue? = null
+
     @Before
     fun setUp() = Dispatchers.setMain(dispatcher)
 
@@ -87,7 +90,7 @@ class LibraryViewModelTest {
         }
         removal = RemovalController(library, playback, settings, backgroundScope)
         val model = LibraryViewModel(
-            library, playback, ImportQueue(library, backgroundScope), removal, settings, voice,
+            library, playback, imports ?: ImportQueue(library, backgroundScope), removal, settings, voice,
             navigation, FakeAudiobooks, incoming, notices, exports, now = { 0L },
         )
         advanceUntilIdle()
@@ -235,7 +238,35 @@ class LibraryViewModelTest {
         model.acceptIncoming(model.uiState.value.incomingConfirm!!.key)
         runCurrent()
 
-        assertEquals(PdfSource("content://sender/7", "Copper lamps.pdf"), library.described.first())
+        assertEquals(PdfSource("content://sender/7", "Copper lamps.pdf", fromAnotherApp = true), library.described.first())
+    }
+
+    @Test
+    fun `an added book is in the list at once, and the library opens nothing by itself`() = runTest(dispatcher) {
+        library.importEnds = CompletableDeferred()
+        val model = viewModel()
+        model.pickedPdf("content://files/1")
+        runCurrent()
+        val lists = library.listed
+
+        library.importEnds!!.complete(ImportResult(DocumentSummary(BOOK, "Paper boats", "boats.pdf", 1, 1, 0, 0, null), alreadyInLibrary = false))
+        runCurrent()
+        assertEquals(lists + 1, library.listed)
+        assertEquals(emptyList<String>() to null, navigation.opened to model.uiState.value.snackbar)
+    }
+
+    @Test
+    fun `why a file couldn't be added while the library wasn't there is said when it is`() = runTest(dispatcher) {
+        val older = ImportQueue(library, backgroundScope).also { imports = it }
+        older.enqueue(PdfSource("content://files/1"))
+        runCurrent()
+
+        assertEquals(listOf(ErrorName.FileUnreadable), viewModel().uiState.value.importErrors.map { it.name })
+        val later = viewModel()
+        later.dismissImportErrors()
+        runCurrent()
+        assertTrue(later.uiState.value.importErrors.isEmpty())
+        assertTrue("said once", viewModel().uiState.value.importErrors.isEmpty())
     }
 
     @Test
@@ -278,7 +309,7 @@ class LibraryViewModelTest {
     }
 
     @Test
-    fun `files opened one after the other each keep their error, also when a good one opens its book`() = runTest(dispatcher) {
+    fun `files opened one after the other each keep their error, also when a good one is added`() = runTest(dispatcher) {
         library.importEnds = CompletableDeferred()
         val model = viewModel()
         (1..3).forEach { model.pickedPdf("content://files/$it") }
@@ -295,9 +326,9 @@ class LibraryViewModelTest {
         library.importEnds!!.complete(ImportResult(DocumentSummary(BOOK, "Paper boats", "boats.pdf", 1, 1, 0, 0, null), alreadyInLibrary = false))
         runCurrent()
 
-        assertEquals(listOf(BOOK), navigation.opened)
         assertEquals("they wait in the library for an OK", 2, model.uiState.value.importErrors.size)
         model.dismissImportErrors()
+        runCurrent()
         assertTrue(model.uiState.value.importErrors.isEmpty())
     }
 

@@ -236,6 +236,38 @@ class OpenScreensTest {
         assertEquals(0 to listOf(ReaderWish.Look), player.askedToBringBack to reader("b").wishes)
     }
 
+    /** What was added without a window isn't told in the next one. */
+    @Test
+    fun `it says when somebody starts the app anew, and not when its screens are only back`() {
+        val activity = started().withLargerLetters()
+        assertEquals(1, app.newStarts)
+        val saved = activity.ended()
+        started(saved)
+        assertEquals(1, app.newStarts)
+        started()
+        assertEquals(2, app.newStarts)
+    }
+
+    @Test
+    fun `a file from another app isn't lost when the letters get larger before its sender has answered`() {
+        val activity = started().then { push(Screen.Settings) }
+        val answer = CompletableDeferred<Boolean>()
+        activity.get().screens.ask { answer.await() }
+        assertEquals(true, activity.get().screens.isAsking)
+        activity.withLargerLetters()
+        answer.complete(true)
+        letTimePass()
+        assertEquals("where the question is", listOf(Screen.Library) to false, activity.navigator.stack to activity.get().screens.isAsking)
+    }
+
+    @Test
+    fun `a file that isn't taken changes nothing`() {
+        val activity = started().then { push(Screen.Settings) }
+        activity.get().screens.ask { false }
+        letTimePass()
+        assertEquals(listOf(Screen.Library, Screen.Settings), activity.navigator.stack)
+    }
+
     @Test
     fun `the reader of a removed book ends, also below the page where it was removed`() {
         val activity = started().then { showBook("a", ReaderWish.Look) }.then { push(Screen.Storage(1_234)) }
@@ -255,7 +287,7 @@ class ScreensActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as AppWithoutCore
-        screens = openScreens(savedInstanceState, { Screen.Library }, app.player, app.removed)
+        screens = openScreens(savedInstanceState, { Screen.Library }, app.player, app.removed) { app.newStarts++ }
         setContent {
             val screen = screens.navigator.top
             screens.stores.Scope(screen, screens.navigator.stack) {
@@ -275,6 +307,7 @@ class ScreensActivity : ComponentActivity() {
 class AppWithoutCore : Application() {
     var player = PlayerWithOneBook()
     val removed = MutableStateFlow<List<PendingRemoval>>(emptyList())
+    var newStarts = 0
 
     /** Every reader that was made. */
     val readers = mutableListOf<ReaderStandIn>()
@@ -324,6 +357,17 @@ class PlayerWithOneBook : PlaybackController by (Proxy.newProxyInstance(Playback
         pressed += "forget ${waiting.value?.documentId}"
         waiting.value = null
     }
+
+    /** The books whose text it was told to read again, each until [hasReadAgain]. */
+    val readAgain = mutableListOf<String>()
+    var hasReadAgain = CompletableDeferred(Unit)
+
+    override suspend fun readAgain(documentId: String) {
+        readAgain += documentId
+        hasReadAgain.await()
+    }
+
+    override suspend fun stopFor(documentId: String) = Unit
 
     override suspend fun bringBack(): Boolean {
         askedToBringBack++

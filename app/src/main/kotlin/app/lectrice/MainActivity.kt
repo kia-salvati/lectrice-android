@@ -1,6 +1,7 @@
 package app.lectrice
 
 import android.Manifest
+import android.content.ContentResolver
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
@@ -89,7 +90,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         volumeControlStream = AudioManager.STREAM_MUSIC
-        screens = openScreens(savedInstanceState, ::startScreen, container.playback, container.removal.pending)
+        screens = openScreens(savedInstanceState, ::startScreen, container.playback, container.removal.pending, container.imported::startAnew)
         // A recreated Activity gets its first intent again: it was handled then.
         if (savedInstanceState == null) handleIntent(intent)
         askNotificationsBeforeFirstWork()
@@ -151,27 +152,25 @@ class MainActivity : ComponentActivity() {
         val action = intent?.action
         val declaredType = intent?.type
         val senderName = suspendRunCatching { intent?.getStringExtra(Intent.EXTRA_TITLE) }.getOrNull()
-        lifecycleScope.launch {
+        // Nothing of this Activity: another one can be here before the sender has answered.
+        val files = applicationContext.contentResolver
+        val ownPackage = packageName
+        val incoming = container.incoming
+        screens.ask {
             // The sender's provider can throw or never answer.
-            val type = declaredType ?: suspendRunCatching { ForeignCalls.ask(ForeignCalls.QUESTION_MS) { contentResolver.getType(uri) } }.getOrNull()
-            val name = suspendRunCatching { ForeignCalls.ask(ForeignCalls.QUESTION_MS) { displayName(uri) } }.getOrNull()
-            val kind = IncomingRules.kind(action, uri.scheme, uri.authority, type, packageName)
+            val type = declaredType ?: suspendRunCatching { ForeignCalls.ask(ForeignCalls.QUESTION_MS) { files.getType(uri) } }.getOrNull()
+            val name = suspendRunCatching { ForeignCalls.ask(ForeignCalls.QUESTION_MS) { files.displayName(uri) } }.getOrNull()
+            val kind = IncomingRules.kind(action, uri.scheme, uri.authority, type, ownPackage)
             if (kind == null) {
                 app.lectrice.core.data.Log.w(SCOPE, "incoming file dropped action=$action scheme=${uri.scheme} type=$type")
-                return@launch
+                return@ask false
             }
             val fallback = if (kind == IncomingKind.Pdf) DEFAULT_PDF_NAME else DEFAULT_AUDIOBOOK_NAME
-            val waiting = container.incoming.offer(uri.toString(), kind, IncomingRules.bestName(name, senderName, uri.lastPathSegment, fallback))
-            app.lectrice.core.data.Log.i(SCOPE, "incoming file kind=$kind waiting=$waiting")
-            if (waiting) navigator.resetTo(Screen.Library)
+            incoming.offer(uri.toString(), kind, IncomingRules.bestName(name, senderName, uri.lastPathSegment, fallback)).also { waiting ->
+                app.lectrice.core.data.Log.i(SCOPE, "incoming file kind=$kind waiting=$waiting")
+            }
         }
     }
-
-    private fun displayName(uri: Uri): String? =
-        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-            // A provider may ignore the projection, so the column is looked up by its name.
-            cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 && cursor.moveToFirst() }?.let(cursor::getString)
-        }
 
     /** Debug builds: `--es lectrice.export <docId> --ei lectrice.speed 150` starts an export with the model in use. */
     private fun debugExport(documentId: String, speedPercent: Int) {
@@ -209,11 +208,17 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private fun ContentResolver.displayName(uri: Uri): String? =
+    query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        // A provider may ignore the projection, so the column is looked up by its name.
+        cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 && cursor.moveToFirst() }?.let(cursor::getString)
+    }
+
 @Composable
 private fun AppScreens(screens: OpenScreens, container: AppContainer) {
     val navigator = screens.navigator
     BackHandler(enabled = navigator.stack.size > 1) { navigator.pop() }
-    AppFrame(screens, container.playback, container.messages) { screen, isPlayerBelow ->
+    AppFrame(screens, container.playback, container.messages, container.imported) { screen, isPlayerBelow ->
         when (screen) {
             Screen.Library -> LibraryRoute(navigator, container)
             is Screen.Reader -> ReaderRoute(screen, screens, container, isPlayerBelow)
@@ -277,7 +282,7 @@ private fun ReaderRoute(screen: Screen.Reader, screens: OpenScreens, container: 
         ReaderViewModel(
             screen.documentId, container.library, container.playback, container.settings, container.voices, container.voiceSamples,
             container.engine, container.voiceModels, navigation, preparing, audiobook, container.computerHelper, container.bookmarks, container.bookSearch, container.pages, container.unsavedNotes, container.mainScope,
-        )
+        ).also { it.addCloseable(container.imported.isShown(screen.documentId, it::readTextAgain)) }
     }
     screens.HandWish(screen.documentId, viewModel::open)
     val state by viewModel.uiState.collectAsStateWithLifecycle()

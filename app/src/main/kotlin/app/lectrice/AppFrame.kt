@@ -51,10 +51,11 @@ import app.lectrice.feature.reader.standOf
 /**
  * The screens, one after the other, and above them the small player with the heard book and what the app has to say ([FrameMessages]). A screen
  * learns through [LocalBottomRoom] what the player takes of its bottom; the reader makes its own room and gets `isPlayerBelow` for that.
+ * A book that was added can open here by itself ([ImportedBooks]).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AppFrame(screens: OpenScreens, playback: PlaybackController, messages: MessageCenter, content: @Composable (screen: Screen, isPlayerBelow: Boolean) -> Unit) {
+fun AppFrame(screens: OpenScreens, playback: PlaybackController, messages: MessageCenter, imported: ImportedBooks, content: @Composable (screen: Screen, isPlayerBelow: Boolean) -> Unit) {
     val navigator = screens.navigator
     val playing = playback.state.collectAsStateWithLifecycle()
     // Also while the app isn't seen: else a message from before would be drawn for a moment when it comes back, over the lock screen, too.
@@ -88,6 +89,7 @@ fun AppFrame(screens: OpenScreens, playback: PlaybackController, messages: Messa
             }
         }
 
+        imported.OpenIn(navigator) { cover.isInUse || isKeyboardUp || screens.isAsking }
         val isWanted by rememberIsPlayerOn(navigator.top, navigator, playing)
         val isBottomTaken = isWanted || navigator.top is Screen.Reader || navigator.top == Screen.Library
         FrameMessages(

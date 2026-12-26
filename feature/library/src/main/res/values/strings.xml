@@ -62,7 +62,6 @@
     <string name="library_error_other">Something went wrong.</string>
     <string name="library_error_ok">OK</string>
 
-    <string name="library_snack_already">Already in your library. Continuing where you left off.</string>
     <string name="library_snack_removed">Removed “%1$s”.</string>
     <plurals name="library_snack_removed_many">
         <item quantity="one">Removed %1$d book.</item>

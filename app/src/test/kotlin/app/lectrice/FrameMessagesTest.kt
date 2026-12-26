@@ -17,25 +17,17 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.core.graphics.Insets
 import app.lectrice.core.model.AppMessage
-import app.lectrice.core.model.BlockKind
 import app.lectrice.core.model.BookThatWaits
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.HelperNotice
 import app.lectrice.core.model.Paper
 import app.lectrice.core.model.PlaybackNotice
-import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackState
 import app.lectrice.core.model.PlaybackStatus
-import app.lectrice.core.model.ReadAloud
-import app.lectrice.core.model.SleepTimer
-import app.lectrice.core.model.StatusPart
 import app.lectrice.feature.library.IncomingConfirm
 import app.lectrice.feature.library.LibrarySnackbar
 import app.lectrice.feature.reader.BookmarkMessage
-import app.lectrice.feature.reader.ListenInfo
-import app.lectrice.feature.reader.PlayerInfo
 import app.lectrice.feature.reader.ReaderMessage
-import app.lectrice.feature.reader.ReaderUiState
 import app.lectrice.feature.reader.ReaderWish
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -275,23 +267,7 @@ class FrameMessagesTest {
 
     private fun boundsOf(name: String): Rect = compose.onNodeWithContentDescription(name, substring = true).fetchSemanticsNode().boundsInRoot
 
-    /** The reader of the heard book, which can open its Listen view. */
-    private val heard: ReaderUiState.() -> ReaderUiState = {
-        copy(
-            currentSentenceId = 2,
-            currentBlockIndex = 2,
-            player = PlayerInfo(
-                PlaybackStatus.Playing, error = null, isPlaying = true, isInterrupted = false, location = listOf(StatusPart("Ch. 7"), StatusPart("p. 265")), locationSpoken = "Chapter 7, page 265. Open the Listen view",
-                speed = PlaybackSpeed.X1, sleep = SleepTimer.Off, sleepShort = null, sleepSummary = "Off", bookPercent = 38, bookTimeLeft = "4 h 12 min left", bookFraction = 0.38f, bufferedFraction = 0.4f,
-                chapterTicks = emptyList(), sliderCaption = "Ch. 7 · 38 %", chapterLineTitle = "7 · A Quiet Chapter", chapterLineDetail = "p. 265", hasToc = true, canPreviousSection = true, canNextSection = true,
-                voice = null, readAloud = ReadAloud(),
-            ),
-            listen = ListenInfo(
-                bookTitle = "Calm Software", title = "7 A Quiet Chapter", previous = "The sentence before it.", current = "This is the sentence that is heard now.", next = "And the one after it.",
-                currentBlockKind = BlockKind.Paragraph, currentBoxText = null, progress = "38 % of chapter 7", timeLeft = "9 min left", chapterFraction = 0.38f, sectionTicks = emptyList(),
-            ),
-        )
-    }
+    private val heard = AppForTests.heardReader
 
     private fun openListenView() {
         app.reader = heard

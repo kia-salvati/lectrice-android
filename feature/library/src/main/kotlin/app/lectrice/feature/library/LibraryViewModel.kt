@@ -75,7 +75,9 @@ class LibraryViewModel(
 
     init {
         viewModelScope.launch { imports.jobs.collect { jobs -> state.update { it.copy(imports = jobs.map { job -> ImportRow(job.key, job.displayName, job.running) }) } } }
-        viewModelScope.launch { imports.results.collect(::onImportOutcome) }
+        // Also one that was given up in its last moment can be here.
+        viewModelScope.launch { imports.results.collect { if (it !is ImportOutcome.Failed) reload() } }
+        viewModelScope.launch { imports.failures.collect(::showImportErrors) }
         viewModelScope.launch {
             incoming.waiting.collect { waiting ->
                 val file = waiting.firstOrNull()
@@ -234,7 +236,7 @@ class LibraryViewModel(
     override fun acceptIncoming(key: Long) {
         val file = incoming.take(key) ?: return
         when (file.kind) {
-            IncomingKind.Pdf -> importPdf(PdfSource(file.uri, file.displayName))
+            IncomingKind.Pdf -> importPdf(PdfSource(file.uri, file.displayName, fromAnotherApp = true))
             IncomingKind.Audiobook -> importAudiobook(file.uri, fromAnotherApp = true)
         }
     }
@@ -271,19 +273,12 @@ class LibraryViewModel(
 
     override fun dismissBookMissing() = state.update { it.copy(audiobookBookMissing = null) }
 
-    private fun onImportOutcome(outcome: ImportOutcome) {
-        when (outcome) {
-            is ImportOutcome.Imported -> {
-                removal.restoredByImport(outcome.result.summary.id)
-                if (outcome.result.alreadyInLibrary) state.update { it.copy(snackbar = LibrarySnackbar.AlreadyInLibrary) }
-                navigation.openReader(outcome.result.summary.id, play = false)
-            }
-            ImportOutcome.Cancelled -> reload()
-            is ImportOutcome.Failed -> showMessage { it.copy(importErrors = (it.importErrors + ImportError(outcome.error.name, outcome.displayName, outcome.error.bytes)).distinct()) }
-        }
+    private fun showImportErrors(failures: List<ImportOutcome.Failed>) {
+        val errors = failures.map { ImportError(it.error.name, it.displayName, it.error.bytes) }.distinct()
+        if (errors.isEmpty()) state.update { it.copy(importErrors = errors) } else showMessage { it.copy(importErrors = errors) }
     }
 
-    override fun dismissImportErrors() = state.update { it.copy(importErrors = emptyList()) }
+    override fun dismissImportErrors() = imports.forgetFailures()
 
     override fun messageSeen() {
         isMessageSeen = true
@@ -298,11 +293,13 @@ class LibraryViewModel(
 
     /**
      * What went wrong with one file is old news once the user goes on to the next, so it doesn't wait for an OK then. A book that
-     * opens by itself after it, because it was waiting in the queue, takes nothing away.
+     * is added after it, because it was waiting in the queue, takes nothing away.
      * A message nobody could read yet (the app was in the background, or a question covered it) stays.
      */
     private fun dropSeenMessage() {
-        if (isMessageSeen) state.update { it.copy(importErrors = emptyList(), audiobookBookMissing = null) }
+        if (!isMessageSeen) return
+        imports.forgetFailures()
+        state.update { it.copy(audiobookBookMissing = null) }
     }
 
     override fun openBookSheet(documentId: String) {

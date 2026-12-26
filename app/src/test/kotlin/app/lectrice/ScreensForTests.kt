@@ -30,21 +30,38 @@ import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.LocalBottomRoom
 import app.lectrice.core.model.AppSettings
 import app.lectrice.core.model.BlockKind
+import app.lectrice.core.model.DocumentSummary
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.FoundComputer
 import app.lectrice.core.model.HelperLink
 import app.lectrice.core.model.HelperNotice
 import app.lectrice.core.model.HelperState
+import app.lectrice.core.model.ImportQueue
+import app.lectrice.core.model.ImportResult
+import app.lectrice.core.model.IncomingFiles
+import app.lectrice.core.model.LectriceError
+import app.lectrice.core.model.LibraryRepository
 import app.lectrice.core.model.ModelInstallState
 import app.lectrice.core.model.PairedComputer
 import app.lectrice.core.model.Paper
+import app.lectrice.core.model.PdfInfo
+import app.lectrice.core.model.PdfSource
+import app.lectrice.core.model.PlaybackSpeed
+import app.lectrice.core.model.PlaybackStatus
+import app.lectrice.core.model.ReadAloud
+import app.lectrice.core.model.RemovalController
+import app.lectrice.core.model.SettingsStore
+import app.lectrice.core.model.SleepTimer
+import app.lectrice.core.model.StatusPart
 import app.lectrice.feature.library.ContinueCard
 import app.lectrice.feature.library.CardPlayLabel
 import app.lectrice.feature.library.LibraryActions
 import app.lectrice.feature.library.LibraryScreen
 import app.lectrice.feature.library.LibraryUiState
 import app.lectrice.feature.library.RecentRow
+import app.lectrice.feature.reader.ListenInfo
 import app.lectrice.feature.reader.LookAt
+import app.lectrice.feature.reader.PlayerInfo
 import app.lectrice.feature.reader.ReaderActions
 import app.lectrice.feature.reader.ReaderBlock
 import app.lectrice.feature.reader.ReaderContent
@@ -76,11 +93,11 @@ import app.lectrice.feature.settings.StorageBookRow
 import app.lectrice.feature.settings.StorageScreen
 import app.lectrice.feature.settings.StorageUiState
 import app.lectrice.feature.settings.WelcomeScreen
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emptyFlow
 import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.android.controller.ActivityController
@@ -89,11 +106,18 @@ import java.lang.reflect.Proxy
 
 /** The app's frame with the real screens in it. What they show is invented, and the player is [PlayerWithOneBook]. */
 internal class AppForTests(val player: PlayerWithOneBook = PlayerWithOneBook()) {
-    val screens = OpenScreens(saved = null, start = { Screen.Library }, player, removed = emptyFlow())
-    val navigator: Navigator get() = screens.navigator
+    private val main = CoroutineScope(Dispatchers.Main.immediate)
     val helperNotices = MutableSharedFlow<HelperNotice>(extraBufferCapacity = 1)
     val placeProblem = MutableStateFlow<ErrorName?>(null)
-    val messages = MessageCenter(player, helperNotices, placeProblem, CoroutineScope(Dispatchers.Main.immediate))
+    val messages = MessageCenter(player, helperNotices, placeProblem, main)
+
+    val files = LibraryOfFiles()
+    val imports = ImportQueue(files, main)
+    val incoming = IncomingFiles()
+    val removal = RemovalController(files, player, files.settings, main)
+    val imported = ImportedBooks(imports, incoming, removal, player, messages, main)
+    val screens = OpenScreens(saved = null, start = { Screen.Library }, player, removal.pending, imported::startAnew)
+    val navigator: Navigator get() = screens.navigator
 
     /** What the player does when a book is opened. */
     var onOpened: (documentId: String) -> Unit = {}
@@ -141,7 +165,7 @@ internal class AppForTests(val player: PlayerWithOneBook = PlayerWithOneBook()) 
     fun Content() = CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
         focus = LocalFocusManager.current
         LectriceTheme(paper) {
-            AppFrame(screens, player, messages) { screen, isPlayerBelow ->
+            AppFrame(screens, player, messages, imported) { screen, isPlayerBelow ->
                 rooms[screen] = LocalBottomRoom.current
                 when (screen) {
                     Screen.Library -> LibraryScreen(library, libraryActions, onPickPdf = {})
@@ -188,6 +212,24 @@ internal class AppForTests(val player: PlayerWithOneBook = PlayerWithOneBook()) 
             if (id == "fast") ModelInstallState.Installed else ModelInstallState.NotInstalled, progressLine = null, inUse = id == "fast", downloadBytes = 111_000_000, installedBytes = 140_000_000,
         )
 
+        /** The reader of the heard book, which can open its Listen view. */
+        val heardReader: ReaderUiState.() -> ReaderUiState = {
+            copy(
+                currentSentenceId = 2,
+                currentBlockIndex = 2,
+                player = PlayerInfo(
+                    PlaybackStatus.Playing, error = null, isPlaying = true, isInterrupted = false, location = listOf(StatusPart("Ch. 7"), StatusPart("p. 265")), locationSpoken = "Chapter 7, page 265. Open the Listen view",
+                    speed = PlaybackSpeed.X1, sleep = SleepTimer.Off, sleepShort = null, sleepSummary = "Off", bookPercent = 38, bookTimeLeft = "4 h 12 min left", bookFraction = 0.38f, bufferedFraction = 0.4f,
+                    chapterTicks = emptyList(), sliderCaption = "Ch. 7 · 38 %", chapterLineTitle = "7 · A Quiet Chapter", chapterLineDetail = "p. 265", hasToc = true, canPreviousSection = true, canNextSection = true,
+                    voice = null, readAloud = ReadAloud(),
+                ),
+                listen = ListenInfo(
+                    bookTitle = "Calm Software", title = "7 A Quiet Chapter", previous = "The sentence before it.", current = "This is the sentence that is heard now.", next = "And the one after it.",
+                    currentBlockKind = BlockKind.Paragraph, currentBoxText = null, progress = "38 % of chapter 7", timeLeft = "9 min left", chapterFraction = 0.38f, sectionTicks = emptyList(),
+                ),
+            )
+        }
+
         private const val WORDS = "with quite a few calm words in a row, one line after the other, so that it needs more than one of them also on a wide screen."
         private val shownBook = ReaderUiState(
             ReaderContent.Ready(
@@ -232,6 +274,38 @@ internal class TestWindow(app: AppForTests, compose: ComposeTestRule, qualifiers
     override fun close() {
         activity.close()
     }
+}
+
+/** What the core makes of the PDFs that are added: nothing until a test says so. A book has the address of its file as its id. */
+internal class LibraryOfFiles : LibraryRepository by unused<LibraryRepository>() {
+    private val ends = mutableMapOf<String, CompletableDeferred<ImportResult>>()
+
+    /** The books whose settings were deleted with them. */
+    val forgotten = mutableListOf<String>()
+    val settings = object : SettingsStore by unused<SettingsStore>() {
+        override val settings = MutableStateFlow(AppSettings())
+        override fun update(change: (AppSettings) -> AppSettings) {
+            settings.value = change(settings.value)
+        }
+        override fun forgetBook(documentId: String) {
+            forgotten += documentId
+        }
+    }
+
+    private fun end(uri: String) = ends.getOrPut(uri) { CompletableDeferred() }
+
+    fun isAdded(uri: String, wasThere: Boolean = false) {
+        end(uri).complete(ImportResult(DocumentSummary(uri, "An Invented Book", "$uri.pdf", 1, 1, 0, 0, null), wasThere))
+    }
+
+    fun fails(uri: String) {
+        end(uri).completeExceptionally(LectriceError(ErrorName.PdfEncrypted))
+    }
+
+    override suspend fun describe(source: PdfSource) = PdfInfo("${source.uri}.pdf", 1)
+    override suspend fun importPdf(source: PdfSource, info: PdfInfo) = end(source.uri).await()
+    override suspend fun removeDocument(documentId: String) = Unit
+    override suspend fun purgeRemoved(deleteExportsFor: List<String>) = Unit
 }
 
 /** Nobody does anything on these screens; what they ask for isn't there. */

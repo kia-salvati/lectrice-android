@@ -454,7 +454,6 @@ private fun LibrarySnackbarHost(snackbar: LibrarySnackbar, actions: LibraryActio
         actions.snackbarDismissed()
     }
     val text = when (snackbar) {
-        LibrarySnackbar.AlreadyInLibrary -> stringResource(R.string.library_snack_already)
         is LibrarySnackbar.Removed -> removedText(snackbar.titles)
         is LibrarySnackbar.Renamed -> stringResource(R.string.library_snack_renamed, snackbar.title)
         is LibrarySnackbar.Error -> stringResource(snackbarText(snackbar.name))

@@ -116,9 +116,6 @@ data class DamagedLine(
 }
 
 sealed interface LibrarySnackbar {
-    /** L6 */
-    data object AlreadyInLibrary : LibrarySnackbar
-
     /** L7u, with Undo for all of them. */
     data class Removed(val titles: List<String>) : LibrarySnackbar
 
