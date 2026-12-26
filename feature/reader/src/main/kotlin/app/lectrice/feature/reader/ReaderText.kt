@@ -39,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -107,7 +108,9 @@ import app.lectrice.core.model.Lines
 import app.lectrice.core.model.ListItems
 import app.lectrice.core.model.TextSpan
 import kotlin.math.ceil
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Where a sentence sits inside a block's text. */
@@ -194,15 +197,22 @@ internal fun ReaderText(
     /** The words that are looked for ([Folding.query]) are underlined; empty: none. */
     foldedQuery: String,
     pictures: FigurePictures,
+    /** The text is laid out in this shape and not drawn yet: what is scrolled now, without an animation, shows at once. */
+    onLaidOut: suspend (TextShape) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val styles = rememberReaderStyles(shape)
+    val scope = rememberCoroutineScope()
     BoxWithConstraints(modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
             // The list takes the whole width, so that a finger beside the text scrolls it, too.
             contentPadding = contentPadding.withFreeSides(maxWidth, shape.width, LocalLayoutDirection.current),
-            modifier = Modifier.fillMaxSize().nestedScroll(scrollConnection),
+            modifier = Modifier
+                .fillMaxSize()
+                .nestedScroll(scrollConnection)
+                // Undispatched: an effect, or a coroutine that waits for its turn, comes after the drawing.
+                .onGloballyPositioned { scope.launch(start = CoroutineStart.UNDISPATCHED) { onLaidOut(shape) } },
         ) {
             items(blocks, key = { it.id }, contentType = { it.kind }) { block ->
                 val highlighted by remember(block.index) {

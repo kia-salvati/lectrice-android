@@ -12,7 +12,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,7 +54,6 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -85,7 +83,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -124,7 +124,6 @@ import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.PrepareScope
 import app.lectrice.core.model.SleepTimer
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -265,24 +264,35 @@ fun ReaderScreen(
 
     LaunchedEffect(state.stand) { if (state.stand == Stand.OnlyShown) ui.dropVoice() }
 
+    val keeper = remember { LineKeeper(listState, layouts) }
+    val textSize = rememberUpdatedState(state.textSize)
+    val pinch = remember(actions) { PinchSize({ textSize.value }, actions::setTextSize, keeper::lineAt) }
+
     // Follow-scroll (file 04 §3.4). As long as nothing is read here, the view goes once to where the book was left.
     var isPlaced by remember { mutableStateOf(false) }
     var initialDone by remember { mutableStateOf(false) }
-    // The lines stay where they are when the look of the page changes: [rememberShownShape].
-    val windowDensity = rememberUpdatedState(density)
-    LaunchedEffect(state.currentPlace, state.followRequest, ui.follow, ready != null) {
-        val place = state.currentPlace ?: state.startAt.takeIf { !isPlaced } ?: return@LaunchedEffect
-        if (ready == null || !ui.follow) return@LaunchedEffect
-        // As soon as the text is laid out, and again whenever the window or Android's own letters get another size: then the text moves without a scroll.
-        var isResized = false
-        snapshotFlow { listState.layoutInfo.viewportSize to windowDensity.value }.filter { (viewport, _) -> viewport.height > 0 }.collect {
-            // Larger letters are laid out by the next frame.
-            if (isResized) withFrameNanos { }
+    val follow by rememberUpdatedState<suspend (isResized: Boolean) -> Unit> { isResized ->
+        val place = state.currentPlace ?: state.startAt.takeIf { !isPlaced || isResized }
+        if (place != null && ready != null && ui.follow && listState.layoutInfo.viewportSize.height > 0) {
             scrollToSentence(listState, layouts, place, band, animate = initialDone && !reduced && !isResized, force = !initialDone)
             isPlaced = true
             // Until then the player can still say another sentence, and that one has its place at once, too.
             initialDone = state.stand != Stand.Undecided
-            isResized = true
+        }
+    }
+    LaunchedEffect(state.currentPlace, state.followRequest, ui.follow, ready != null) { follow(false) }
+    // The first layout, and each one after the window or Android's own letters got another size, is put in its place before it is drawn.
+    // The lines stay where they are when the look of the page changes: [rememberShownShape].
+    val windowDensity = rememberUpdatedState(density)
+    var laidOutFor by remember { mutableStateOf<Pair<IntSize, Density>?>(null) }
+    val onLaidOut: suspend (TextShape) -> Unit = remember(keeper) {
+        { shape ->
+            keeper.laidOut(shape)
+            val window = listState.layoutInfo.viewportSize to windowDensity.value
+            if (window != laidOutFor) {
+                laidOutFor = window
+                follow(true)
+            }
         }
     }
     OnRequest(state.followRequest) { ui.follow = true }
@@ -305,9 +315,6 @@ fun ReaderScreen(
         }
     }
 
-    val keeper = remember { LineKeeper(listState, layouts) }
-    val textSize = rememberUpdatedState(state.textSize)
-    val pinch = remember(actions) { PinchSize({ textSize.value }, actions::setTextSize, keeper::lineAt) }
     // Kept: a new one with every sentence would compose the text anew each time.
     val pinchable = remember(pinch) { Modifier.pinchSize(pinch) }
     val shape = rememberShownShape(
@@ -410,6 +417,7 @@ fun ReaderScreen(
                     held = heldSentence,
                     foldedQuery = state.find.foldedQuery,
                     pictures = pictures,
+                    onLaidOut = onLaidOut,
                     modifier = pinchable,
                 )
             }
@@ -927,10 +935,11 @@ private suspend fun scrollTo(listState: LazyListState, blockIndex: Int, band: Ba
         withTimeoutOrNull(LAYOUT_WAIT_MS) { snapshotFlow { listState.layoutInfo.visibleItemsInfo.any { it.index == blockIndex } }.first { it } }
         item = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == blockIndex } ?: return
     }
-    val top = item.offset + (topInBlock() ?: 0)
+    val inBlock = topInBlock() ?: 0
+    val top = item.offset + inBlock
     if (!force && top >= viewport * band.low && top <= viewport * band.high) return
-    val delta = top - viewport * band.target
-    if (animate) listState.animateScrollBy(delta, motionSpring(false)) else listState.scrollBy(delta)
+    // Not by scrollBy, which can leave the new places to the next frame.
+    if (animate) listState.animateScrollBy(top - viewport * band.target, motionSpring(false)) else listState.scrollToItem(blockIndex, (inBlock - viewport * band.target).roundToInt())
 }
 
 private val BAND = Band(0.2f, 0.6f, 0.35f)

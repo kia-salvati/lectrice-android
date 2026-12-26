@@ -58,7 +58,7 @@ class PageLookTest {
         LectriceTheme(Paper.Light) {
             val shape = rememberShownShape(TextShape(size, look), keeper, line = { pinch.line ?: keeper.lineAt(LINE_Y) }, onShown = pinch::shown)
             val handlers = remember { ReaderTextHandlers({ taps += it }, {}, { sentence, _ -> holds += sentence }, {}, {}, {}, {}, {}, {}) }
-            TestReaderText(list, Modifier.fillMaxSize().pinchSize(pinch), shape = shape, layouts = layouts, handlers = handlers)
+            TestReaderText(list, Modifier.fillMaxSize().pinchSize(pinch), shape = shape, layouts = layouts, handlers = handlers, onLaidOut = keeper::laidOut)
         }
     }
 

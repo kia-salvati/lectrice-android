@@ -15,7 +15,10 @@ import app.lectrice.core.model.TextSize
 private const val WORDS = "with quite a few calm words in a row, one line after the other, so that it needs more than one of them also on a wide screen."
 
 /** Twenty paragraphs of three sentences. The ids of the sentences are 0 to 59. */
-internal val testBlocks = List(20) { index ->
+internal val testBlocks = testBook(20)
+
+/** The ids of the sentences are three times the number of their paragraph, and the two after it. */
+internal fun testBook(paragraphs: Int) = List(paragraphs) { index ->
     val sentences = List(3) { ReaderSentence(index * 3 + it, if (it == 0) "Paragraph $index $WORDS" else "Sentence $it of it $WORDS") }
     ReaderBlock(index, index, BlockKind.Paragraph, level = 0, sentences, boxText = null, cue = null, chipBeforeBlock = null, chipsBeforeSentence = emptyMap())
 }
@@ -36,6 +39,7 @@ internal fun TestReaderText(
     marks: Map<Int, Map<Int, BookmarkState>> = emptyMap(),
     held: ReaderSentence? = null,
     blocks: List<ReaderBlock> = testBlocks,
+    onLaidOut: suspend (TextShape) -> Unit = {},
 ) = ReaderText(
     blocks = blocks,
     shape = shape,
@@ -52,5 +56,6 @@ internal fun TestReaderText(
     held = rememberUpdatedState(held?.id),
     foldedQuery = "",
     pictures = remember { FigurePictures({ null }) },
+    onLaidOut = onLaidOut,
     modifier = modifier,
 )
