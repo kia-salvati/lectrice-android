@@ -203,16 +203,20 @@ internal class FakeSlicer : SliceReader {
     /** What happens while a sentence is cut out. */
     @Volatile var onSlice: () -> Unit = {}
 
+    @Synchronized
     override fun slice(uri: String, startMs: Long, endMs: Long): ByteArray {
+        if (isEnded) throw LectriceError(ErrorName.FileUnreadable)
         openUri = uri
         onSlice()
         return cutOut
     }
 
+    @Synchronized
     override fun close() {
         openUri = null
     }
 
+    @Synchronized
     override fun end() {
         isEnded = true
         close()
@@ -270,8 +274,6 @@ internal class FakeSpeech(context: Context) : CoreEngine, SentenceSpeech {
 
     private var loaded: Engine? = null
     private val making = mutableListOf<Engine>()
-
-    val isLoaded: Boolean get() = synchronized(making) { loaded != null }
 
     /** Without a folder for its data it fails before it looks for its library. */
     val core = RustCore(

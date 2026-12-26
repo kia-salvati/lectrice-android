@@ -21,6 +21,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -73,7 +75,10 @@ internal abstract class PlayerTest {
         }
     }
 
+    /** Whatever was asked for has had its time. Each turn waits for those who work elsewhere, so it takes longer on a busy computer. */
     protected fun settle() = repeat(SETTLE_TURNS) {
+        shadowOf(controller.player.playbackLooper).idle()
+        runBlocking { for (elsewhere in listOf(Dispatchers.Default, Dispatchers.IO)) withContext(elsewhere) {} }
         shadowOf(Looper.getMainLooper()).idle()
         Thread.sleep(5)
     }

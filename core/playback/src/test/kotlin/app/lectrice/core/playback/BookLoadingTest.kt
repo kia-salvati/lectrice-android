@@ -226,7 +226,7 @@ internal class BookLoadingTest : PlayerTest() {
         }
         assertEquals(emptyList<Boolean>(), plays)
         assertFalse(PlaybackStatus.Paused in seen)
-        assertEquals(listOf(true, false), slicers.map { it.isEnded })
+        until("the end of the file before") { slicers.map { it.isEnded } == listOf(true, false) }
     }
 
     @Test
@@ -292,15 +292,19 @@ internal class BookLoadingTest : PlayerTest() {
         assertFalse(slicers.single().isEnded)
     }
 
-    /** [EngineHost.unload] leaves it to the one who holds it. */
+    /**
+     * [EngineHost.unload] leaves it to the one who holds it. Whether it is loaded afterwards says nothing: the player also asks for the next sentences
+     * while it is paused, and has it loaded again.
+     */
     @Test
     fun `the voice is held exactly while it reads`() {
         fun isHeld(): Boolean {
+            val before = speech.unloads.get()
             runBlocking {
                 engine.ensureLoaded()
                 engine.unload("test")
             }
-            return speech.isLoaded
+            return speech.unloads.get() == before
         }
         useVoice("b")
         open("a", 10)

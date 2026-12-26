@@ -55,7 +55,7 @@ internal class BooksChangeTest : PlayerTest() {
         assertEquals(PlaybackState(speed = state.speed, voiceId = state.voiceId), state)
         assertEquals("the lock screen", 0 to null, player.mediaItemCount to player.mediaMetadata.title)
         assertFalse(player.playWhenReady)
-        assertTrue("its file is let go", slicers.single().isEnded)
+        until("the end of its file") { slicers.single().isEnded }
         assertEquals(written, library.saved.size)
     }
 

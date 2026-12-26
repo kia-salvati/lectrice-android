@@ -96,11 +96,12 @@ internal class ModelChangeTest : PlayerTest() {
     fun `while the new model loads the next sentence is prepared`() {
         hearHalfOfSentence10()
         val model = changeSlowly()
-        until("the end of sentence 10") {
+        // At the end of a sentence the player can wait for a moment before it is at the next one.
+        until("the wait for sentence 11") {
             passTime(20)
-            state.status != PlaybackStatus.Playing
+            sentence == 11 && state.status != PlaybackStatus.Playing
         }
-        assertEquals(11 to PlaybackStatus.Preparing, sentence to state.status)
+        assertEquals(PlaybackStatus.Preparing, state.status)
         assertTrue("somebody listens", state.isListenedTo)
         model.complete(Unit)
         assertReadsOnIn(Full)
