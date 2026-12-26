@@ -114,6 +114,9 @@ data class PlaybackState(
 
     /** It plays, or goes on by itself: nobody who only looks at another book ends that ([HeardBookRules]). */
     val isListenedTo: Boolean get() = isPlaying || isWaiting
+
+    /** The book whose removal stops a voice. Not one that waits for its way back: the voice that is heard is another book's. */
+    val listenedToId: String? get() = documentId.takeIf { isListenedTo }
 }
 
 /** A book on its way into the player. Not [plays]: it comes only if nobody listens to another one by then. */

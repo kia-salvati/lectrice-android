@@ -166,13 +166,15 @@ fun StorageScreen(state: StorageUiState, actions: StorageActions, onBack: () -> 
             ExportSheet(row, actions, onDismiss = { exportSheetId = null })
         }
         state.books.firstOrNull { it.documentId == removeBookId }?.let { book ->
+            val stopsVoice = book.documentId == state.listenedToId
             LectriceDialog(
                 title = stringResource(R.string.storage_remove_title, book.title),
                 body = stringResource(R.string.storage_remove_body, Sizes.format(book.libraryBytes + book.audioBytes)),
                 onDismiss = { removeBookId = null },
-                extra = if (book.exportCount > 0) ({
-                    Text(stringResource(if (book.exportCount == 1) R.string.storage_remove_exports_stay_one else R.string.storage_remove_exports_stay_many), Modifier.padding(top = LectriceTheme.space.s), style = LectriceTheme.type.body)
-                }) else null,
+                extra = {
+                    if (stopsVoice) Text(stringResource(R.string.storage_remove_voice_stops), Modifier.padding(top = LectriceTheme.space.s), style = LectriceTheme.type.body)
+                    if (book.exportCount > 0) Text(stringResource(if (book.exportCount == 1) R.string.storage_remove_exports_stay_one else R.string.storage_remove_exports_stay_many), Modifier.padding(top = LectriceTheme.space.s), style = LectriceTheme.type.body)
+                },
             ) {
                 LectriceTextButton(stringResource(R.string.common_cancel), { removeBookId = null })
                 LectriceTextButton(stringResource(R.string.storage_remove_confirm), { removeBookId = null; bookSheetId = null; actions.removeBook(book.documentId) }, color = c.errFg)

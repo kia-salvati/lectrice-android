@@ -410,7 +410,7 @@ fun StorageRoute(screen: Screen.Storage, navigator: Navigator?, container: AppCo
     }
     val viewModel: StorageViewModel = viewModel(key = "storage-${screen.requestedBytes}") {
         val files = AndroidExportFiles(context.applicationContext)
-        StorageViewModel(container.library, container.exports, container.audiobooks, container.voiceModels, container.removal, AndroidStoragePlatform(context.applicationContext, files), navigation, screen.requestedBytes)
+        StorageViewModel(container.library, container.exports, container.audiobooks, container.voiceModels, container.removal, container.playback, AndroidStoragePlatform(context.applicationContext, files), navigation, screen.requestedBytes)
     }
     LaunchedEffect(viewModel) { viewModel.refresh() }
     val state by viewModel.uiState.collectAsStateWithLifecycle()

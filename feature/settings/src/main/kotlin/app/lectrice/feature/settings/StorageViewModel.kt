@@ -10,6 +10,7 @@ import app.lectrice.core.model.ExportStatus
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.LibraryRepository
 import app.lectrice.core.model.ModelInstallState
+import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.RemovalController
 import app.lectrice.core.model.Sizes
 import app.lectrice.core.model.VoiceModelRepository
@@ -17,6 +18,8 @@ import app.lectrice.core.model.suspendRunCatching
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -79,6 +82,8 @@ data class StorageUiState(
     val message: String? = null,
     val confirmDeleteAll: Boolean = false,
     val confirmDeleteExport: StorageExportRow? = null,
+    /** The voice stops when this book is removed. */
+    val listenedToId: String? = null,
 )
 
 interface StorageActions {
@@ -111,6 +116,7 @@ class StorageViewModel(
     private val audiobooks: AudiobookRepository,
     private val models: VoiceModelRepository,
     private val removal: RemovalController,
+    playback: PlaybackController,
     private val platform: StoragePlatform,
     private val navigation: StorageNavigation,
     requestedBytes: Long?,
@@ -119,6 +125,7 @@ class StorageViewModel(
     val uiState: StateFlow<StorageUiState> = state.asStateFlow()
 
     init {
+        viewModelScope.launch { playback.state.map { it.listenedToId }.distinctUntilChanged().collect { id -> state.update { it.copy(listenedToId = id) } } }
         refresh()
     }
 
