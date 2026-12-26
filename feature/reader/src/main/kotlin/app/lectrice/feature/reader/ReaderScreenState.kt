@@ -23,8 +23,20 @@ import app.lectrice.core.designsystem.motionSpring
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/** [Find] is the Chapters sheet, opened in its field. [isForListening]: also over the lock screen (file 06 §3.6). */
-internal enum class ReaderSheet(val isForListening: Boolean = false) { None(true), Player, Chapters, Find, Look, Speed(true), Sleep(true), AudioSource }
+/**
+ * [Find] is the Chapters sheet, opened in its field. [isForListening]: also over the lock screen (file 06 §3.6). [isOfVoice]: it is about
+ * the heard book's sound, so a book that is only shown hasn't got it.
+ */
+internal enum class ReaderSheet(val isForListening: Boolean = false, val isOfVoice: Boolean = false) {
+    None(isForListening = true),
+    Player(isOfVoice = true),
+    Chapters,
+    Find,
+    Look,
+    Speed(isForListening = true, isOfVoice = true),
+    Sleep(isForListening = true, isOfVoice = true),
+    AudioSource(isOfVoice = true),
+}
 
 /** The menu of a held sentence, at a place in the window. */
 internal class HeldSentence(val sentenceId: Int, val at: Offset)
@@ -87,6 +99,12 @@ internal class ReaderScreenState(
     /** The slow-phone tip's measured height: the text list gets that much extra bottom padding so the tip never covers it. */
     var tipHeight: Dp by mutableStateOf(0.dp)
 
+    /** Of "Listen to …" and the round button, which can stand above each other. */
+    var listenButtonHeight: Dp by mutableStateOf(48.dp)
+
+    /** "Listen to …" was pressed, and the book isn't heard yet. */
+    var isListenPressed by mutableStateOf(false)
+
     fun openListen() {
         if (listenOpen) return
         listenOpen = true
@@ -109,6 +127,12 @@ internal class ReaderScreenState(
     /** Leaves the Listen view at once, without its closing animation (the screen is going away). */
     fun dropListen() {
         listenOpen = false
+    }
+
+    /** Another book is heard: nothing that belongs to the voice stays open, or comes back with it. */
+    fun dropVoice() {
+        dropListen()
+        if (sheet.isOfVoice) closeSheet()
     }
 
     /** From the text, a sheet or the note of a missing picture. Closing it leads back to the text, or to the Listen view. */

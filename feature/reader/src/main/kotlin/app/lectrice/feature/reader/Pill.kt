@@ -351,6 +351,8 @@ internal fun Pill(
     onGestureUsed: () -> Unit,
     onBounds: (pill: Rect, play: Rect) -> Unit,
     modifier: Modifier = Modifier,
+    /** For the ⏯. */
+    playModifier: Modifier = Modifier,
 ) {
     val c = LectriceTheme.colors
     val reduced = LocalReducedMotion.current
@@ -424,7 +426,7 @@ internal fun Pill(
                     playing = playing,
                     onClick = onPlayPause,
                     contentDescription = playPauseLabel,
-                    modifier = Modifier.onGloballyPositioned { playCoords = it },
+                    modifier = playModifier.onGloballyPositioned { playCoords = it },
                     size = 48.dp,
                     discSize = 40.dp,
                     preparing = playsWhenLoaded || player?.status == PlaybackStatus.Preparing || player?.status == PlaybackStatus.CatchingUp,

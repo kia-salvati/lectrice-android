@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
+import app.lectrice.core.designsystem.CoversScreen
 import app.lectrice.core.designsystem.LectriceIconButton
 import app.lectrice.core.designsystem.LectriceIcons
 import app.lectrice.core.designsystem.LectriceTextButton
@@ -78,6 +79,7 @@ internal fun PageViewer(pageIndex: Int, pageCount: Int, pageLabel: String, view:
     val closeNow by rememberUpdatedState(onClose)
     val turn: (forward: Boolean) -> Unit = { forward -> (pageIndex + if (forward) 1 else -1).takeIf { it in 1..pageCount }?.let(onTurn) }
 
+    CoversScreen()
     BackHandler(onBack = onClose)
     // Like the picture viewer: a plain tap handler, so the backdrop isn't one TalkBack node. Nothing shines through a page that is being drawn.
     Box(Modifier.fillMaxSize().background(c.viewerBackdrop.copy(alpha = 1f)).pointerInput(Unit) { detectTapGestures { closeNow() } }) {
