@@ -1,10 +1,12 @@
 package app.lectrice.feature.reader
 
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -20,6 +22,9 @@ import app.lectrice.core.model.Paper
 import app.lectrice.core.model.ReadyPage
 import app.lectrice.core.model.Spacing
 import app.lectrice.core.model.TextSize
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -45,8 +50,11 @@ class PageLookTest {
     private val holds = mutableListOf<Int>()
     private val pinch = PinchSize({ size }, { size = it }, keeper::lineAt)
 
+    private lateinit var scope: CoroutineScope
+
     @Before
     fun show() = compose.setContent {
+        scope = rememberCoroutineScope()
         LectriceTheme(Paper.Light) {
             val shape = rememberShownShape(TextShape(size, look), keeper, line = { pinch.line ?: keeper.lineAt(LINE_Y) }, onShown = pinch::shown)
             val handlers = remember { ReaderTextHandlers({ taps += it }, {}, { sentence, _ -> holds += sentence }, {}, {}, {}, {}, {}, {}) }
@@ -63,6 +71,22 @@ class PageLookTest {
             val item = list.layoutInfo.visibleItemsInfo.first { it.index == before.blockIndex }
             item.offset - list.layoutInfo.viewportStartOffset + checkNotNull(layouts.lineTop(before.blockIndex, checkNotNull(before.offset))) - before.y
         }
+    }
+
+    @Test
+    fun `a line that a scrolling finger kept from its place is not brought back by a later change`() {
+        val finger = scope.launch { list.scroll(MutatePriority.UserInput) { awaitCancellation() } }
+        compose.waitForIdle()
+        size = TextSize.XL
+        compose.waitForIdle()
+        finger.cancel()
+        scope.launch { list.scrollToItem(14, 40) }
+        compose.waitForIdle()
+
+        size = TextSize.XXL
+        compose.waitForIdle()
+
+        compose.runOnIdle { assertTrue("block ${list.firstVisibleItemIndex}", list.firstVisibleItemIndex in 13..15) }
     }
 
     @Test
