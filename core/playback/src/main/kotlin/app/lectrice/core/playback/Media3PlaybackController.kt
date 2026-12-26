@@ -962,14 +962,22 @@ class Media3PlaybackController(
             publish()
         }
 
+        /** Another app has the sound for good, up to the next Play. The player tells it again after every pause, and only the first time is news. */
+        private var isSoundLost = false
+
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (playWhenReady) isSoundLost = false
             if (!playWhenReady) {
                 memory.onSound(false)
                 saveNow()
                 when (reason) {
                     Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM -> sleepStopped()
-                    // Another app has the sound now, or the headset was pulled out. It is told in a pause, too.
-                    Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> onPausePressed()
+                    // Both are told in a pause, too.
+                    Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> if (!isSoundLost) {
+                        isSoundLost = true
+                        onPausePressed()
+                    }
+                    Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> onPausePressed()
                 }
             }
             publish()
