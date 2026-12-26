@@ -80,6 +80,7 @@ import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.LinearProgress
 import app.lectrice.core.designsystem.ListRow
 import app.lectrice.core.designsystem.LocalBottomRoom
+import app.lectrice.core.designsystem.MessagesStandHere
 import app.lectrice.core.designsystem.NameDialog
 import app.lectrice.core.designsystem.PlaceholderBlock
 import app.lectrice.core.designsystem.PlayButton
@@ -89,6 +90,7 @@ import app.lectrice.core.designsystem.SheetBottomSpacer
 import app.lectrice.core.designsystem.StatusLine
 import app.lectrice.core.designsystem.StatusBarScrim
 import app.lectrice.core.designsystem.Text
+import app.lectrice.core.designsystem.UsesScreen
 import app.lectrice.core.designsystem.canSayOwnMessage
 import app.lectrice.core.model.BookNames
 import app.lectrice.core.model.ErrorName
@@ -115,11 +117,12 @@ fun LibraryScreen(state: LibraryUiState, actions: LibraryActions, onPickPdf: () 
         if (state.isEmpty) EmptyLibrary(state.damaged, state.waitingBooks, actions::openSettings) else LibraryList(state, actions)
         StatusBarScrim(Modifier.align(Alignment.TopCenter))
         if (importMenuOpen) {
+            UsesScreen()
             Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null) { importMenuOpen = false })
             ImportMenu(
                 onPdf = { importMenuOpen = false; onPickPdf() },
                 onAudiobook = { importMenuOpen = false; onPickAudiobook() },
-                modifier = Modifier.align(Alignment.BottomEnd),
+                modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
         OpenPdfButton({ importMenuOpen = !importMenuOpen }, Modifier.align(Alignment.BottomEnd))
@@ -429,20 +432,22 @@ private fun OpenPdfButton(onClick: () -> Unit, modifier: Modifier) {
     }
 }
 
-/** S2 (file 23): the two import choices, right-aligned just above the round button. */
+/** S2 (file 23): the two import choices, right-aligned just above the round button. The app's messages stand above them. */
 @Composable
 private fun ImportMenu(onPdf: () -> Unit, onAudiobook: () -> Unit, modifier: Modifier) {
-    LectriceCard(
+    Column(
         modifier
             .navigationBarsPadding()
             .padding(start = LectriceTheme.space.l, end = LectriceTheme.space.l, bottom = maxOf(ABOVE_FAB, LocalBottomRoom.current))
-            .widthIn(max = MENU_MAX_WIDTH),
-        radius = 12.dp,
-        padding = 0.dp,
+            .fillMaxWidth(),
+        horizontalAlignment = Alignment.End,
     ) {
-        Column(Modifier.padding(vertical = LectriceTheme.space.s)) {
-            ListRow(stringResource(R.string.library_import_pdf), leadingIcon = LectriceIcons.PictureAsPdf, onClick = onPdf)
-            ListRow(stringResource(R.string.library_import_audiobook), leadingIcon = LectriceIcons.Headphones, onClick = onAudiobook)
+        MessagesStandHere(Modifier.padding(bottom = LectriceTheme.space.m))
+        LectriceCard(Modifier.widthIn(max = MENU_MAX_WIDTH), radius = 12.dp, padding = 0.dp) {
+            Column(Modifier.padding(vertical = LectriceTheme.space.s)) {
+                ListRow(stringResource(R.string.library_import_pdf), leadingIcon = LectriceIcons.PictureAsPdf, onClick = onPdf)
+                ListRow(stringResource(R.string.library_import_audiobook), leadingIcon = LectriceIcons.Headphones, onClick = onAudiobook)
+            }
         }
     }
 }

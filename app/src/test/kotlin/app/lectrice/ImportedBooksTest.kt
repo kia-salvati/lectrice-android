@@ -122,7 +122,7 @@ class ImportedBooksTest {
 
     /** With somebody listening and without: also a file that was picked would open there otherwise. */
     @Test
-    fun `it is only told while something covers the screen, the Listen view is open, somebody types or another file is asked about`() {
+    fun `it is only told while something covers the screen, the Listen view or the import menu is open, somebody types or another file is asked about`() {
         val window = open()
         val library = app.library
         val inTheWay = listOf<Triple<String, () -> Unit, () -> Unit>>(
@@ -131,6 +131,7 @@ class ImportedBooksTest {
             Triple("the keyboard", { window.keyboard(300) }, { window.keyboard(0) }),
             Triple("a note", { show(Screen.Reader("b")); app.reader = { copy(note = openNote) } }, { app.reader = { this }; show(Screen.Library) }),
             Triple("the Listen view", ::openListenView, { app.reader = { this }; show(Screen.Library) }),
+            Triple("the import menu", ::pressOpenPdf, ::pressOpenPdf),
             Triple("a file to ask about", { app.incoming.offer("content://sender/1", IncomingKind.Pdf, "other.pdf") }, { app.incoming.take(app.incoming.waiting.value.single().key) }),
         )
         for ((name, begins, ends) in inTheWay) for (fromAnotherApp in listOf(true, false)) for (listening in listOf(nothing, plays)) {
@@ -143,6 +144,11 @@ class ImportedBooksTest {
             assertEquals("$name: it doesn't open afterwards either", false, Screen.Reader(book) in navigator.stack)
             assertEquals(name, added(book), told())
         }
+    }
+
+    /** Opens its menu, and puts it away. */
+    private fun pressOpenPdf() {
+        compose.onNodeWithContentDescription("Open PDF").performSemanticsAction(SemanticsActions.OnClick)
     }
 
     private fun openListenView() {
