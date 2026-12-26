@@ -274,6 +274,24 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun `a book that is removed on another page isn't in the list, also when that was read before`() = runTest(dispatcher) {
+        library.others = listOf(invented("b"), invented("c"))
+        val model = viewModel()
+        assertEquals(listOf(BOOK, "b", "c"), model.rows())
+        removal.remove("b", "B", deleteExports = false)
+        advanceUntilIdle()
+        assertEquals(listOf(BOOK, "c"), model.rows())
+
+        library.listing = CompletableDeferred()
+        model.reload()
+        advanceUntilIdle()
+        removal.remove("c", "C", deleteExports = false)
+        library.listing!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(BOOK), model.rows())
+    }
+
+    @Test
     fun `a removal that fails leaves the book in the list`() = runTest(dispatcher) {
         library.lastSentenceId = 3
         val model = viewModel()
@@ -695,8 +713,9 @@ private class FakeLibrary : LibraryRepository by unused() {
 
     override suspend fun listRecent(limit: Int, offset: Int): SummaryPage {
         listed++
+        val page = SummaryPage(all().drop(offset).take(limit), all().size, limit, offset)
         listing?.await()
-        return SummaryPage(all().drop(offset).take(limit), all().size, limit, offset)
+        return page
     }
     override suspend fun overview(documentId: String) = DocumentOverview(all().first { it.id == documentId }, isOutdated)
     override suspend fun listDamaged() = damaged

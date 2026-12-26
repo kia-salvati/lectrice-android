@@ -21,6 +21,7 @@ import app.lectrice.core.model.LibraryRepository
 import app.lectrice.core.model.NameChange
 import app.lectrice.core.model.Pages
 import app.lectrice.core.model.PdfSource
+import app.lectrice.core.model.PendingRemoval
 import app.lectrice.core.model.PlaceLabels
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.PlaybackOrder
@@ -120,6 +121,8 @@ class LibraryViewModel(
         viewModelScope.launch { playback.state.map { it.listenedToId }.distinctUntilChanged().collect { id -> state.update { it.copy(listenedToId = id) } } }
         viewModelScope.launch {
             removal.pending.collect { removed ->
+                // On another page, for instance, after the list was read.
+                if (summaries.removeAll { it.isIn(removed) }) publishList()
                 state.update { current ->
                     when {
                         removed.isNotEmpty() -> current.copy(snackbar = LibrarySnackbar.Removed(removed.map { it.title }))
@@ -154,12 +157,14 @@ class LibraryViewModel(
 
     private suspend fun loadPage(offset: Int) {
         try {
+            val removedBefore = removal.pending.value
             val page = library.listRecent(PAGE_SIZE, offset)
+            val removedMeanwhile = removal.pending.value - removedBefore.toSet()
             if (offset == 0) {
                 summaries.clear()
                 heardSummary = null
             }
-            summaries += page.items
+            summaries += page.items.filterNot { it.isIn(removedMeanwhile) }
             total = page.total
             loadHeard()
             publishList()
@@ -168,6 +173,8 @@ class LibraryViewModel(
             state.update { it.copy(loading = false, listFailed = true) }
         }
     }
+
+    private fun DocumentSummary.isIn(removals: List<PendingRemoval>) = removals.any { it.documentId == id }
 
     private fun find(documentId: String): DocumentSummary? = summaries.firstOrNull { it.id == documentId } ?: heardSummary?.takeIf { it.id == documentId }
 
