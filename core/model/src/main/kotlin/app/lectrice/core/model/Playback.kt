@@ -121,6 +121,9 @@ sealed interface PlaybackNotice {
 
     /** Somebody wanted to listen to this book, and the one before is still there. */
     data class NotOpened(val title: String) : PlaybackNotice
+
+    /** The voice model [wanted] was chosen and can't be loaded, so [used], the one before, is used again. [lowMemory]: the phone had no room for it. */
+    data class ModelNotLoaded(val wanted: String, val used: String, val lowMemory: Boolean) : PlaybackNotice
 }
 
 /** What the UI may ask of playback. The Media3 adapter (M3) and the fake (M2) implement it. */

@@ -6,15 +6,19 @@ import app.lectrice.core.data.ModelSpec.Fast
 import app.lectrice.core.data.ModelSpec.Full
 import app.lectrice.core.data.ModelSpec.Small
 import app.lectrice.core.model.AudioSource
+import app.lectrice.core.model.PlaybackNotice
 import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.SleepTimer
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.CopyOnWriteArrayList
 
 /** Another voice model: the sentence that is heard ends in the old voice, and the next one comes in the new one. Nothing is said twice or left out. */
 internal class ModelChangeTest : PlayerTest() {
@@ -378,6 +382,38 @@ internal class ModelChangeTest : PlayerTest() {
         useModel(Full)
         assertReadsOnIn(Full)
         assertTrue(Spoken(11, Full) in speech.spoken)
+    }
+
+    @Test
+    fun `a model that can't be loaded doesn't end the reading - it goes on in the old voice, and that is told`() {
+        speech.broken += Full
+        val told = CopyOnWriteArrayList<PlaybackNotice>()
+        scope.launch(Dispatchers.Unconfined) { controller.notices.collect(told::add) }
+        hearHalfOfSentence10()
+        settle()
+        val plays = recordPlays()
+        useModel(Full)
+        settle()
+        assertReadsOnIn(Fast)
+        assertEquals(emptyList<Boolean>(), plays)
+        assertEquals(listOf(Fast, Full, Fast), speech.loads.toList())
+        assertEquals(listOf(PlaybackNotice.ModelNotLoaded(wanted = "Full quality", used = "Fast", lowMemory = false)), told.toList())
+    }
+
+    @Test
+    fun `when the old one can't be loaded any more either, the reading stops`() {
+        hearHalfOfSentence10()
+        speech.broken += listOf(Fast, Full)
+        useModel(Full)
+        settle()
+        passTimeUntil(PlaybackStatus.VoiceFailed)
+        assertFalse(player.playWhenReady)
+        assertEquals(11, sentence)
+        speech.broken.clear()
+        controller.play()
+        readUntil(12)
+        assertEquals(listOf(Heard(10, HALF, SENTENCE_MS), Heard(11, 0, SENTENCE_MS)), heard.take(2))
+        assertEquals(Full, modelOf(11))
     }
 
     private companion object {

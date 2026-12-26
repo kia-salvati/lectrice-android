@@ -65,6 +65,10 @@ class AndroidVoiceModels(
         scope.launch {
             installer.progress.collect { refresh() }
         }
+        // One that can't be loaded gives way to the one before by itself.
+        scope.launch {
+            engine.givenUp.collect { refresh() }
+        }
         scope.launch {
             playback.state.collect { state ->
                 val rtf = state.rtf ?: return@collect

@@ -156,6 +156,9 @@ class Media3PlaybackController(
         scope.launch(Dispatchers.Main) {
             settings.settings.map { it.speed }.distinctUntilChanged().drop(1).collect(::useSpeed)
         }
+        scope.launch {
+            engine.givenUp.collect { mutableNotices.tryEmit(PlaybackNotice.ModelNotLoaded(it.wanted.info.name, it.used.info.name, it.lowMemory)) }
+        }
     }
 
     private fun buildPlayer(): ExoPlayer {

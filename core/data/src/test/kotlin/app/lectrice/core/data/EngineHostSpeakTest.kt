@@ -1,12 +1,9 @@
 package app.lectrice.core.data
 
-import app.lectrice.core.model.AppSettings
-import app.lectrice.core.model.SettingsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -24,9 +21,7 @@ class EngineHostSpeakTest {
     @get:Rule val folder = TemporaryFolder()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val engine = FakeEngine()
-    private val settings = object : SettingsStore by NoSettings {
-        override val settings = MutableStateFlow(AppSettings())
-    }
+    private val settings = ChosenModel()
     private val models by lazy { ModelStore(folder.root) }
     private val host by lazy { EngineHost(engine, models, EngineFactory(models), settings, scope) { null } }
 
@@ -39,7 +34,7 @@ class EngineHostSpeakTest {
     }
 
     private fun choose(spec: ModelSpec) {
-        settings.settings.value = AppSettings(activeModelId = spec.info.id)
+        settings.choose(spec)
         runBlocking { host.modelChanged() }
     }
 
@@ -64,7 +59,7 @@ class EngineHostSpeakTest {
         val change = CountDownLatch(1)
         engine.whileLoading = {
             engine.whileLoading = {}
-            settings.settings.value = AppSettings(activeModelId = ModelSpec.Full.info.id)
+            settings.choose(ModelSpec.Full)
             // It waits for this load to end.
             CompletableFuture.runAsync {
                 change.countDown()
@@ -89,10 +84,9 @@ class EngineHostSpeakTest {
         }
         begun.await()
         choose(ModelSpec.Full)
-        val loads = engine.loads
         val next = CompletableFuture.supplyAsync { host.speak(::modelInUse) }
         Thread.sleep(100)
-        assertEquals("loaded beside the old one", loads, engine.loads)
+        assertEquals("loaded beside the old one", listOf(ModelSpec.Fast), engine.loads)
         assertFalse(next.isDone)
         made.countDown()
         sentence.get(WAIT_S, TimeUnit.SECONDS)
