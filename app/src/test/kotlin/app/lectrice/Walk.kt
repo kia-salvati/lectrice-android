@@ -1,0 +1,581 @@
+package app.lectrice
+
+import android.content.ComponentName
+import android.content.res.Configuration
+import android.os.Bundle
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import app.lectrice.ExpectedVoice.Companion.isHeardOrOver
+import app.lectrice.core.data.ModelSpec
+import app.lectrice.core.model.AppMessage
+import app.lectrice.core.model.AudioSource
+import app.lectrice.core.model.BookPlace
+import app.lectrice.core.model.ErrorName
+import app.lectrice.core.model.IncomingKind
+import app.lectrice.core.model.LectriceError
+import app.lectrice.core.model.PlaybackState
+import app.lectrice.core.model.SleepTimer
+import app.lectrice.core.model.suspendRunCatching
+import app.lectrice.core.playback.PlaybackService
+import app.lectrice.feature.library.LibraryViewModel
+import app.lectrice.feature.reader.ReaderContent
+import app.lectrice.feature.reader.ReaderUiState
+import app.lectrice.feature.reader.ReaderViewModel
+import app.lectrice.feature.reader.ReaderWish
+import app.lectrice.feature.reader.Stand
+import app.lectrice.feature.settings.BackupStep
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.robolectric.Robolectric
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.shadows.ShadowChoreographer
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.random.Random
+
+/** Where a [Step] can be made. */
+internal enum class Needs { Nothing, Window, NoWindow, Library, Reader }
+
+/** Something that somebody does, or that happens. [isQuiet]: whoever listens hears nothing of it. */
+@UnstableApi
+internal class Step(val name: String, val weight: Int, val needs: Needs = Needs.Window, val isQuiet: Boolean = false, val does: Walk.() -> Unit)
+
+/** One phone and somebody who uses the app on it. After each step it is looked at what is always so, and now and then, when all is done, the rest. */
+@UnstableApi
+internal class Walk(val random: Random) {
+    private val context = RuntimeEnvironment.getApplication() as WalkingApplication
+    private val phone = WalkingPhone(context)
+    val app: WalkingProcess get() = context.process
+    val state: PlaybackState get() = app.player.state.value
+    private val player: Player get() = app.player.player
+    val expected = ExpectedVoice(hasChapters = phone.library::hasChapters)
+
+    private var activity: ActivityController<WalkingActivity>? = null
+    private var isInFront = false
+    private val screens: OpenScreens get() = checkNotNull(activity).get().screens
+    val navigator: Navigator get() = screens.navigator
+    val reader: ReaderViewModel get() = checkNotNull(readerOnTop())
+    val library: LibraryViewModel get() = checkNotNull(app.libraryPage)
+
+    /** Android's own, for what it does without a window. */
+    private val android = CoroutineScope(Dispatchers.Main.immediate)
+    private var endCall: (() -> Unit)? = null
+    private val gates = mutableListOf<CompletableDeferred<Unit>>()
+    private val answers = mutableListOf<Job>()
+    private var backups = 0
+
+    /** The sentences of each book that were the heard one's, by their numbers then. */
+    private val heard = mutableMapOf<String, MutableSet<Int>>()
+    private var placesSeen = 0
+
+    /** Where each book has to be found, unless it is heard. One that isn't in here was moved by the core. */
+    private val left = ConcurrentHashMap<String, Int>()
+
+    /** The books that have another text or place since everything was at rest, so that a sentence can have another number. */
+    private val moved: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private var steps = 0
+    private val screen: String get() = activity?.let { navigator.run { "$stack, wish ${wish?.wish} ${wish?.documentId}" } } ?: "no window"
+    val path: String get() = "step $steps: ${expected.path.takeLast(18)}, $screen, in front $isInFront, view models of ${app.readers.map { it.first }}, $state"
+
+    // ---- The process and its window
+
+    fun start() {
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(FRAME)
+        // The app's connection to the service isn't looked at here, only what comes through it ([WalkingProcess.session]).
+        shadowOf(context).declareComponentUnbindable(ComponentName(context, PlaybackService::class.java))
+        WalkingLibrary.START_BOOKS.forEachIndexed { index, id -> phone.library.books.places[id] = BookPlace(index * 30, null).also { left[id] = it.sentenceId } }
+        phone.library.books.footnotes["a"] = setOf(20, 31)
+        phone.library.onMoved = { id ->
+            left -= id
+            moved += id
+        }
+        startProcess()
+        openWindow(null)
+    }
+
+    private fun startProcess() {
+        context.process = WalkingProcess(context, phone)
+        app.speech.install(*ModelSpec.entries.toTypedArray())
+        app.speech.speaks = true
+        app.main.launch(Dispatchers.Unconfined) { app.player.state.collect(::onState) }
+        player.addListener(object : Player.Listener {
+            private var plays = false
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (playWhenReady != plays) expected.onPlays(playWhenReady, reason)
+                plays = playWhenReady
+            }
+        })
+    }
+
+    private fun onState(now: PlaybackState) {
+        expected.onState(now)
+        val id = now.documentId ?: return
+        val sentence = now.currentSentenceId ?: return
+        heard.getOrPut(id, ::mutableSetOf) += sentence
+        // Its number can be one of the text before.
+        if (id !in moved) left[id] = sentence
+    }
+
+    private fun openWindow(saved: Bundle?) {
+        activity = Robolectric.buildActivity(WalkingActivity::class.java).run { if (saved == null) setup() else setup(saved) }
+        isInFront = true
+    }
+
+    fun leaveForHome() {
+        if (!isInFront) return
+        readerOnTop()?.noteOutOfSight()
+        checkNotNull(activity).pause().stop()
+        isInFront = false
+    }
+
+    fun openApp() {
+        if (isInFront) return
+        val behind = activity ?: return openWindow(null)
+        behind.restart().start().resume()
+        isInFront = true
+        readerOnTop()?.noteInSight()
+    }
+
+    /** What is still on its way doesn't come any more, unless somebody listens. */
+    fun closeForGood(isSwiped: Boolean) {
+        // A voice sample ends with that, and the book that has waited for it goes on.
+        expected.endWait(::leaveForHome)
+        if (state.isPlaying) closeWindow(isSwiped) else expected.silence { closeWindow(isSwiped) }
+    }
+
+    private fun closeWindow(isSwiped: Boolean) {
+        leaveForHome()
+        if (isSwiped) app.swipe()
+        checkNotNull(activity).run {
+            get().finish()
+            destroy()
+        }
+        activity = null
+        app.onWindowClosed()
+    }
+
+    /** Android makes the window anew. */
+    fun makeLetters(size: Float) {
+        val now = checkNotNull(activity)
+        now.configurationChange(Configuration(now.get().resources.configuration).apply { fontScale = size })
+        now.visible()
+    }
+
+    /** Android ends it, with or without a window that comes back. */
+    fun endProcess(comesBack: Boolean) {
+        leaveForHome()
+        // The place is on its way to the disk, which outlives the process.
+        pass(2)
+        val before = state.takeIf { it.wasPlayed && it.onItsWay == null }?.documentId
+        val saved = activity?.run { Bundle().also(::saveInstanceState) }
+        state.documentId?.let { left -= it }
+        endCall?.invoke()
+        endCall = null
+        app.kill()
+        activity?.destroy()
+        activity = null
+        openGates()
+        answers.clear()
+        expected.forgetAll()
+        startProcess()
+        if (!comesBack || saved == null) return
+        // Its text takes longer than the list of the library.
+        if (before != null) slow(before)
+        openWindow(saved)
+        pass(5)
+        if (before == null || !phone.library.isThere(before)) return
+        assertNull("the library has a card for a moment", app.libraryPage?.uiState?.value?.continueCard)
+        openGates()
+        eventually("the book that was heard before") { state.documentId == before }
+        assertTrue("it isn't back as the one that was played: $state", state.wasPlayed && !state.isListenedTo)
+    }
+
+    fun close() {
+        if (activity != null) closeWindow(isSwiped = false)
+        app.kill()
+        android.cancel()
+    }
+
+    // ---- What somebody does
+
+    fun step(all: List<Step>) {
+        val step = all.filter { isPossible(it.needs) }.flatMap { one -> List(one.weight) { one } }.random(random)
+        steps++
+        expected.nextStep(step.name)
+        val was = state
+        step.does(this)
+        checkNow()
+        repeat(random.nextInt(4)) { turn() }
+        // Nobody is so quick that he presses something else before the page that he has opened is drawn.
+        if (isInFront) eventually("the reader takes its wish") { navigator.wish.let { it == null || it.documentId != readerId() } }
+        expected.look()
+        checkNow()
+        if (step.isQuiet && was.isListenedTo && was.onItsWay == null && !expected.isLeaving(was.documentId)) checkGoesOn(was)
+        if (random.nextInt(REST_EVERY) == 0) rest()
+    }
+
+    private fun isPossible(needs: Needs) = when (needs) {
+        Needs.Nothing -> true
+        Needs.NoWindow -> !isInFront
+        Needs.Window -> isInFront
+        Needs.Library -> isInFront && navigator.top == Screen.Library && !app.isCovered && app.libraryPage?.uiState?.value?.loading == false
+        Needs.Reader -> isInFront && !app.isCovered && readerOnTop() != null
+    }
+
+    /** On top, and on the screen by now. */
+    private fun readerOnTop(): ReaderViewModel? = activity?.let { readerId() }?.let { id -> app.readers.lastOrNull { it.first == id }?.second }
+
+    private fun readerId(): String? = (navigator.top as? Screen.Reader)?.documentId
+
+    fun anyBook(): String? = phone.library.booksThere().randomOrNull(random)
+
+    fun anyOtherBook(): String? = (phone.library.booksThere() - setOfNotNull(state.documentId, state.onItsWay?.documentId)).randomOrNull(random)
+
+    fun anySentence() = random.nextInt(SENTENCES)
+
+    /** A new one, one that is in the library, or one that repairs a book there. */
+    fun anyFile(): String = WalkingLibrary.ALL_BOOKS.random(random) + if (random.nextBoolean()) WalkingLibrary.REPAIRS else ""
+
+    fun show(id: String, wish: ReaderWish) = navigator.showBook(id, wish)
+
+    fun playPauseInSmallPlayer() {
+        val button = listOf("Pause", "Play", "Start again").firstNotNullOfOrNull(::button) ?: return
+        expected.toggle(state, button)
+    }
+
+    fun goBackToWaiting() {
+        val button = button("Go back") ?: return
+        expected.either("back to a book that may have been paused", button)
+    }
+
+    fun playPauseInReader() {
+        val isAboutToPlay = state.onItsWay?.run { plays && documentId == readerId() } == true
+        when {
+            isAboutToPlay && reader.uiState.value.stand != Stand.OnlyShown -> expected.silence(reader::playPause)
+            reader.uiState.value.stand == Stand.Heard -> expected.toggle(state, reader::playPause)
+            else -> expected.ask(reader::playPause)
+        }
+    }
+
+    fun pressSentence() {
+        val press = { reader.jumpToSentence(anySentence()) }
+        if (reader.uiState.value.stand == Stand.OnlyShown) expected.ask(press) else press()
+    }
+
+    fun beginNote() {
+        if (reader.uiState.value.content !is ReaderContent.Ready) return
+        reader.openNote(anySentence())
+        reader.writingNote()
+        reader.writeNote("some words $steps")
+    }
+
+    /** Without a book in the player Android asks for the one that was played last, and plays it. (Also if somebody has paused meanwhile, but not here.) */
+    fun playInSession() {
+        if (app.session.mediaItemCount > 0) return expected.ask(app.session::play)
+        expected.either("there may be no book") { android.launch { if (app.player.bringBack() && expected.kind != ExpectedVoice.Kind.Silence) app.session.play() } }
+    }
+
+    fun pullOutHeadset() {
+        if (state.isPlaying || state.onItsWay?.plays == true) untilSilence(phone.sound::pullOutHeadset)
+    }
+
+    fun loseSound() {
+        if (state.isPlaying && phone.sound.isWanted && endCall == null) untilSilence(phone.sound::lose)
+    }
+
+    /** It comes through Android and the player's thread. */
+    private fun untilSilence(how: () -> Unit) = expected.silence {
+        how()
+        repeat(3) {
+            turn()
+            shadowOf(app.player.player.playbackLooper).idle()
+        }
+        eventually("silence") { !state.isPlaying && state.onItsWay?.plays != true }
+    }
+
+    fun call() {
+        val end = endCall
+        if (end != null) {
+            end()
+            endCall = null
+        } else if (player.playWhenReady && phone.sound.isWanted) {
+            endCall = phone.sound.beginCall()
+        }
+    }
+
+    /** "End of chapter" is only offered in a book that has some. */
+    fun setTimer(next: SleepTimer) {
+        if (next == SleepTimer.EndOfChapter && state.documentId?.let(phone.library::hasChapters) != true) return
+        expected.setTimer(next) { app.player.setSleepTimer(next) }
+    }
+
+    fun useModel(model: ModelSpec, works: Boolean) {
+        app.speech.broken.clear()
+        if (!works) app.speech.broken += model
+        phone.settings.update { it.copy(activeModelId = model.info.id) }
+        app.player.modelChanged()
+    }
+
+    fun restoreBackup() {
+        val backup = app.backup
+        backup.dismiss()
+        backup.open("${++backups * 37}")
+        eventually("the backup's question") { backup.step.value is BackupStep.Asking }
+        backup.restore(withSettings = random.nextBoolean())
+    }
+
+    fun rename() {
+        val id = anyBook() ?: return
+        library.askRename(id)
+        library.rename("Invented $id ${random.nextInt(9)}")
+    }
+
+    /** The question about it is in the library ([LibraryViewModel.acceptIncoming]). */
+    fun send(file: String) = screens.ask { app.incoming.offer("content://$file", IncomingKind.Pdf, "$file.pdf") }
+
+    /** In the library, or on the page about storage. */
+    fun remove(id: String) = expected.remove(id) {
+        if (isPossible(Needs.Library)) {
+            library.askRemove(id)
+            eventually("the question") { library.uiState.value.removeConfirm != null }
+            library.confirmRemove(deleteExports = false)
+        } else {
+            val name = phone.library.names.getValue(id)
+            answers += app.scope.launch { suspendRunCatching { app.removal.remove(id, name, deleteExports = false) } }
+        }
+    }
+
+    fun slowBook() {
+        anyBook()?.let(::slow)
+    }
+
+    private fun slow(id: String) {
+        val gate = CompletableDeferred<Unit>().also(gates::add)
+        phone.library.books.slow[id] = gate
+        phone.audiobooks.slow[id] = gate
+    }
+
+    fun slowImport() {
+        phone.library.slowImport = CompletableDeferred<Unit>().also(gates::add)
+    }
+
+    fun openGates() {
+        gates.forEach { it.complete(Unit) }
+        gates.clear()
+        phone.library.books.slow.clear()
+        phone.audiobooks.slow.clear()
+        phone.library.slowImport = null
+    }
+
+    fun breakSentence() {
+        val broken = (state.currentSentenceId ?: 0) + random.nextInt(3)
+        app.speech.instead = { if (it.sentenceId.toInt() == broken) throw LectriceError(ErrorName.Internal) else null }
+    }
+
+    /** The button that TalkBack finds with these words at its beginning. Null: there is none. */
+    private fun button(words: String): (() -> Unit)? {
+        val found = nodes().firstOrNull { node -> node.descriptions.any { it.startsWith(words) } && SemanticsActions.OnClick in node.config } ?: return null
+        return { found.config[SemanticsActions.OnClick].action?.invoke() }
+    }
+
+    fun press(words: String) {
+        button(words)?.invoke()
+    }
+
+    private val SemanticsNode.descriptions: List<String> get() = config.getOrNull(SemanticsProperties.ContentDescription) ?: config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+
+    private fun nodes(): List<SemanticsNode> = roots(checkNotNull(activity).get().window.decorView).flatMap { below(it.semanticsOwner.rootSemanticsNode) }
+
+    private fun roots(view: View): List<ViewRootForTest> = when (view) {
+        is ViewRootForTest -> listOf(view)
+        is ViewGroup -> (0 until view.childCount).flatMap { roots(view.getChildAt(it)) }
+        else -> emptyList()
+    }
+
+    private fun below(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::below)
+
+    // ---- Time
+
+    private fun turn() {
+        shadowOf(Looper.getMainLooper()).idle()
+        Thread.sleep(1)
+    }
+
+    /** The clock goes on for everybody, one frame of the screen after the other. */
+    fun pass(frames: Int) = repeat(frames) {
+        ShadowSystemClock.advanceBy(FRAME)
+        turn()
+    }
+
+    private fun eventually(what: String, isSo: () -> Boolean) {
+        val deadline = System.nanoTime() + WAIT_NS
+        while (true) {
+            turn()
+            if (isSo()) return
+            check(System.nanoTime() < deadline) { "never: $what" }
+            pass(1)
+        }
+    }
+
+    private fun <T> eventuallyEqual(what: String, expected: () -> T, found: () -> T) {
+        try {
+            eventually(what) { expected() == found() }
+        } catch (_: IllegalStateException) {
+            assertEquals(what, expected(), found())
+        }
+    }
+
+    // ---- What is always so
+
+    private fun checkNow() {
+        assertNull(expected.fault, expected.fault)
+        val now = state
+        val id = now.documentId
+        val items = (0 until player.mediaItemCount).map(player::getMediaItemAt)
+        assertEquals("the player's sentences are of the heard book", setOfNotNull(id), items.map { it.mediaId.substringBefore(':') }.toSet())
+        if (id != null) {
+            assertEquals("the player is at the sentence", "$id:${now.currentSentenceId}", player.currentMediaItem?.mediaId)
+            assertEquals("the lock screen has one name", setOf(now.title), items.map { it.mediaMetadata.albumTitle?.toString() }.toSet())
+        }
+        assertEquals("both know whether it plays", player.playWhenReady, now.isPlaying)
+        assertFalse("nobody has asked for a voice", expected.kind == ExpectedVoice.Kind.Silence && (now.isListenedTo || now.onItsWay?.plays == true))
+        assertFalse("it is heard and waits", id != null && id == app.player.waiting.value?.documentId)
+        if (now.wasPlayed) assertEquals("a restart brings this book", id, phone.settings.settings.value.lastPlayedDocumentId)
+        val saved = phone.library.books.saved.drop(placesSeen)
+        placesSeen += saved.size
+        for ((book, sentence) in saved) assertTrue("a place of $book that nobody heard: $sentence", sentence in heard[book].orEmpty())
+        if (activity == null) return
+        val shown = navigator.stack.filterIsInstance<Screen.Reader>()
+        assertTrue("more than one reader: $shown", shown.size <= 1)
+        for ((book, reader) in app.readers) if (reader.uiState.value.stand == Stand.OnlyShown) assertNothingOfTheVoice(book, reader.uiState.value)
+    }
+
+    private fun assertNothingOfTheVoice(id: String, ui: ReaderUiState) =
+        assertEquals("$id is only shown", List(8) { null }, listOf(ui.player, ui.listen, ui.currentSentenceId, ui.currentBlockIndex, ui.currentPage, ui.back, ui.helper, ui.banner))
+
+    /** Whoever listens hears the same book, and its next sentences. */
+    private fun checkGoesOn(was: PlaybackState) {
+        assertEquals("another book is heard", was.documentId, state.documentId)
+        val sentences = checkNotNull(state.currentSentenceId) - checkNotNull(was.currentSentenceId)
+        assertTrue("went back by $sentences", sentences >= 0 || was.documentId in moved)
+        assertEquals("jumped", was.jumps.arrival, state.jumps.arrival)
+    }
+
+    // ---- What is so once everything that was asked for is done
+
+    private fun rest() {
+        openGates()
+        eventually("an answer to everything") { state.onItsWay == null && app.imports.jobs.value.isEmpty() && answers.all(Job::isCompleted) }
+        answers.clear()
+        expected.look()
+        if (expected.kind == ExpectedVoice.Kind.Voice) eventually("the voice") { state.isHeardOrOver }
+        eventuallyEqual("the timer is on", { expected.timer != SleepTimer.Off }, { state.sleep != SleepTimer.Off })
+        checkPlaces()
+        if (isInFront) checkScreens()
+        eventuallyEqual("the words that are read are those of the newest text", { state.run { currentSentenceId?.let { phone.library.words(checkNotNull(documentId), it) } } }, { player.currentMediaItem?.mediaMetadata?.title?.toString() })
+        checkNow()
+        moved.clear()
+        expected.rest()
+        onState(state)
+    }
+
+    /** A book that isn't heard is where it was left. */
+    private fun checkPlaces() {
+        for (id in phone.library.booksThere()) {
+            if (id == state.documentId) continue
+            val place = left[id] ?: continue
+            eventuallyEqual("the place of $id", { near(id, place) }, { near(id, phone.library.books.places[id]?.sentenceId ?: 0) })
+        }
+    }
+
+    private fun near(id: String, sentenceId: Int?) = phone.library.placeNear(id, sentenceId)
+
+    private fun checkScreens() {
+        navigator.stack.filterIsInstance<Screen.Reader>().singleOrNull()?.let { shown -> assertFalse("a removed book is shown", app.removal.pending.value.any { it.documentId == shown.documentId }) }
+        if (navigator.top is Screen.Reader) checkReader()
+        checkSmallPlayer()
+        eventuallyEqual("the message about the book that waits", { app.player.waiting.value?.documentId?.takeUnless { app.isCovered } }, { (app.messages.seen.value as? AppMessage.Waits)?.documentId })
+        if (navigator.top == Screen.Library) checkLibrary()
+    }
+
+    private fun checkReader() {
+        eventuallyEqual("the reader that lives", { listOfNotNull(readerId()) }, { app.readers.map { it.first } })
+        val id = readerId() ?: return
+        val ui = { reader.uiState.value }
+        eventually("the text of $id") { ui().content is ReaderContent.Ready }
+        eventuallyEqual("the stand of $id", { if (state.documentId == id) Stand.Heard else Stand.OnlyShown }, { ui().stand })
+        eventuallyEqual("the newest text of $id", { phone.library.books.texts.getValue(id).blocks.size }, { (ui().content as? ReaderContent.Ready)?.blocks?.size })
+        if (state.documentId == id) {
+            eventuallyEqual("the yellow sentence", { state.currentSentenceId }, { ui().currentSentenceId })
+            eventuallyEqual("what the pill says", { state.isPlaying }, { ui().player?.isPlaying })
+        } else {
+            left[id]?.let { place -> eventuallyEqual("where $id is shown", { near(id, place) }, { near(id, ui().startAt?.sentenceId) }) }
+        }
+        eventually("no spinner") { !ui().playsWhenLoaded }
+    }
+
+    /** What nobody covers, and TalkBack finds. */
+    private fun checkSmallPlayer() {
+        fun isWanted() = state.wasPlayed && !app.isCovered && navigator.top.let { it !is Screen.Reader || it.documentId != state.documentId }
+        eventuallyEqual("the small players", { if (isWanted()) 1 else 0 }, { nodes().count { "Player" in it.descriptions } })
+        if (isWanted()) eventually("its name and page") { nodes().any { node -> node.descriptions.any { it.startsWith("Back to") && state.title.orEmpty() in it && "page ${state.pageLabel}" in it } } }
+    }
+
+    private fun checkLibrary() {
+        eventually("the library") { app.libraryPage != null }
+        val page = { library.uiState.value }
+        eventuallyEqual("the books of the library", { phone.library.booksThere().toSet() }, { page().run { recent.map { it.documentId } + listOfNotNull(continueCard?.documentId) }.toSet() })
+        eventuallyEqual("the row of the small player", { state.documentId.takeIf { state.wasPlayed } }, { page().recent.firstOrNull { it.inPlayer != null }?.documentId })
+        if (state.wasPlayed) eventually("no card beside the small player") { page().continueCard == null }
+    }
+
+    /** Whatever was before, a book that somebody listens to is read, sentence after sentence, until he pauses it. */
+    fun end() {
+        expected.nextStep("at last")
+        if (endCall != null) call()
+        openApp()
+        app.isCovered = false
+        app.speech.broken.clear()
+        app.speech.instead = { null }
+        rest()
+        setTimer(SleepTimer.Off)
+        val id = anyBook() ?: return
+        phone.settings.setAudioSource(id, AudioSource.Generated)
+        expected.ask { show(id, ReaderWish.Listen) }
+        rest()
+        assertEquals(id, state.documentId)
+        reader.goToChapter(5)
+        rest()
+        val from = checkNotNull(state.currentSentenceId)
+        eventually("the sentence after $from") { checkNotNull(state.currentSentenceId) > from }
+        expected.silence(app.player::pause)
+        rest()
+    }
+
+    private companion object {
+        const val SENTENCES = 200
+        const val REST_EVERY = 8
+        const val WAIT_NS = 30_000_000_000L
+        val FRAME: Duration = Duration.ofMillis(16)
+    }
+}
