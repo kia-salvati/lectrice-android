@@ -313,6 +313,25 @@ class ReaderStandScreenTest {
     }
 
     @Test
+    fun `chapters and bookmarks lead there, and a place that was found is only looked at`() {
+        show()
+        for (stand in listOf(onlyShown, heardAt(31))) {
+            state = stand
+            compose.waitForIdle()
+            for ((query, lines) in listOf("" to listOf("Chapter 6", "A sentence to keep"), "found" to listOf("chapter found", "note found", "place found"))) for (line in lines) {
+                if (stand.stand == Stand.OnlyShown) press("Chapters and find") else openChaptersFromThePill()
+                if (query.isNotEmpty()) compose.onNodeWithContentDescription("Find a word or a chapter").performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(query)) }
+                compose.waitForIdle()
+                compose.onNode(hasText(line, substring = true) and hasClickAction()).performClick()
+                compose.waitForIdle()
+                assertEquals("the list has closed", 0, count("Find a word or a chapter"))
+            }
+            assertEquals(stand.stand.name, listOf("chapter 45", "bookmark 8", "chapter 9", "bookmark 8", "look 4"), done)
+            done.clear()
+        }
+    }
+
+    @Test
     fun `the round button leads back to the words that were looked for`() {
         show()
         press("Chapters and find")
@@ -322,6 +341,26 @@ class ReaderStandScreenTest {
         compose.waitForIdle()
         press("Chapters and find")
         compose.onNodeWithText("place found", substring = true).assertExists()
+    }
+
+    private fun openChaptersFromThePill() {
+        press("Player and settings")
+        press("Chapters")
+    }
+
+    @Test
+    fun `a place that was found from the Listen view is shown in the text`() {
+        show()
+        state = heardAt(31)
+        press("Page 4 of 30. Open the Listen view")
+        press("Chapters")
+        compose.onNodeWithContentDescription("Find a word or a chapter").performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString("found")) }
+        compose.waitForIdle()
+        compose.onNodeWithText("place found", substring = true).performClick()
+        state = state.copy(lookAt = LookAt(1, 4))
+        compose.waitForIdle()
+        assertEquals(0, count("Back to reading"))
+        assertTrue("the place is in view, and the voice is elsewhere", topOf(1) > 0.dp && count("Back to current sentence") == 1)
     }
 
     @Test

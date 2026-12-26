@@ -760,8 +760,10 @@ private fun ReaderSheets(state: ReaderUiState, actions: ReaderActions, ui: Reade
                 actions,
                 startsInField = ui.sheet == ReaderSheet.Find,
                 ChaptersHandlers(
-                    onPickChapter = { row -> ui.follow = true; actions.goToChapter(row.sentenceId); ui.sheet = ReaderSheet.None },
-                    onPickPlace = { sentenceId -> actions.goToPlace(sentenceId); ui.sheet = ReaderSheet.None },
+                    onPickChapter = { sentenceId -> ui.follow = true; actions.goToChapter(sentenceId); ui.sheet = ReaderSheet.None },
+                    onPickBookmark = { sentenceId -> actions.goToPlace(sentenceId); ui.sheet = ReaderSheet.None },
+                    // The text is what shows it.
+                    onPickPlace = { sentenceId -> ui.closeListen(); actions.lookAtPlace(sentenceId); ui.sheet = ReaderSheet.None },
                     onNote = actions::openNote,
                     onBack = { onGoBack(); ui.sheet = ReaderSheet.None },
                     onDismiss = { ui.sheet = ReaderSheet.None },
