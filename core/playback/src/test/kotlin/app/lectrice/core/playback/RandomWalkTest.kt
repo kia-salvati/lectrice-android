@@ -2,6 +2,7 @@ package app.lectrice.core.playback
 
 import android.os.Looper
 import app.lectrice.core.model.AudioSource
+import app.lectrice.core.model.Document
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.PlaybackSpeed
@@ -11,6 +12,10 @@ import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.SleepTimer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -43,13 +48,19 @@ internal class RandomWalkTest : PlayerTest() {
         Step("note left", 1, stops = true) { controller.forgetNote() },
         Step("sample", 4, stops = true) { controller.waitForSample() },
         Step("model", 3, stops = true) { controller.modelChanged() },
-        Step("remove", 1, stops = true) { silence(controller::stop) },
+        Step("remove", 2, stops = true) { state.documentId?.let(::remove) },
+        Step("remove another", 3, quiet = true) { remove(anotherBook()) },
+        Step("undo", 5, quiet = true) { bringBackRemoved() },
+        Step("new text", 3) { state.documentId?.let(::makeAnew) },
+        Step("new text of another", 3, quiet = true) { makeAnew(anotherBook()) },
+        Step("bring back", 3, quiet = true) { answers += scope.async(Dispatchers.Main.immediate) { controller.bringBack() } },
         Step("swipe", 1, stops = true) { if (!player.playWhenReady) silence(controller::onSwipedAway) },
         Step("next", 3) { controller.next() },
         Step("jump", 3) { controller.jumpTo(random.nextInt(SENTENCES)) },
-        Step("source", 5) { controller.setAudioSource(AudioSource.entries.random(random)) },
+        Step("source", 5) { state.documentId?.let { controller.setAudioSource(it, AudioSource.entries.random(random)) } },
+        Step("source of another", 3, quiet = true) { controller.setAudioSource(anotherBook(), AudioSource.entries.random(random)) },
         Step("read aloud", 3) { controller.setReadAloud(ReadAloud(footnotes = random.nextBoolean())) },
-        Step("timer", 3) { controller.setSleepTimer(listOf(SleepTimer.Off, SleepTimer.EndOfChapter, SleepTimer.Minutes(1, 1_500)).random(random)) },
+        Step("timer", 3) { controller.setSleepTimer(listOfNotNull(SleepTimer.Off, SleepTimer.EndOfChapter.takeIf { state.documentId != "c" }, SleepTimer.Minutes(1, 1_500)).random(random)) },
         Step("time", 8) { passTime(random.nextLong(20, 400)) },
         Step("slow", 8) { gates += slow(anyBook()) },
         Step("broken", 1) { failToLoad(anyBook()) },
@@ -64,22 +75,62 @@ internal class RandomWalkTest : PlayerTest() {
     /** The books that were heard since the start, so that their places may be written. */
     private val everHeard = mutableSetOf<String>()
 
+    private val ids = listOf("a", "b", "c")
+
+    /** The books that are removed, for which nobody can ask any more. */
+    private val gone = mutableSetOf<String>()
+
+    /** All that each book said so far, the newest text last. "c" has no chapters. */
+    private val texts = ids.associateWith { id -> mutableListOf(if (id == "c") book(id) else book(id, 0, 50, 120)) }
+
+    private fun pagesOf(id: String, sentenceId: Int) = texts.getValue(id).mapNotNull { text -> text.blocks.getOrNull(sentenceId)?.let { text.pages[it.pageIndex].label } }
+
     private inner class Walk(val random: Random) {
         val gates = mutableListOf<CompletableDeferred<Unit>>()
         val looks = mutableListOf<Deferred<Boolean>>()
+
+        /** What else waits for an answer. */
+        val answers = mutableListOf<Job>()
+        val newTexts = mutableListOf<Job>()
 
         fun silence(how: () -> Unit) {
             how()
             isSilenceWanted = true
         }
 
-        fun anyBook() = listOf("a", "b", "c").random(random)
+        fun anyBook() = ids.random(random)
 
-        /** "c" has no chapters, and now and then its text can't be read. */
-        fun text(id: String) = when {
-            id != "c" -> book(id, 0, 50, 120)
-            random.nextInt(8) > 0 -> book(id)
-            else -> throw LectriceError(ErrorName.DocumentDamaged)
+        fun anotherBook() = (ids - setOfNotNull(state.documentId)).random(random)
+
+        /** Now and then that of "c" can't be read. */
+        fun text(id: String): Document = when {
+            id in library.removed -> throw LectriceError(ErrorName.DocumentNotFound)
+            id == "c" && random.nextInt(8) == 0 -> throw LectriceError(ErrorName.DocumentDamaged)
+            else -> texts.getValue(id).last()
+        }
+
+        fun remove(id: String) {
+            val isHeard = id == state.documentId
+            answers += scope.launch(Dispatchers.Main.immediate) {
+                controller.stopFor(id)
+                library.removed += id
+                controller.stopFor(id)
+                gone += id
+            }
+            if (isHeard && state.onItsWay?.plays != true) isSilenceWanted = true
+        }
+
+        fun bringBackRemoved() {
+            library.removed -= gone
+            gone.clear()
+        }
+
+        fun makeAnew(id: String) {
+            val before = texts.getValue(id)
+            val text = madeAnew(id, from = random.nextInt(SENTENCES), added = random.nextInt(1, 30)).copy(toc = before.first().toc)
+            before += text
+            library.texts[id] = text
+            newTexts += scope.launch(Dispatchers.Main.immediate) { controller.readAgain(id) }
         }
 
         fun openGates() {
@@ -96,6 +147,7 @@ internal class RandomWalkTest : PlayerTest() {
         library.footnotes["a"] = setOf(20, 30, SENTENCES - 1)
         library.footnotes["b"] = setOf(0, 21, 31)
         settings.sources["b"] = AudioSource.Generated
+        ids.forEach { library.texts[it] = texts.getValue(it).last() }
         for (seed in 1..10) walk(seed, calls = 100)
     }
 
@@ -108,6 +160,7 @@ internal class RandomWalkTest : PlayerTest() {
             before += step.name
             val where = "seed $seed call $call: ${before.takeLast(12)}"
             val was = state
+            val isTextNew = walk.newTexts.any { !it.isCompleted }
             plays.clear()
             if (step.starts) isSilenceWanted = false
             step.does(walk)
@@ -125,26 +178,57 @@ internal class RandomWalkTest : PlayerTest() {
             }
             if (step.quiet && was.isListenedTo && was.onItsWay == null) {
                 assertEquals("$where changed the heard book", was.documentId, state.documentId)
-                // The voice reads on meanwhile, here faster than anywhere else.
+                // The voice reads on meanwhile, here faster than anywhere else. In a new text the same sentence has another number.
                 val goneOn = checkNotNull(sentence) - checkNotNull(was.currentSentenceId)
-                assertTrue("$where moved it by $goneOn", goneOn in 0..20)
+                assertTrue("$where moved it by $goneOn", goneOn in 0..20 || isTextNew)
                 assertFalse("$where stopped it", false in plays)
             }
         }
         walk.openGates()
-        until("an answer for every opening, seed $seed") { state.onItsWay == null && walk.looks.all { it.isCompleted } }
+        until("an answer for everybody, seed $seed") { state.onItsWay == null && (walk.looks + walk.answers + walk.newTexts).all { it.isCompleted } }
         settle()
         check("seed $seed at the end")
+        checkText("seed $seed")
+        checkListening("seed $seed", walk)
         val isFromFile = state.documentId != null && state.source == AudioSource.Audiobook
         assertTrue("seed $seed: files of other books are open", slicers.count { it.openUri != null } <= if (isFromFile) 1 else 0)
     }
 
+    /** Whatever could not be read or loaded meanwhile, the next change brings the newest text. */
+    private fun checkText(where: String) {
+        val heard = state.documentId ?: return
+        val change = scope.launch(Dispatchers.Main.immediate) {
+            controller.setReadAloud(state.readAloud)
+            controller.readAgain(heard)
+        }
+        until("the new text, $where") { change.isCompleted }
+        assertEquals("$where: the newest text", pagesOf(heard, checkNotNull(sentence)).last(), state.pageLabel)
+    }
+
+    /** Whatever was before, the book that somebody listens to plays, with what was just chosen for it. */
+    private fun checkListening(where: String, walk: Walk) {
+        walk.bringBackRemoved()
+        controller.setSleepTimer(SleepTimer.Off)
+        isSilenceWanted = false
+        val id = walk.anyBook()
+        val source = AudioSource.entries.random(walk.random)
+        controller.setAudioSource(id, source)
+        listenTo(id) { texts.getValue(id).last() }
+        arrive()
+        settle()
+        check("$where, listening to $id")
+        assertEquals("$where: listening to $id", id to source, state.documentId to state.source)
+        assertTrue("$where: $id is silent, $state", player.playWhenReady || isGone())
+    }
+
+    /** The voice or the file, or what was left of the book. */
+    private fun isGone() = state.status in setOf(PlaybackStatus.VoiceMissing, PlaybackStatus.VoiceFailed, PlaybackStatus.Finished) || state.audiobookMissing
+
     /** By what happens by itself, or by what was asked for earlier. */
     private fun isStopExplained(was: PlaybackState): Boolean {
         val isBackAtPausedBook = was.onItsWay?.plays == false && state.documentId == was.onItsWay?.documentId
-        val isGone = state.status in setOf(PlaybackStatus.VoiceMissing, PlaybackStatus.VoiceFailed, PlaybackStatus.Finished) || state.audiobookMissing
         val isNoteOpen = state.documentId != was.documentId && state.isWaiting
-        return isTimerOver(was) || isBackAtPausedBook || isNoteOpen || isGone
+        return isTimerOver(was) || isBackAtPausedBook || isNoteOpen || isGone()
     }
 
     private fun isTimerOver(was: PlaybackState) = was.sleep != SleepTimer.Off && state.sleep == SleepTimer.Off
@@ -157,8 +241,9 @@ internal class RandomWalkTest : PlayerTest() {
             everHeard += heard
             assertHeard(heard, checkNotNull(sentence) { where })
             assertEquals("$where: title", "Invented $heard", state.title)
-            assertEquals("$where: page", "${checkNotNull(sentence) / 10 + 100}", state.pageLabel)
+            assertTrue("$where: page ${state.pageLabel} of $sentence", state.pageLabel in pagesOf(heard, checkNotNull(sentence)))
         }
+        assertFalse("$where: a removed book", heard in gone || controller.waiting.value?.documentId in gone)
         assertEquals("$where: both know who plays", player.playWhenReady, state.isPlaying)
         assertFalse("$where: it is heard and waits", heard != null && heard == controller.waiting.value?.documentId)
         assertTrue("$where: a place of a book that nobody heard", everHeard.containsAll(library.saved.map { it.first }))
