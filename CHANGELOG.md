@@ -22,6 +22,7 @@ minor version can change saved data. The cleaning of PDFs is made in the shared 
 - When you open one book right after another, the last one is always the one that is played.
 - Importing a voice from a file no longer takes the buttons away from another voice whose download is paused.
 - The file of an audiobook is closed when you open another book or go back to the phone's own voice.
+- With OpenDyslexic the lines were further apart than meant.
 
 ## [0.2.1] - 2026-12-25
 
