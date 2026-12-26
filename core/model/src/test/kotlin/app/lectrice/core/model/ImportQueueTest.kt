@@ -106,6 +106,65 @@ class ImportQueueTest {
         assertEquals(listOf(ErrorName.Internal, ErrorName.Internal), outcomes.map { (it as ImportOutcome.Failed).error.name })
         assertTrue(queue.jobs.value.isEmpty())
     }
+
+    private fun List<ImportOutcome>.wereAlone() = map { (it as ImportOutcome.Imported).wasAlone }
+
+    @Test
+    fun `an imported file says whether another app sent it`() = runTest {
+        val (queue, outcomes) = queue()
+        library.finish.complete(Unit)
+        queue.enqueue(PdfSource("a"))
+        queue.enqueue(PdfSource("b", fromAnotherApp = true))
+        runCurrent()
+
+        assertEquals(listOf(false, true), outcomes.map { (it as ImportOutcome.Imported).fromAnotherApp })
+    }
+
+    @Test
+    fun `a file was alone unless another one was added before it was done`() = runTest {
+        val (queue, outcomes) = queue()
+        queue.enqueue(PdfSource("a"))
+        runCurrent()
+        queue.enqueue(PdfSource("b"))
+        library.finish.complete(Unit)
+        runCurrent()
+        assertEquals("the last one of several isn't alone either", listOf(false, false), outcomes.wereAlone())
+
+        queue.enqueue(PdfSource("c"))
+        runCurrent()
+        queue.enqueue(PdfSource("d"))
+        runCurrent()
+        assertEquals(listOf(true, true), outcomes.wereAlone().drop(2))
+    }
+
+    @Test
+    fun `a file that was given up isn't company`() = runTest {
+        val (queue, outcomes) = queue()
+        queue.enqueue(PdfSource("a"))
+        queue.enqueue(PdfSource("b"))
+        runCurrent()
+        queue.cancel(queue.jobs.value.last().key)
+        queue.cancel(queue.jobs.value.first().key + 1)
+        library.finish.complete(Unit)
+        runCurrent()
+
+        assertEquals(listOf(true), outcomes.wereAlone())
+    }
+
+    /** The library may not be there at that moment: another screen is, or none. */
+    @Test
+    fun `what couldn't be added is kept until somebody has heard of it`() = runTest {
+        val (queue, _) = queue()
+        library.finish.completeExceptionally(LectriceError(ErrorName.PdfEncrypted))
+        queue.enqueue(PdfSource("a"))
+        queue.enqueue(PdfSource("b"))
+        advanceTimeBy(CLEAN_UP_MS)
+        runCurrent()
+
+        assertEquals(listOf("a.pdf", "b.pdf"), queue.failures.value.map { it.displayName })
+        queue.forgetFailures()
+        assertEquals(emptyList<ImportOutcome.Failed>(), queue.failures.value)
+    }
 }
 
 private const val CLEAN_UP_MS = 100L

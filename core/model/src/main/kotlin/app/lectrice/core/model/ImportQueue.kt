@@ -19,7 +19,8 @@ import kotlinx.coroutines.launch
 data class ImportJob(val key: Long, val displayName: String, val running: Boolean)
 
 sealed interface ImportOutcome {
-    data class Imported(val result: ImportResult) : ImportOutcome
+    /** [wasAlone]: no other file was added at the same time. */
+    data class Imported(val result: ImportResult, val fromAnotherApp: Boolean, val wasAlone: Boolean) : ImportOutcome
 
     data class Failed(val displayName: String, val error: LectriceError) : ImportOutcome
 
@@ -35,7 +36,11 @@ class ImportQueue(private val library: LibraryRepository, private val scope: Cor
     private val pending = Channel<Pair<Long, PdfSource>>(Channel.UNLIMITED)
     private val jobsState = MutableStateFlow<List<ImportJob>>(emptyList())
     private val outcomes = MutableSharedFlow<ImportOutcome>(extraBufferCapacity = OUTCOME_BUFFER)
+    private val notAdded = MutableStateFlow<List<ImportOutcome.Failed>>(emptyList())
     private var nextKey = 0L
+
+    /** How many files came since none was left, without those that were given up. */
+    private var together = 0
     private var running: Pair<Long, Job>? = null
 
     val jobs: StateFlow<List<ImportJob>> = jobsState.asStateFlow()
@@ -43,20 +48,31 @@ class ImportQueue(private val library: LibraryRepository, private val scope: Cor
     /** Imported books, failures and cancelled imports, each delivered once. */
     val results: SharedFlow<ImportOutcome> = outcomes.asSharedFlow()
 
+    /** What couldn't be added, until [forgetFailures]. The library says why, and it may not be there when it happens. */
+    val failures: StateFlow<List<ImportOutcome.Failed>> = notAdded.asStateFlow()
+
     init {
         scope.launch {
             for ((key, source) in pending) {
                 val import = start(key, source) ?: continue
                 import.join()
-                outcomes.emit(if (finish(key)) import.await() else ImportOutcome.Cancelled)
+                val outcome = if (finish(key)) import.await() else ImportOutcome.Cancelled
+                if (outcome is ImportOutcome.Failed) notAdded.update { it + outcome }
+                outcomes.emit(outcome)
             }
         }
+    }
+
+    fun forgetFailures() {
+        notAdded.value = emptyList()
     }
 
     /** False when [MAX_JOBS] imports are running or waiting already: the file is not taken. */
     fun enqueue(source: PdfSource): Boolean {
         val key = synchronized(this) {
             if (jobsState.value.size >= MAX_JOBS) return false
+            if (jobsState.value.isEmpty()) together = 0
+            together++
             val key = nextKey++
             jobsState.update { it + ImportJob(key, displayName = "", running = false) }
             key
@@ -71,7 +87,9 @@ class ImportQueue(private val library: LibraryRepository, private val scope: Cor
 
     /** Its row is gone at once; the next import starts when this one has ended. Nothing happens for one that is done. */
     fun cancel(key: Long) = synchronized(this) {
-        if (finish(key)) running?.takeIf { it.first == key }?.second?.cancel()
+        if (!finish(key)) return@synchronized
+        together--
+        running?.takeIf { it.first == key }?.second?.cancel()
     }
 
     /** Null when it was cancelled while it waited. */
@@ -90,7 +108,8 @@ class ImportQueue(private val library: LibraryRepository, private val scope: Cor
     private suspend fun run(key: Long, source: PdfSource): ImportOutcome {
         jobsState.update { jobs -> jobs.map { if (it.key == key) it.copy(running = true) else it } }
         return try {
-            ImportOutcome.Imported(library.importPdf(source, library.describe(source)))
+            val result = library.importPdf(source, library.describe(source))
+            ImportOutcome.Imported(result, source.fromAnotherApp, wasAlone = synchronized(this) { together == 1 })
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {

@@ -56,9 +56,9 @@ interface LibraryRepository {
 
 /**
  * A file the user picked or shared, as the platform hands it over (a content URI string). [displayName]: the name the
- * user was already shown, for a file whose provider doesn't tell one.
+ * user was already shown, for a file whose provider doesn't tell one. [fromAnotherApp]: opened or shared there, and not picked here.
  */
-data class PdfSource(val uri: String, val displayName: String? = null)
+data class PdfSource(val uri: String, val displayName: String? = null, val fromAnotherApp: Boolean = false)
 
 data class PdfInfo(val displayName: String, val sizeBytes: Long?)
 
