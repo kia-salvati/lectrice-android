@@ -7,17 +7,26 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -30,6 +39,7 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -38,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -65,6 +76,8 @@ import app.lectrice.core.designsystem.LectriceSnackbar
 import app.lectrice.core.designsystem.LectriceTextButton
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.LinearProgress
+import app.lectrice.core.designsystem.LocalBottomRoom
+import app.lectrice.core.designsystem.PageEnd
 import app.lectrice.core.designsystem.PrimaryButton
 import app.lectrice.core.designsystem.MobileDataDialog
 import app.lectrice.core.designsystem.RadioMark
@@ -75,16 +88,22 @@ import app.lectrice.core.designsystem.SheetHeader
 import app.lectrice.core.designsystem.Spinner
 import app.lectrice.core.designsystem.SwitchMark
 import app.lectrice.core.designsystem.Text
+import app.lectrice.core.designsystem.UsesScreen
+import app.lectrice.core.designsystem.canSayOwnMessage
 import app.lectrice.core.designsystem.switchable
+import app.lectrice.core.model.Document
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.Sizes
 import kotlinx.coroutines.delay
 
 private enum class RangeEnd { From, To }
 
-/** E1–E7 (file 10, v2 brief §5.4): a header, a scrolling body and, on E1/E7, the pinned footer. Pushed inside the player sheet. */
+/**
+ * E1–E7 (file 10, v2 brief §5.4): a header, a scrolling body and, on E1/E7, the pinned footer. Pushed inside the player sheet, where [book] is null,
+ * or in an [ExportScreen], where it is the title of its book: no reader around it shows which one it is.
+ */
 @Composable
-fun ExportPage(state: ExportUiState, actions: ExportActions, onBack: () -> Unit, onSaveAs: () -> Unit) {
+fun ExportPage(state: ExportUiState, actions: ExportActions, onBack: () -> Unit, onSaveAs: () -> Unit, book: String? = null) {
     val c = LectriceTheme.colors
     var list by rememberSaveable { mutableStateOf<RangeEnd?>(null) }
     var wholeNeeded by remember { mutableStateOf<Long?>(null) }
@@ -99,8 +118,10 @@ fun ExportPage(state: ExportUiState, actions: ExportActions, onBack: () -> Unit,
         }
     }
     LaunchedEffect(Unit) { actions.pageOpened() }
-    LaunchedEffect(state.message) {
-        if (state.message != null) {
+    // The sheet covers the app's messages, so there it says its own at once.
+    val message = state.message?.takeIf { book == null || canSayOwnMessage(hasOne = true) }
+    LaunchedEffect(message) {
+        if (message != null) {
             delay(SNACK_MS)
             actions.messageShown()
         }
@@ -111,19 +132,18 @@ fun ExportPage(state: ExportUiState, actions: ExportActions, onBack: () -> Unit,
         listOfNotNull(voice, model, state.speed.label).joinToString(SEPARATOR)
     }
     Box(Modifier.fillMaxSize().background(c.bg2)) {
-        Column(Modifier.fillMaxSize()) {
+        PageColumn(isOwnScreen = book != null) {
             when (page) {
                 ExportPage.Loading -> {
-                    PageHeader(stringResource(R.string.export_title), onBack)
+                    PageHeader(stringResource(R.string.export_title), onBack, book)
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner() }
                 }
                 ExportPage.Choose -> {
-                    PageHeader(stringResource(R.string.export_title), onBack)
-                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = LectriceTheme.space.l)) { ChooseBody(state, actions) }
-                    state.footer?.let { ChooseFooter(it, state, actions) }
+                    PageHeader(stringResource(R.string.export_title), onBack, book)
+                    BodyAndFooter(isOwnScreen = book != null, footer = { state.footer?.let { ChooseFooter(it, state, actions) } }) { ChooseBody(state, actions) }
                 }
                 ExportPage.Part -> {
-                    PageHeader(stringResource(R.string.export_part), actions::backToChoose)
+                    PageHeader(stringResource(R.string.export_part), actions::backToChoose, book)
                     Text(summary, Modifier.padding(horizontal = LectriceTheme.space.l), style = LectriceTheme.type.bodyS, color = c.fg2)
                     state.footer?.let { footer ->
                         Text(
@@ -133,21 +153,20 @@ fun ExportPage(state: ExportUiState, actions: ExportActions, onBack: () -> Unit,
                             color = c.fg2,
                         )
                     }
-                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = LectriceTheme.space.l)) {
+                    BodyAndFooter(isOwnScreen = book != null, footer = { state.footer?.let { PartFooter(it, actions) } }) {
                         Spacer(Modifier.height(LectriceTheme.space.l))
                         RangeRow(stringResource(R.string.export_from), state.rangeChoices.getOrNull(state.rangeFrom)?.title.orEmpty()) { list = RangeEnd.From }
                         Spacer(Modifier.height(LectriceTheme.space.s))
                         RangeRow(stringResource(R.string.export_to), state.rangeChoices.getOrNull(state.rangeTo)?.title.orEmpty()) { list = RangeEnd.To }
                     }
-                    state.footer?.let { PartFooter(it, actions) }
                 }
                 is ExportPage.Progress -> {
-                    PageHeader(stringResource(R.string.export_title), onBack)
+                    PageHeader(stringResource(R.string.export_title), onBack, book)
                     Text(page.summary, Modifier.padding(horizontal = LectriceTheme.space.l), style = LectriceTheme.type.bodyS, color = c.fg2)
                     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = LectriceTheme.space.l, top = LectriceTheme.space.s, end = LectriceTheme.space.l)) { ProgressBody(page, actions) }
                 }
                 is ExportPage.Done -> {
-                    PageHeader(stringResource(R.string.export_title), onBack)
+                    PageHeader(stringResource(R.string.export_title), onBack, book)
                     Text(page.made, Modifier.padding(horizontal = LectriceTheme.space.l), style = LectriceTheme.type.bodyS, color = c.fg2)
                     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = LectriceTheme.space.l, top = LectriceTheme.space.s, end = LectriceTheme.space.l)) {
                         if (page.isFileGone) FileGoneBody(page, state.isListeningFromFile, actions) else DoneBody(page, actions, onSaveAs)
@@ -155,7 +174,7 @@ fun ExportPage(state: ExportUiState, actions: ExportActions, onBack: () -> Unit,
                 }
             }
         }
-        state.message?.let { LectriceSnackbar(it.text(), Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = LectriceTheme.space.l, end = LectriceTheme.space.l, bottom = 40.dp)) }
+        message?.let { LectriceSnackbar(it.text(), Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = LectriceTheme.space.l, end = LectriceTheme.space.l, bottom = 40.dp + LocalBottomRoom.current)) }
         list?.let { end ->
             RangeListSheet(
                 title = stringResource(if (end == RangeEnd.From) R.string.export_from else R.string.export_to),
@@ -178,12 +197,59 @@ fun ExportPage(state: ExportUiState, actions: ExportActions, onBack: () -> Unit,
     }
 }
 
+/** The export page as a screen of its own, for a book that needn't be open. Until [book] was read there is only the way back; then [page] has the rest. */
 @Composable
-private fun PageHeader(title: String, onBack: () -> Unit) {
+fun ExportScreen(book: ExportBookState, onBack: () -> Unit, page: @Composable (Document) -> Unit) {
+    UsesScreen()
+    val document = book.document
+    if (document != null) return page(document)
+    Box(Modifier.fillMaxSize().background(LectriceTheme.colors.bg2)) {
+        PageColumn(isOwnScreen = true) {
+            PageHeader(stringResource(R.string.export_title), onBack, book.title.orEmpty())
+            Column(
+                Modifier.fillMaxSize().padding(LectriceTheme.space.xl),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(LectriceTheme.space.l, Alignment.CenterVertically),
+            ) {
+                Spinner()
+                if (book.isUpdating) Text(stringResource(R.string.reader_recleaning), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = LectriceTheme.type.body, color = LectriceTheme.colors.fg2, textAlign = TextAlign.Center)
+            }
+        }
+    }
+}
+
+/** [isOwnScreen]: it begins below the status bar, and stays free of Android's bar and of the camera at the side of a turned phone. */
+@Composable
+private fun PageColumn(isOwnScreen: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    val sides = WindowInsets.navigationBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal)
+    Column(if (isOwnScreen) Modifier.fillMaxSize().statusBarsPadding().windowInsetsPadding(sides) else Modifier.fillMaxSize(), content = content)
+}
+
+/**
+ * The body scrolls above the pinned footer. As a screen of its own the page can have so little room, with large letters and the small player on a
+ * small phone, that the footer would be cut off and hide the body: then it stands at the end of the body and scrolls along.
+ */
+@Composable
+private fun ColumnScope.BodyAndFooter(isOwnScreen: Boolean, footer: @Composable () -> Unit, body: @Composable ColumnScope.() -> Unit) {
+    var footerPx by remember { mutableIntStateOf(0) }
+    val scroll = rememberScrollState()
+    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+        val isPinned = !isOwnScreen || maxHeight - with(LocalDensity.current) { footerPx.toDp() } >= LEAST_BODY
+        Column(if (isPinned) Modifier.fillMaxSize() else Modifier.fillMaxSize().verticalScroll(scroll)) {
+            Column((if (isPinned) Modifier.weight(1f).verticalScroll(scroll) else Modifier).fillMaxWidth().padding(horizontal = LectriceTheme.space.l), content = body)
+            Box(Modifier.onSizeChanged { footerPx = it.height }) { footer() }
+        }
+    }
+}
+
+/** [book]: a line with its title. */
+@Composable
+private fun PageHeader(title: String, onBack: () -> Unit, book: String?) {
     Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = LectriceTheme.space.l), horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.s), verticalAlignment = Alignment.CenterVertically) {
         LectriceIconButton(LectriceIcons.ArrowBack, stringResource(R.string.common_back), onBack)
         Text(title, Modifier.weight(1f).semantics { heading() }, style = LectriceTheme.type.titleM, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+    if (book != null) Text(book, Modifier.padding(start = LectriceTheme.space.l, end = LectriceTheme.space.l, bottom = LectriceTheme.space.xs), style = LectriceTheme.type.labelL, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
@@ -332,13 +398,13 @@ private fun PartFooter(footer: ExportFooter, actions: ExportActions) {
     }
 }
 
-/** The pinned footer: `bg2`, 1 dp `line` on top, padding 12 16 (+ the gesture inset). */
+/** The pinned footer: `bg2`, 1 dp `line` on top, padding 12 16 (+ the gesture inset and the small player). */
 @Composable
 private fun FooterFrame(content: @Composable ColumnScope.() -> Unit) {
     val c = LectriceTheme.colors
     Column(Modifier.fillMaxWidth().background(c.bg2)) {
         Divider(inset = 0.dp)
-        Column(Modifier.padding(horizontal = LectriceTheme.space.l, vertical = LectriceTheme.space.m).navigationBarsPadding(), content = content)
+        Column(Modifier.padding(horizontal = LectriceTheme.space.l, vertical = LectriceTheme.space.m).navigationBarsPadding().padding(bottom = LocalBottomRoom.current), content = content)
     }
 }
 
@@ -462,7 +528,7 @@ private fun ProgressBody(page: ExportPage.Progress, actions: ExportActions) {
         }
         ProgressKind.Failed -> PrimaryButton(stringResource(R.string.export_start_again), actions::makeAnother)
     }
-    Spacer(Modifier.navigationBarsPadding().height(LectriceTheme.space.xl))
+    PageEnd(air = LectriceTheme.space.xl)
 }
 
 @Composable
@@ -475,7 +541,7 @@ private fun FileGoneBody(page: ExportPage.Done, isListeningFromFile: Boolean, ac
     StateBanner(BannerKind.Warn, LectriceIcons.Info, stringResource(if (page.saved) R.string.export_gone_saved else R.string.export_gone))
     PrimaryButton(stringResource(R.string.export_another), actions::makeAnother, Modifier.padding(top = LectriceTheme.space.xl))
     if (isListeningFromFile) SecondaryButton(stringResource(R.string.audiobook_use_phone_voice), actions::usePhoneVoice, Modifier.padding(top = LectriceTheme.space.m))
-    Spacer(Modifier.navigationBarsPadding().height(LectriceTheme.space.xl))
+    PageEnd(air = LectriceTheme.space.xl)
 }
 
 @Composable
@@ -499,7 +565,7 @@ private fun DoneBody(page: ExportPage.Done, actions: ExportActions, onSaveAs: ()
         LectriceTextButton(stringResource(R.string.export_share), actions::share, leading = { LectriceIcon(LectriceIcons.IosShare, null, tint = c.accent) })
     }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { LectriceTextButton(stringResource(R.string.export_another), actions::makeAnother) }
-    Spacer(Modifier.navigationBarsPadding().height(LectriceTheme.space.xl))
+    PageEnd(air = LectriceTheme.space.xl)
 }
 
 /** This page's rows bring no margin of their own, so it isn't a `SwitchRow`. */
@@ -539,6 +605,8 @@ private fun ListenFromFileButton(onClick: () -> Unit, modifier: Modifier = Modif
 private const val SNACK_MS = 4_000L
 private const val PERCENT = 100f
 private const val CENTRE_ROW_GUESS = 28
+/** What is seen of the body at least, else its footer isn't pinned. */
+private val LEAST_BODY = 96.dp
 /** The radio mark and about ten letters: with less room than this, the download button goes under the text. */
 private val MIN_QUALITY_TEXT = 140.sp
 private const val SEPARATOR = " · "

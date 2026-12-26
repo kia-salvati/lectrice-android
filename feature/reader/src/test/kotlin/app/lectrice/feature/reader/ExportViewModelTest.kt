@@ -163,18 +163,18 @@ class ExportViewModelTest {
         val exports = FakeExports()
         exports.list.value = listOf(export(document.id, ExportStatus.Done, done = 100))
         val model = viewModel(exports)
-        var closed = 0
-        val page = launch { model.closeRequests.collect { closed++ } }
+        val closed = mutableListOf<ExportClose>()
+        val page = launch { model.closeRequests.collect(closed::add) }
         advanceUntilIdle()
 
         model.listenFromFile()
         advanceUntilIdle()
-        assertEquals(1, closed)
+        assertEquals(listOf(ExportClose.ListensToFile), closed)
         page.cancel()
 
-        val nextPage = launch { model.closeRequests.collect { closed++ } }
+        val nextPage = launch { model.closeRequests.collect(closed::add) }
         advanceUntilIdle()
-        assertEquals("the page opened next stays", 1, closed)
+        assertEquals("the page opened next stays", 1, closed.size)
         nextPage.cancel()
     }
 
@@ -216,14 +216,14 @@ class ExportViewModelTest {
         playback.state.value = PlaybackState(documentId = document.id, currentSentenceId = 3, source = AudioSource.Audiobook, audiobookMissing = true)
         audiobooks.gone += SHARED_URI
         val model = viewModel(exports)
-        var closed = 0
-        val page = launch { model.closeRequests.collect { closed++ } }
+        val closed = mutableListOf<ExportClose>()
+        val page = launch { model.closeRequests.collect(closed::add) }
         advanceUntilIdle()
 
         model.usePhoneVoice()
         advanceUntilIdle()
 
-        assertEquals(listOf(AudioSource.Generated, 3, 1), listOf(playback.state.value.source, playback.state.value.currentSentenceId, closed))
+        assertEquals(listOf(AudioSource.Generated, 3, listOf(ExportClose.UsesPhoneVoice)), listOf(playback.state.value.source, playback.state.value.currentSentenceId, closed))
         page.cancel()
     }
 
