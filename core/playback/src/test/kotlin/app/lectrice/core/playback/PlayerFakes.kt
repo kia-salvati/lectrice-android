@@ -44,6 +44,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 
 /** For the members a test never reaches. */
 internal inline fun <reified T : Any> notUsed(): T =
@@ -63,6 +64,15 @@ internal fun book(id: String, vararg chaptersAt: Int) = Document(
     blocks = List(SENTENCES) { Block(it, BlockKind.Paragraph, null, it / 10, spoken = true, text = null, sentences = listOf(Sentence(it, "Sentence $it.", it / 10)), cue = null) },
     lastSentenceId = null,
 )
+
+/** The text of [book], made anew: [added] new sentences stand before the one that was number [from], so from there on the numbers are higher. */
+internal fun madeAnew(id: String, from: Int, added: Int = 5): Document {
+    val before = book(id)
+    val texts = before.blocks.take(from).map { it.sentences.single() } +
+        List(added) { Sentence(0, "New sentence $it.", from / 10) } +
+        before.blocks.drop(from).map { it.sentences.single() }
+    return before.copy(blocks = texts.mapIndexed { number, sentence -> before.blocks.first().copy(id = number, pageIndex = sentence.pageIndex, sentences = listOf(sentence.copy(id = number))) })
+}
 
 internal class FakeSettings : SettingsStore {
     val sources = mutableMapOf<String, AudioSource>()
@@ -92,17 +102,45 @@ internal class FakeLibrary : LibraryRepository by notUsed() {
     /** Where the books were left. */
     val places = ConcurrentHashMap<String, BookPlace>()
 
+    /** The books whose text isn't [book] any more. */
+    val texts = ConcurrentHashMap<String, Document>()
+
+    /** The core doesn't tell anything about them. */
+    val removed: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** Writing a place takes time, until it is completed. */
+    @Volatile var slowSave: CompletableDeferred<Unit>? = null
+
+    /** How often a text was read. */
+    val textsRead = AtomicInteger()
+
+    override suspend fun getDocument(documentId: String, markOpened: Boolean): Document {
+        textsRead.incrementAndGet()
+        find(documentId)
+        val place = places[documentId]
+        return (texts[documentId] ?: book(documentId)).copy(lastSentenceId = place?.sentenceId, listenedAtMs = place?.heardAtMs)
+    }
+
     override suspend fun playbackOrder(documentId: String, readAloud: ReadAloud): List<Int> {
         slow[documentId]?.await()
-        return (0 until SENTENCES).filter { readAloud.footnotes || it !in footnotes[documentId].orEmpty() }
+        find(documentId)
+        val numbers = texts[documentId]?.blocks?.map(Block::id) ?: (0 until SENTENCES)
+        return numbers.filter { readAloud.footnotes || it !in footnotes[documentId].orEmpty() }
     }
 
     override suspend fun savePosition(documentId: String, sentenceId: Int, listened: Boolean) {
+        slowSave?.await()
         saved += documentId to sentenceId
+        find(documentId)
         places[documentId] = BookPlace(sentenceId, if (listened) System.currentTimeMillis() else null)
     }
 
+    private fun find(documentId: String) {
+        if (documentId in removed) throw LectriceError(ErrorName.DocumentNotFound)
+    }
+
     override suspend fun overview(documentId: String): DocumentOverview {
+        find(documentId)
         val place = places[documentId]
         return DocumentOverview(DocumentSummary(documentId, "Invented $documentId", "$documentId.pdf", 1, SENTENCES, 0, 0, place?.sentenceId, listenedAtMs = place?.heardAtMs), isOutdated = false)
     }

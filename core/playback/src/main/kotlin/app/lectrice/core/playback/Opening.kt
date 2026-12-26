@@ -23,6 +23,9 @@ internal class Opening(
         /** Back to the book that had to give way. */
         GoBack,
 
+        /** After the process was ended: the book that was played last. */
+        BringBack,
+
         /** [PlaybackController.open]. */
         Open,
     }
@@ -32,6 +35,12 @@ internal class Opening(
 
     /** A note was begun after somebody wanted this book, and is still written. */
     var isNoteOpen = false
+
+    /** Its text may be another one since it was asked for. */
+    var isTextOld = false
+
+    /** Given to it on the way. */
+    var title: String? = null
 
     lateinit var job: Job
 
@@ -45,6 +54,8 @@ internal class Opening(
     val takesOver: Boolean get() = plays && (wish == Wish.Look || wish == Wish.Listen)
 
     val isGoingBack: Boolean get() = wish == Wish.GoBack
+
+    val isBroughtBack: Boolean get() = wish == Wish.BringBack
 
     /** Until [PlaybackController.open] goes: play that is pressed anywhere meanwhile is meant for it. */
     fun playsAfter(isPlayPressed: Boolean): Boolean = plays || (wish == Wish.Open && isPlayPressed)

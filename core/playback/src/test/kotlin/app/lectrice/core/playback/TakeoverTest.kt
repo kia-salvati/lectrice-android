@@ -18,14 +18,6 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /** What happens while another book is about to take over: nobody is surprised by a voice, and nothing is read into a call or a note. */
 internal class TakeoverTest : PlayerTest() {
-    private fun play(id: String, sentenceId: Int) {
-        listenTo(id, sentenceId)
-        arrive()
-        settle()
-        assertHeard(id, sentenceId)
-        assertTrue(player.playWhenReady)
-    }
-
     /** The book "b" is to be heard; it comes as soon as the gate opens. */
     private fun takeOver(): CompletableDeferred<Unit> {
         val order = slow("b")

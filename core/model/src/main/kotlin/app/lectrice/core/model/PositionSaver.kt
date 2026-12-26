@@ -54,6 +54,19 @@ class PositionSaver(
         if (documentId !in unwritten) saved[documentId] = BookPlace(sentenceId, heardAtMs)
     }
 
+    /** The book is about to be removed. Returns when its last place is written, or can't be; nothing of it is kept. */
+    suspend fun leave(documentId: String) {
+        write()
+        forget(documentId)
+    }
+
+    @Synchronized
+    private fun forget(documentId: String) {
+        unwritten -= documentId
+        pending -= documentId
+        saved -= documentId
+    }
+
     /** The current sentence changed while playing. */
     fun playingAt(documentId: String, sentenceId: Int, heardAtMs: Long?) {
         synchronized(this) {

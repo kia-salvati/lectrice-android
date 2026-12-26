@@ -27,22 +27,6 @@ internal class TwoBooksTest : PlayerTest() {
         runBlocking { answer.await() }
     }
 
-    /** [id] is heard and plays, from [sentenceId] on. */
-    private fun play(id: String, sentenceId: Int) {
-        listenTo(id, sentenceId)
-        until("book $id") { state.documentId == id }
-        settle()
-        assertHeard(id, sentenceId)
-        assertTrue(player.playWhenReady)
-    }
-
-    private fun playsAt(id: String, sentenceId: Int) {
-        arrive()
-        settle()
-        assertHeard(id, sentenceId)
-        assertTrue(player.playWhenReady)
-    }
-
     // ---- Looking ------------------------------------------------------------------------------------------------
 
     @Test

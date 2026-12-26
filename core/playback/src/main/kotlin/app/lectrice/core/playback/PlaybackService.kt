@@ -78,7 +78,7 @@ class PlaybackService : MediaSessionService() {
         override fun onPlaybackResumption(mediaSession: MediaSession, controller: MediaSession.ControllerInfo, isForPlayback: Boolean): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
             val result = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
             scope.launch {
-                val resumed = runCatching { this@PlaybackService.controller.resumeLastBook() }.getOrDefault(false)
+                val resumed = runCatching { this@PlaybackService.controller.bringBack() }.getOrDefault(false)
                 val player = this@PlaybackService.controller.player
                 if (!resumed || player.mediaItemCount == 0) {
                     Log.i(SCOPE, "playback resumption: nothing to resume")

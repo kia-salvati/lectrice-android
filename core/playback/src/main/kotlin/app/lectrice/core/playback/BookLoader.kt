@@ -59,6 +59,16 @@ internal class BookLoader(
         )
     }
 
+    /** The book's text as it is now, with its place. Nobody opens the book for that. Throws [LectriceError]. */
+    suspend fun text(documentId: String): Document = library.getDocument(documentId, markOpened = false)
+
+    /** The same; when nothing about the text has changed, its blocks are still those of [before], so that who asks for them can tell. */
+    suspend fun textAgain(before: Document): Document = withContext(Dispatchers.Default) {
+        val now = text(before.id)
+        val isSame = now == before.copy(title = now.title, lastSentenceId = now.lastSentenceId, listenedAtMs = now.listenedAtMs)
+        if (isSame) before.copy(title = now.title) else now
+    }
+
     /** Nothing was chosen differently for the book since [loaded] was read. */
     fun isAsChosen(documentId: String, loaded: LoadedBook): Boolean =
         loaded.readAloud == settings.settings.value.readAloud && loaded.source == settings.audioSource(documentId)

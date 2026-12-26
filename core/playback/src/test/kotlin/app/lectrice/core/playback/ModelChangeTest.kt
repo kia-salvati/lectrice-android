@@ -113,4 +113,30 @@ internal class ModelChangeTest : PlayerTest() {
         assertHeard("b", 20)
         assertFalse(player.playWhenReady)
     }
+
+    @Test
+    fun `another book takes over meanwhile - it plays, before and after the model is there`() {
+        play("a", 10)
+        val model = changeModel()
+        assertFalse(player.playWhenReady)
+        play("b", 20)
+        model.complete(Unit)
+        settle()
+        assertHeard("b", 20)
+        assertTrue(player.playWhenReady)
+    }
+
+    @Test
+    fun `it begins and ends while another book is on its way - that one comes and plays`() {
+        play("a", 10)
+        val order = slow("b")
+        listenTo("b", 20)
+        settle()
+        changeModel().complete(Unit)
+        settle()
+        assertHeard("a", 10)
+        assertTrue(player.playWhenReady)
+        order.complete(Unit)
+        playsAt("b", 20)
+    }
 }

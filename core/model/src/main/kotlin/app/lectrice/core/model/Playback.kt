@@ -92,7 +92,7 @@ data class PlaybackState(
     val title: String? = null,
     /** The printed label of the current sentence's page ("265", "xiii"). */
     val pageLabel: String? = null,
-    /** It was begun to be played since the app started, not only opened. */
+    /** It was begun to be played since the app started, or it is the one that was played last before that ([PlaybackController.bringBack]). */
     val wasPlayed: Boolean = false,
     /** For a note that is written, a voice sample or another voice model. It goes on by itself after that. */
     val isWaiting: Boolean = false,
@@ -155,6 +155,18 @@ interface PlaybackController {
     /** The app's window is gone for good. A book that is still on its way doesn't come any more, unless somebody listens. */
     fun closed()
 
+    /**
+     * After the app's process was ended: the book that was played last is the heard one again, paused at its place. A book that is there or on its
+     * way goes first. False: no book is heard.
+     */
+    suspend fun bringBack(): Boolean
+
+    /** The book is about to be removed: it isn't heard, doesn't wait and isn't on its way any more. Returns when its place is written. */
+    suspend fun stopFor(documentId: String)
+
+    /** The book's text may have been made anew, so its sentences may have other numbers. The reading goes on in the new one. Returns when it is there. */
+    suspend fun readAgain(documentId: String)
+
     fun play()
 
     fun pause()
@@ -198,9 +210,12 @@ interface PlaybackController {
     /** File 23: the current book plays from its audiobook file or from speech made on the phone. */
     fun setAudioSource(source: AudioSource)
 
+    /** The same for any book. For one that isn't heard now it counts as soon as it is. */
+    fun setAudioSource(documentId: String, source: AudioSource)
+
     /** The book has another name now: the lock screen and the notification show it at once. Nothing for a book that isn't open. */
     fun retitle(documentId: String, title: String)
 
-    /** Stops and forgets the current book (remove from library). */
+    /** Stops and forgets the current book, and the one that is on its way. */
     fun stop()
 }

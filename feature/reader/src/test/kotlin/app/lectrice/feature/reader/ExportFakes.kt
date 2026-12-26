@@ -124,6 +124,9 @@ internal class FakePlayback : PlaybackController {
     override fun goBackToWaiting() = Unit
     override fun forgetWaiting() = Unit
     override fun closed() = Unit
+    override suspend fun bringBack() = false
+    override suspend fun stopFor(documentId: String) = Unit
+    override suspend fun readAgain(documentId: String) = Unit
     override fun play() = Unit
     override fun pause() = Unit
     override fun waitForNote() = Unit
@@ -140,6 +143,7 @@ internal class FakePlayback : PlaybackController {
     override fun setReadAloud(readAloud: ReadAloud) = Unit
     override fun setSleepTimer(timer: SleepTimer) = Unit
     override fun setAudioSource(source: AudioSource) = state.update { it.copy(source = source) }
+    override fun setAudioSource(documentId: String, source: AudioSource) = Unit
     override fun retitle(documentId: String, title: String) = Unit
     override fun stop() = Unit
 }

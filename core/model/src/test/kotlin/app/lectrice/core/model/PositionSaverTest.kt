@@ -2,6 +2,7 @@ package app.lectrice.core.model
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -211,6 +212,35 @@ class PositionSaverTest {
         saver.opened("d", 8, heardAtMs = 800)
         advanceTimeBy(10_000)
         assertEquals(listOf("other" to 1, "d" to 8), library.saves)
+    }
+
+    /** Whoever removes the book waits for this, also when the write has begun already. */
+    @Test
+    fun aBookIsLeftOnlyWhenItsPlaceIsWritten() = runTest {
+        for (headStartMs in listOf(0L, 1_000L)) {
+            val library = RecordingLibrary(writeMs = 3_000)
+            val saver = PositionSaver(library, backgroundScope)
+            saver.saveNow("d", 8, heardAtMs = 800)
+            advanceTimeBy(headStartMs)
+            val leaving = launch { saver.leave("d") }
+            advanceTimeBy(1_000)
+            assertEquals(false, leaving.isCompleted)
+            leaving.join()
+            assertEquals(listOf("d" to 8), library.saves)
+        }
+    }
+
+    @Test
+    fun nothingIsWrittenOrKnownOfABookThatWasLeft() = runTest {
+        val library = RecordingLibrary().apply { refusal = ErrorName.StorageFull }
+        val saver = PositionSaver(library, backgroundScope)
+        saver.playingAt("d", 8, heardAtMs = 800)
+        saver.leave("d")
+        library.refusal = null
+        saver.saveNow("other", 1, HEARD_AT)
+        advanceTimeBy(5_000)
+        assertEquals(listOf("other" to 1), library.saves)
+        assertEquals("removed for good, and added again", null, saver.newest(document))
     }
 }
 

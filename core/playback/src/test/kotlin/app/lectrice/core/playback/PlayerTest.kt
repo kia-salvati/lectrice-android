@@ -22,6 +22,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -164,6 +165,19 @@ internal abstract class PlayerTest {
 
     /** Nothing is on its way any more. */
     protected fun arrive() = until("arrival") { state.onItsWay == null }
+
+    /** [id] is heard and plays, from [sentenceId] on. */
+    protected fun play(id: String, sentenceId: Int) {
+        listenTo(id, sentenceId)
+        playsAt(id, sentenceId)
+    }
+
+    protected fun playsAt(id: String, sentenceId: Int) {
+        arrive()
+        settle()
+        assertHeard(id, sentenceId)
+        assertTrue(player.playWhenReady)
+    }
 
     private companion object {
         const val WAIT_NS = 15_000_000_000L
