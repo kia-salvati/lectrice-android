@@ -26,9 +26,11 @@ import app.lectrice.core.model.Paper
 import app.lectrice.core.model.PlaybackNotice
 import app.lectrice.core.model.PlaybackState
 import app.lectrice.core.model.PlaybackStatus
+import app.lectrice.core.model.VoiceStop
 import app.lectrice.feature.library.IncomingConfirm
 import app.lectrice.feature.library.LibrarySnackbar
 import app.lectrice.feature.reader.BookmarkMessage
+import app.lectrice.feature.reader.ReaderBanner
 import app.lectrice.feature.reader.ReaderMessage
 import app.lectrice.feature.reader.ReaderWish
 import org.junit.After
@@ -376,6 +378,33 @@ class FrameMessagesTest {
                 picture("heard")
                 openListenView()
                 picture("listen")
+            }
+            window!!.close()
+            compose.waitForIdle()
+        }
+    }
+
+    /** With a message of the app's at its place below, in the last one. */
+    @Test
+    fun `pictures of the Listen view whose voice has stopped`() {
+        val reasons = mapOf(
+            "sentences" to ReaderBanner.VoiceFailed(why = VoiceStop.SentencesFailed), "memory" to ReaderBanner.VoiceFailed(lowMemory = true), "file" to ReaderBanner.AudiobookMissing,
+        )
+        for ((name, qualifiers) in listOf("360" to "w360dp-h640dp-xhdpi", "412" to "w412dp-h892dp-xhdpi", "892" to "w892dp-h412dp-land-xhdpi")) {
+            open(qualifiers = qualifiers)
+            for ((look, paper) in listOf("light" to Paper.Light, "dark" to Paper.Dark, "strong" to Paper.StrongDark)) for (scale in listOf(1f, 2f)) {
+                app.paper = paper
+                app.fontScale = scale
+                show(Screen.Library)
+                openListenView()
+                val picture = { of: String -> compose.onRoot().picture("stopped-$name-$look-${(scale * 100).toInt()}-$of") }
+                for ((reason, banner) in reasons) {
+                    then { app.reader = { heard().run { copy(banner = banner, player = player?.copy(status = PlaybackStatus.VoiceFailed, isPlaying = false)) } } }
+                    picture(reason)
+                }
+                then { player.waiting.value = c }
+                picture("file-message")
+                then { player.waiting.value = null }
             }
             window!!.close()
             compose.waitForIdle()

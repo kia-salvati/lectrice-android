@@ -1,17 +1,25 @@
 package app.lectrice.feature.reader
 
+import androidx.annotation.StringRes
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.model.BlockKind
 import app.lectrice.core.model.Paper
@@ -23,6 +31,7 @@ import app.lectrice.core.model.StatusPart
 import app.lectrice.core.model.VoiceStop
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -52,9 +61,32 @@ class StoppedVoiceTest {
             listen = ListenInfo("The Invented Book", "p. 1", previous = null, current = "A sentence.", next = null, BlockKind.Paragraph, currentBoxText = null, "0 %", "5 min left", chapterFraction = 0f, sectionTicks = emptyList()),
         ),
     )
-    private val actions = object : ReaderActions by (Proxy.newProxyInstance(ReaderActions::class.java.classLoader, arrayOf(ReaderActions::class.java)) { _, _, _ -> null } as ReaderActions) {}
+    private val asked = mutableListOf<String>()
+    private val actions = object : ReaderActions by (Proxy.newProxyInstance(ReaderActions::class.java.classLoader, arrayOf(ReaderActions::class.java)) { _, call, _ -> null.also { asked += call.name } } as ReaderActions) {}
+    private var fontScale by mutableFloatStateOf(1f)
 
-    private fun show() = compose.setContent { LectriceTheme(Paper.Light) { ReaderScreen(state, actions, onBack = {}, listenOverLockScreen = false, onOnlyListening = {}, exportPage = {}) } }
+    private fun show() = compose.setContent {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+            LectriceTheme(Paper.Light) { ReaderScreen(state, actions, onBack = { asked += "back" }, listenOverLockScreen = false, onOnlyListening = {}, exportPage = {}) }
+        }
+    }
+
+    private fun openListenView() {
+        show()
+        compose.onNodeWithContentDescription(OPEN_LISTEN).performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithContentDescription("Back to reading").assertExists()
+    }
+
+    private fun stop(banner: ReaderBanner) {
+        state = state.copy(banner = banner, player = paused.copy(status = PlaybackStatus.VoiceFailed))
+        compose.waitForIdle()
+    }
+
+    private fun withWords(@StringRes text: Int) = compose.onNodeWithText(RuntimeEnvironment.getApplication().resources.getString(text))
+
+    private fun reasonOf(banner: ReaderBanner) = withWords(checkNotNull(banner.problem).text)
+
+    private fun buttonOf(banner: ReaderBanner) = withWords(checkNotNull(banner.problem).action)
 
     /** Of the button that lies on top. */
     private fun canPress(name: String) = SemanticsProperties.Disabled !in compose.onAllNodesWithContentDescription(name).fetchSemanticsNodes().last().config
@@ -102,6 +134,65 @@ class StoppedVoiceTest {
             val banner = ReaderBanner.VoiceFailed(why = why)
             state = state.copy(banner = banner)
             compose.onNodeWithText(resources.getString(banner.text)).assertIsDisplayed()
+        }
+    }
+
+    // ===== in the Listen view, which lies over the reader's banner =====
+
+    private val everyReason = VoiceStop.entries.map { ReaderBanner.VoiceFailed(why = it) } + ReaderBanner.VoiceFailed(lowMemory = true) + ReaderBanner.AudiobookMissing
+
+    @Test
+    fun `the open Listen view says why, too, and has the button that helps`() {
+        openListenView()
+        for (banner in everyReason) {
+            stop(banner)
+            reasonOf(banner).assertIsDisplayed()
+            compose.onNodeWithContentDescription(RuntimeEnvironment.getApplication().resources.getString(checkNotNull(banner.problem).text)).assertExists("TalkBack says it, $banner")
+            asked.clear()
+            buttonOf(banner).performClick()
+            assertEquals("$banner", listOf("bannerAction"), asked)
+        }
+        state = state.copy(banner = null)
+        compose.onNodeWithText("Try again").assertDoesNotExist()
+    }
+
+    @Test
+    fun `closed there it stays closed, and is there again when the voice stops once more`() {
+        openListenView()
+        stop(ReaderBanner.VoiceFailed(why = VoiceStop.SentencesFailed))
+        compose.onNodeWithContentDescription("Dismiss tip").performClick()
+        compose.onNodeWithText("Try again").assertDoesNotExist()
+        state = state.copy(banner = null)
+        compose.waitForIdle()
+        stop(ReaderBanner.VoiceFailed(why = VoiceStop.SentencesFailed))
+        compose.onNodeWithText("Try again").assertIsDisplayed()
+    }
+
+    @Test
+    fun `it covers neither the sentence nor the title, and the sentences around give their room`() {
+        state = state.copy(listen = state.listen?.copy(previous = "The one before."))
+        openListenView()
+        compose.onNodeWithText("The one before.", useUnmergedTree = true).assertExists()
+        for (banner in everyReason) {
+            stop(banner)
+            compose.onNodeWithText("The one before.", useUnmergedTree = true).assertDoesNotExist()
+            compose.onNodeWithContentDescription("Back to reading").assertIsDisplayed()
+            assertTrue("$banner", buttonOf(banner).getUnclippedBoundsInRoot().bottom <= compose.onNodeWithText("A sentence.", useUnmergedTree = true).getUnclippedBoundsInRoot().top)
+            assertTrue("$banner", reasonOf(banner).getUnclippedBoundsInRoot().top >= compose.onNodeWithContentDescription("Back to reading").getUnclippedBoundsInRoot().bottom)
+        }
+    }
+
+    /** There isn't room for everything. */
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    fun `with large letters on a small phone it leaves every button free, and its own are always there`() {
+        fontScale = 2f
+        openListenView()
+        for (banner in everyReason) {
+            stop(banner)
+            buttonOf(banner).assertIsDisplayed()
+            compose.onNodeWithContentDescription("Dismiss tip").assertIsDisplayed().assertWidthIsAtLeast(40.dp)
+            assertTrue("$banner", buttonOf(banner).getUnclippedBoundsInRoot().bottom <= compose.onNodeWithContentDescription("Chapter progress").getUnclippedBoundsInRoot().top)
         }
     }
 

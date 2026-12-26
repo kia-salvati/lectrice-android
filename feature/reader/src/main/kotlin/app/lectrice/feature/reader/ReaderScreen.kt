@@ -5,7 +5,6 @@ import android.content.ComponentCallbacks2
 import android.content.res.Configuration
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
-import androidx.annotation.StringRes
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -109,8 +108,8 @@ import app.lectrice.core.designsystem.LocalReducedMotion
 import app.lectrice.core.designsystem.MenuEntry
 import app.lectrice.core.designsystem.MessagesStandHere
 import app.lectrice.core.designsystem.PillSizes
-import app.lectrice.core.designsystem.SaysOwnMessage
 import app.lectrice.core.designsystem.ProgressLine
+import app.lectrice.core.designsystem.SaysOwnMessage
 import app.lectrice.core.designsystem.Spinner
 import app.lectrice.core.designsystem.StatusBarScrim
 import app.lectrice.core.designsystem.Text
@@ -559,19 +558,16 @@ private fun BoxScope.ReaderBanners(state: ReaderUiState, actions: ReaderActions,
     val playing = state.player?.isPlaying == true
     val touchExploration = remember(context) { context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true }
 
-    state.banner?.let { banner ->
-        when (banner) {
-            is ReaderBanner.VoiceFailed -> ProblemBanner(banner.text, R.string.reader_try_again, actions::bannerAction, ui)
-            ReaderBanner.AudiobookMissing -> ProblemBanner(R.string.banner_audiobook_missing, R.string.audiobook_use_phone_voice, actions::bannerAction, ui)
-            is ReaderBanner.SlowPhone -> SlowPhoneTip(
-                banner,
-                actions,
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(start = 16.dp, end = 16.dp, bottom = aboveBar)
-                    .onSizeChanged { ui.tipHeight = with(density) { it.height.toDp() } },
-            )
-        }
+    state.banner?.problem?.takeIf { !ui.bannerHidden }?.let { ProblemBanner(it, actions::bannerAction, { ui.bannerHidden = true }, Modifier.align(Alignment.TopCenter).statusBarsPadding()) }
+    (state.banner as? ReaderBanner.SlowPhone)?.let { banner ->
+        SlowPhoneTip(
+            banner,
+            actions,
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(start = 16.dp, end = 16.dp, bottom = aboveBar)
+                .onSizeChanged { ui.tipHeight = with(density) { it.height.toDp() } },
+        )
     }
 
     // Above the tip, and above each other where they don't fit side by side.
@@ -610,11 +606,11 @@ private fun BoxScope.ReaderBanners(state: ReaderUiState, actions: ReaderActions,
 
 /** Nothing plays, why, and what helps. Once closed, it comes back when the pill's text is pressed. */
 @Composable
-private fun BoxScope.ProblemBanner(@StringRes text: Int, @StringRes action: Int, onAction: () -> Unit, ui: ReaderScreenState) {
-    if (ui.bannerHidden) return
-    Banner(BannerKind.Err, LectriceIcons.Error, stringResource(text), Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        BannerAction(stringResource(action), BannerKind.Err, onAction)
-        LectriceIconButton(LectriceIcons.Close, stringResource(R.string.banner_dismiss), { ui.bannerHidden = true }, tint = LectriceTheme.colors.errFg, size = 40.dp)
+internal fun ProblemBanner(problem: Problem, onAction: () -> Unit, onHide: () -> Unit, modifier: Modifier, keepsButtons: Boolean = false) {
+    Banner(BannerKind.Err, LectriceIcons.Error, stringResource(problem.text), modifier.padding(horizontal = 16.dp, vertical = 8.dp), keepsButtons = keepsButtons) {
+        // Large letters leave the other button its size.
+        Box(Modifier.weight(1f, fill = false)) { BannerAction(stringResource(problem.action), BannerKind.Err, onAction) }
+        LectriceIconButton(LectriceIcons.Close, stringResource(R.string.banner_dismiss), onHide, tint = LectriceTheme.colors.errFg, size = 40.dp)
     }
 }
 
@@ -635,7 +631,7 @@ private fun MessageSnackbar(message: ReaderMessage?, modifier: Modifier) {
 
 /** Always there and seen by nobody: only a change of [text] is spoken. */
 @Composable
-private fun Spoken(text: String) = Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = text })
+internal fun Spoken(text: String) = Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = text })
 
 @Composable
 private fun BookmarkSpoken(notice: BookmarkNotice?, onSpoken: () -> Unit) {
@@ -702,6 +698,7 @@ private fun ListenLayer(state: ReaderUiState, actions: ReaderActions, ui: Reader
     if (!ui.listenOpen || state.listen == null) return
     UsesScreen()
     val bookmarkMessage = rememberBookmarkMessageHandlers(state, actions, ui, whenUnlocked)
+    val banner = rememberUpdatedState(state.banner)
     ListenView(
         state = state,
         actions = actions,
@@ -711,6 +708,7 @@ private fun ListenLayer(state: ReaderUiState, actions: ReaderActions, ui: Reader
         origin = ui.origin,
         locked = ui.locked,
         isCovered = ui.sheet != ReaderSheet.None || state.note != null,
+        isProblemHidden = ui.bannerHidden,
         backEnabled = ui.sheet == ReaderSheet.None && state.note == null && !scrubber.open,
         handlers = remember(ui, actions, bookmarkMessage) {
             val guard = ListeningGuard(ui, whenUnlocked)
@@ -721,6 +719,8 @@ private fun ListenLayer(state: ReaderUiState, actions: ReaderActions, ui: Reader
                 onMessageFocused = { ui.messageFocused = it },
                 onOpenSheet = guard::open,
                 onHintDone = actions::listenHintDone,
+                onProblemAction = { guard.problemAction(banner.value, actions::bannerAction) },
+                onHideProblem = { ui.bannerHidden = true },
                 onBackFocused = { ui.backFocused = it },
             )
         },

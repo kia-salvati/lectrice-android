@@ -26,6 +26,7 @@ minor version can change saved data. The cleaning of PDFs is made in the shared 
 - A sentence that can't be read is asked for twice, not eight times, so the silence before the next one is shorter. If it is the last one before the sleep timer, the timer stops there.
 - "Try again" on the banner starts the reading again. It only loaded the voice.
 - When the voice has stopped, the buttons in the Listen view and in the player's sheet still work.
+- When the voice stops while the Listen view is open, the view says why, with "Try again". The reason stood only in the text under it.
 - A book that you remove in Settings → Storage no longer takes the "Undo" of a book with it that you removed in the library just before. The question there says that it can't be undone, and that an export of the book ends.
 - While the reading is paused, a sentence that can't be made no longer moves your place in the book.
 - With OpenDyslexic the lines were further apart than meant.
