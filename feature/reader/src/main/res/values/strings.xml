@@ -24,7 +24,7 @@
     <string name="reader_figure_enlarge">Enlarge</string>
     <string name="reader_figure_close">Close</string>
     <string name="reader_figure_zoom_hint">Pinch or double-tap to zoom</string>
-    <string name="reader_snack_skipped">Couldn’t read one sentence, so it was skipped.</string>
+    <string name="reader_snack_skipped">One sentence couldn’t be read. It was left out.</string>
     <string name="reader_snack_prepare_queued">Lectrice prepares this chapter while the phone charges. ⋯ shows how far it is.</string>
     <string name="reader_snack_book_gone">This book isn’t in the library any more.</string>
     <string name="reader_snack_book_damaged">This book’s saved data is damaged. Add its PDF again to repair it.</string>
@@ -45,8 +45,8 @@
     <string name="pill_finished_a11y">Finished. Play to start over</string>
     <string name="pill_no_voice">Voice not installed</string>
     <string name="pill_no_voice_a11y">Voice not installed. Tap to download</string>
-    <string name="pill_voice_failed">Voice unavailable</string>
-    <string name="pill_voice_failed_a11y">Voice unavailable. Tap for details</string>
+    <string name="pill_voice_failed">The voice stopped</string>
+    <string name="pill_voice_failed_a11y">The voice stopped. Tap for details</string>
     <string name="pill_sleep_a11y">sleep timer %1$s</string>
     <string name="pill_speed_a11y">at %1$s times speed</string>
     <string name="pill_hint">Tap here for the Listen view. Drag up for more. Long-press play for speed.</string>
@@ -56,6 +56,8 @@
     <!-- banners -->
     <string name="banner_low_memory">There isn’t enough free memory for the voice. Close other apps, then try again, or pick a smaller voice model in Settings.</string>
     <string name="banner_voice_failed">The voice couldn’t start. Try again, or download it again in Settings.</string>
+    <string name="banner_sentences_failed">The voice stopped: three sentences in a row couldn’t be read.</string>
+    <string name="banner_no_sound">Lectrice can’t play sound: this phone’s sound output doesn’t work. Check the speaker or headphones, then try again.</string>
     <string name="banner_slow_phone">This phone makes speech a little slower than you listen at %1$s, so Lectrice pauses now and then to catch up.</string>
     <string name="banner_slow_phone_smooth">%1$s plays smoothly.</string>
     <string name="banner_slow_phone_or">1× or %1$s</string>

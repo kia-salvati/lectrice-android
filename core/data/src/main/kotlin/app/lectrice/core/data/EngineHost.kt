@@ -294,10 +294,9 @@ class EngineHost(
     }
 
     override fun retry() {
-        scope.launch {
-            mutex.withLock { loadedModelId = null }
-            ensureLoaded()
-        }
+        // At once: who asks for a sentence right after this gets a new engine, not the one that has failed.
+        loadedModelId = null
+        scope.launch { ensureLoaded() }
     }
 
     private fun stateWithoutEngine(): VoiceState = if (models.installed().isNotEmpty()) VoiceState.Installed else download ?: VoiceState.NotInstalled

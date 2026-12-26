@@ -36,9 +36,9 @@ class ReadingLetters internal constructor(
     /** Null: the style's own. */
     private val family: ((bold: Boolean, italic: Boolean) -> FontFamily)?,
 ) {
-    /** OpenDyslexic is wide: shown smaller, with more room between the lines. */
+    /** OpenDyslexic is wide: shown smaller, with more room between the lines for letters of that size. */
     private val sizeFactor = if (letters == Letters.Dyslexic) DYSLEXIC_SIZE else 1f
-    private val lineFactor = lines.height / Lines.Usual.height * if (letters == Letters.Dyslexic) DYSLEXIC_LINES else 1f
+    private val lineFactor = lines.height / Lines.Usual.height * if (letters == Letters.Dyslexic) DYSLEXIC_SIZE * DYSLEXIC_LINES else 1f
 
     /** For [spaceWords]. Null: nothing to do. */
     val wordSpacing = if (spacing == Spacing.Usual) null else (spacing.letters + spacing.words).em

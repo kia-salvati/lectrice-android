@@ -308,10 +308,11 @@ internal class TakeoverTest : PlayerTest() {
     fun `a sentence that is left out is told on any screen`() {
         hearNotices()
         useVoice("a")
-        play("a", 10)
+        speech.instead = { if (it.sentenceId == 10u) throw LectriceError(ErrorName.SpeechSynthesisFailed) else null }
+        listenTo("a", 10)
         until("the next sentence") {
             passTime(100)
-            sentence != 10
+            sentence == 11
         }
         assertEquals(listOf(PlaybackNotice.SentenceLeftOut), told)
     }

@@ -84,7 +84,7 @@ class ReaderActivity : ComponentActivity() {
         val bookmarks = FakeBookmarks()
         private val book = inventedDocument()
         val model = ReaderViewModel(
-            book.id, FakeLibrary(book), playback, settings, FakeVoices(), NoSamples, ReadyVoice, FakeModels(), RecordingNavigation(),
+            book.id, FakeLibrary(book), playback, settings, FakeVoices(), NoSamples, FakeVoice(), FakeModels(), RecordingNavigation(),
             PreparePresenter(book.id, FakePrepares(), FakeModels(), FakeHelper()) { 0L }, AudiobookSourcePresenter(book.id, FakeAudiobooks(), playback, settings),
             FakeHelper(), bookmarks, FakeSearch(), FakePages(), UnsavedNotes(bookmarks, FakeNotesFile(), scope, Dispatchers.Main) {}, scope, MutableStateFlow(null),
         )

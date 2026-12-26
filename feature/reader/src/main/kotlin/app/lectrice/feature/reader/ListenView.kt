@@ -475,7 +475,7 @@ private fun ThumbZone(state: ReaderUiState, actions: ReaderActions, scrubber: Sc
     val player = state.player ?: return
     val playing = player.isPlaying
     val preparing = player.status == PlaybackStatus.Preparing || player.status == PlaybackStatus.CatchingUp
-    val enabled = player.status != PlaybackStatus.VoiceMissing && player.status != PlaybackStatus.VoiceFailed
+    val enabled = player.status != PlaybackStatus.VoiceMissing
     Column(
         Modifier
             .fillMaxWidth()

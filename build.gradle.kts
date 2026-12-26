@@ -54,7 +54,7 @@ val coreCheckout: Provider<String> = providers.fileContents(layout.projectDirect
     .map { Regex("""lectrice-domain\s*=\s*\{\s*path\s*=\s*"(.+?)/backend/""").find(it)?.groupValues?.get(1).orEmpty() }
     .filter(String::isNotEmpty)
 val sharedCases: File = file(coreCheckout.getOrElse("../lectrice")).resolve("shared-cases")
-val runSharedCases = setOf(":core:model", ":core:playback")
+val runSharedCases = setOf(":core:model", ":core:designsystem", ":core:playback", ":feature:reader")
 subprojects {
     if (path !in runSharedCases) return@subprojects
     tasks.withType<Test>().configureEach {

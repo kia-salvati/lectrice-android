@@ -1,5 +1,6 @@
 package app.lectrice.feature.reader
 
+import androidx.annotation.StringRes
 import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.AudiobookKind
 import app.lectrice.core.model.AudiobookMode
@@ -19,6 +20,7 @@ import app.lectrice.core.model.SleepTimer
 import app.lectrice.core.model.StatusPart
 import app.lectrice.core.model.TextSize
 import app.lectrice.core.model.Voice
+import app.lectrice.core.model.VoiceStop
 
 /** A sentence as the reader draws it. */
 data class ReaderSentence(val id: Int, val text: String)
@@ -202,8 +204,15 @@ data class ListenInfo(
 )
 
 sealed interface ReaderBanner {
-    /** R9: the voice couldn't start. */
-    data class VoiceFailed(val lowMemory: Boolean = false) : ReaderBanner
+    /** R9: the voice couldn't start, or has stopped by itself. [lowMemory]: that is why there is no voice. */
+    data class VoiceFailed(val lowMemory: Boolean = false, val why: VoiceStop = VoiceStop.NoVoice) : ReaderBanner {
+        @get:StringRes
+        val text: Int get() = when (why) {
+            VoiceStop.NoVoice -> if (lowMemory) R.string.banner_low_memory else R.string.banner_voice_failed
+            VoiceStop.SentencesFailed -> R.string.banner_sentences_failed
+            VoiceStop.NoSound -> R.string.banner_no_sound
+        }
+    }
 
     /** The book plays from an audiobook file that was deleted or moved. The action goes on in speech made on this phone. */
     data object AudiobookMissing : ReaderBanner

@@ -31,7 +31,6 @@ internal class ModelChangeTest : PlayerTest() {
     fun threeModels() {
         useVoice("a", "b")
         speech.install(Fast, Full, Small)
-        speech.speaks = true
     }
 
     /** Sentence 10 of "a" is heard, and half of it is over. The clock stands still until time passes. From here on what is [heard] is written down. */

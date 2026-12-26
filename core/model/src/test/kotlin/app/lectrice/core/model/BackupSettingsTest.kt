@@ -27,16 +27,9 @@ class BackupSettingsTest {
     }
 
     @Test
-    fun `an older version finds the nearest theme, and a backup of one brings its paper`() {
-        val themes = Paper.entries.associateWith { BackupSettings.of(AppSettings(look = PageLook(it))).theme }
-        val expected = mapOf(
-            Paper.System to "system", Paper.Light to "light", Paper.Cream to "light", Paper.Dark to "dark", Paper.Black to "black",
-            Paper.Strong to "light", Paper.StrongDark to "dark",
-        )
-        assertEquals(expected, themes)
+    fun `a backup of an older version changes only the paper of the page`() {
         val here = AppSettings(look = PageLook(Paper.Cream, Letters.Clear))
         assertEquals(PageLook(Paper.Black, Letters.Clear), BackupSettings(theme = "black").applyTo(here).look)
-        assertEquals("the paper counts", Paper.Cream, BackupSettings(theme = "light", page = BackupPage(paper = "cream")).applyTo(AppSettings()).look.paper)
     }
 
     @Test

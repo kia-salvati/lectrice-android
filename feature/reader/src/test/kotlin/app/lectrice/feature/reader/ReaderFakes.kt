@@ -107,9 +107,12 @@ internal class FakeHelper : ComputerHelperRepository {
     override fun permissionChanged() = Unit
 }
 
-internal object ReadyVoice : VoiceAvailability {
-    override val state = MutableStateFlow(VoiceState.Installed)
-    override fun retry() = Unit
+internal class FakeVoice(now: VoiceState = VoiceState.Installed) : VoiceAvailability {
+    var retries = 0
+    override val state = MutableStateFlow(now)
+    override fun retry() {
+        retries++
+    }
 }
 
 internal object NoSamples : VoiceSamplePlayer {
