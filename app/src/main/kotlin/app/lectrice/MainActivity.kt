@@ -87,7 +87,8 @@ import java.time.LocalDate
 /** The one Activity (spec §4.5). Screens are composables on our own back stack. */
 class MainActivity : ComponentActivity() {
     private val container: AppContainer get() = (application as LectriceApplication).container
-    private lateinit var navigator: Navigator
+    private lateinit var screens: OpenScreens
+    private val navigator: Navigator get() = screens.navigator
 
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         container.settings.update { it.copy(notificationAsked = true) }
@@ -98,8 +99,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         volumeControlStream = AudioManager.STREAM_MUSIC
-        val restored = savedInstanceState?.getStringArrayList(STACK_KEY)?.let(ScreenCodec::decode).orEmpty()
-        navigator = Navigator(restored.ifEmpty { listOf(startScreen()) })
+        screens = openScreens(savedInstanceState, ::startScreen, container.playback, container.removal.pending)
         // A recreated Activity gets its first intent again: it was handled then.
         if (savedInstanceState == null) handleIntent(intent)
         askNotificationsBeforeFirstWork()
@@ -107,7 +107,7 @@ class MainActivity : ComponentActivity() {
             val settings by container.settings.settings.collectAsStateWithLifecycle()
             val isReady by container.transfer.isReady.collectAsStateWithLifecycle()
             LectriceTheme(settings.look.paper) {
-                if (isReady) AppScreens(navigator, container)
+                if (isReady) AppScreens(screens, container)
             }
         }
     }
@@ -134,7 +134,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putStringArrayList(STACK_KEY, ScreenCodec.encode(navigator.stack))
+        screens.save(outState)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -149,7 +149,7 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent?) {
         // Debug builds only: `adb shell am start … --es lectrice.play <docId>` opens a book playing (device checks over adb).
         if (BuildConfig.DEBUG) {
-            intent?.getStringExtra(DEBUG_PLAY_EXTRA)?.let { navigator.push(Screen.Reader(it, play = true)) }
+            intent?.getStringExtra(DEBUG_PLAY_EXTRA)?.let { navigator.showBook(it, ReaderWish.Listen) }
             intent?.getStringExtra(DEBUG_EXPORT_EXTRA)?.let { documentId -> debugExport(documentId, intent.getIntExtra(DEBUG_SPEED_EXTRA, 100)) }
         }
         val uri: Uri = when (intent?.action) {
@@ -211,7 +211,6 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val SCOPE = "MainActivity"
-        const val STACK_KEY = "lectrice.stack"
         const val DEBUG_PLAY_EXTRA = "lectrice.play"
         const val DEBUG_EXPORT_EXTRA = "lectrice.export"
         const val DEBUG_SPEED_EXTRA = "lectrice.speed"
@@ -221,9 +220,9 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun AppScreens(navigator: Navigator, container: AppContainer) {
+private fun AppScreens(screens: OpenScreens, container: AppContainer) {
+    val navigator = screens.navigator
     BackHandler(enabled = navigator.stack.size > 1) { navigator.pop() }
-    val stores = remember { ScreenStores() }
     AnimatedContent(
         targetState = navigator.top,
         transitionSpec = {
@@ -235,10 +234,10 @@ private fun AppScreens(navigator: Navigator, container: AppContainer) {
     ) { screen ->
         // The outgoing screen of a transition stays out of the accessibility tree.
         Box(if (screen != navigator.top) Modifier.clearAndSetSemantics { } else Modifier) {
-            stores.Scope(screen, navigator.stack) {
+            screens.stores.Scope(screen, navigator.stack) {
                 when (screen) {
                     Screen.Library -> LibraryRoute(navigator, container)
-                    is Screen.Reader -> ReaderRoute(screen, navigator, container)
+                    is Screen.Reader -> ReaderRoute(screen, screens, container)
                     Screen.Settings -> SettingsRoute(navigator, container)
                     Screen.Welcome -> WelcomeScreen(onGetVoice = { navigator.push(Screen.ChooseModel) }, onNotNow = {
                         container.settings.update { it.copy(firstRunDone = true) }
@@ -258,7 +257,7 @@ private fun AppScreens(navigator: Navigator, container: AppContainer) {
 private fun LibraryRoute(navigator: Navigator, container: AppContainer) {
     val navigation = remember(navigator) {
         object : LibraryNavigation {
-            override fun openReader(documentId: String, play: Boolean) = navigator.push(Screen.Reader(documentId, play))
+            override fun openReader(documentId: String, play: Boolean) = navigator.showBook(documentId, if (play) ReaderWish.Listen else ReaderWish.Look)
             override fun openSettings() = navigator.push(Screen.Settings)
             override fun openModelSetup() = navigator.push(Screen.ChooseModel)
             override fun openDownload() = navigator.push(Screen.Download)
@@ -279,7 +278,8 @@ private fun LibraryRoute(navigator: Navigator, container: AppContainer) {
 }
 
 @Composable
-private fun ReaderRoute(screen: Screen.Reader, navigator: Navigator, container: AppContainer) {
+private fun ReaderRoute(screen: Screen.Reader, screens: OpenScreens, container: AppContainer) {
+    val navigator = screens.navigator
     val navigation = remember(navigator) {
         object : ReaderNavigation {
             override fun backToLibrary(message: ReaderMessage?) {
@@ -301,8 +301,9 @@ private fun ReaderRoute(screen: Screen.Reader, navigator: Navigator, container: 
             screen.documentId, container.library, container.playback, container.settings, container.voices, container.voiceSamples,
             container.engine, container.voiceModels, navigation, preparing, audiobook, container.computerHelper, container.bookmarks, container.bookSearch, container.pages, container.unsavedNotes, container.mainScope,
             container.positions.problem,
-        ).apply { open(if (screen.play) ReaderWish.Listen else ReaderWish.Look) }
+        )
     }
+    screens.HandWish(screen.documentId, viewModel::open)
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val audiobookPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { viewModel.linkAudiobook(it.toString()) } }
     val activity = LocalActivity.current
