@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.isTraversalGroup
@@ -45,8 +46,10 @@ internal fun BoxScope.FrameMessages(messages: MessageCenter, message: State<AppM
     TellIfInSight(messages, isFree)
     val hasOwn = screen?.hasOwn == true
     LaunchedEffect(messages, hasOwn) { messages.screenHasOwn(hasOwn) }
+    // The screen's own is there a moment before [messages] knows.
+    val notOverItsOwn = Modifier.drawWithContent { if (screen?.hasOwn != true) drawContent() }
     Box(
-        Modifier.matchParentSize().padding(screen?.place ?: aboveAndroidsBar(bottom)).semantics {
+        Modifier.matchParentSize().then(notOverItsOwn).padding(screen?.place ?: aboveAndroidsBar(bottom)).semantics {
             isTraversalGroup = true
             // After the screen, before the small player.
             traversalIndex = 0.5f

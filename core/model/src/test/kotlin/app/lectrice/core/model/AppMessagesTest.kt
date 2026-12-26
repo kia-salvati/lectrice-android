@@ -55,17 +55,28 @@ class AppMessagesTest {
     }
 
     @Test
-    fun `the screen's own message comes after the book that waits and before all others`() {
+    fun `the screen's own message comes before all others, and they lose no time by it`() {
         messages.post(added)
         pass(2_000)
+        messages.post(waits)
+        pass(3_000)
         messages.screenHasOwn(true)
         assertNull(messages.seen)
-        messages.post(waits)
-        assertSeenFor(10_000, waits)
-        assertNull(messages.seen)
-        pass(5_000)
+        pass(8_000)
+        assertEquals("the way back is still there", null to waits, messages.seen to messages.waits)
         messages.screenHasOwn(false)
+        assertSeenFor(7_000, waits)
         assertSeenFor(6_000, added)
+    }
+
+    @Test
+    fun `behind a message of the screen that stays the way back ends after two minutes, too`() {
+        messages.screenHasOwn(true)
+        messages.post(waits)
+        pass(119_999)
+        assertEquals(waits, messages.waits)
+        pass(1)
+        assertNull(messages.waits)
     }
 
     @Test

@@ -68,7 +68,8 @@ private val AppMessage.kind: MessageKind get() = when (this) {
 
 /**
  * Which message is seen: one at a time, and its time runs only while somebody can see it. A higher one comes at once; the lower one
- * waits and has its remaining time afterwards. Between [AppMessage.Waits] and all others stand the messages that a screen draws itself.
+ * waits and has its remaining time afterwards. A message that a screen draws itself goes before all of them: it answers what somebody has just done,
+ * and the time to undo that runs.
  *
  * It has no timer: after every call its owner looks at [seen] and calls [look] again after [lookAgainInMs]. Not thread-safe.
  */
@@ -121,7 +122,7 @@ class AppMessages(private val elapsedMs: () -> Long) {
     /** A finger or the focus is on the message. */
     fun hold(isHeld: Boolean) = change { this.isHeld = isHeld }
 
-    /** The screen has a message of its own. It draws it unless [seen] is an [AppMessage.Waits]. */
+    /** The screen has a message of its own and draws it. */
     fun screenHasOwn(hasOwn: Boolean) = change { hasScreenOwn = hasOwn }
 
     private fun change(what: () -> Unit) {
@@ -133,7 +134,7 @@ class AppMessages(private val elapsedMs: () -> Long) {
         lookedAtMs = now
         pending.values.removeAll { if (it === shown) it.leftMs <= 0 else (it.outdatedInMs() ?: 1L) <= 0 }
         what()
-        shown = pending.values.firstOrNull()?.takeIf { isInSight && (it.message is AppMessage.Waits || !hasScreenOwn) }
+        shown = pending.values.firstOrNull()?.takeIf { isInSight && !hasScreenOwn }
     }
 
     private fun Pending.outdatedInMs(): Long? = message.outdatedMs?.let { it - (lookedAtMs - unseenSinceMs) }
