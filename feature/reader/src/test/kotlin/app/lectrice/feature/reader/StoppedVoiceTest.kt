@@ -5,9 +5,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import app.lectrice.core.designsystem.LectriceTheme
@@ -90,6 +92,17 @@ class StoppedVoiceTest {
         val folder = checkNotNull(System.getProperty("lectrice.sharedCases")) { "run through Gradle, which knows where the core's shared-cases are" }
         val shared = JSONObject(File(folder, "audio-errors.json").readText()).getJSONObject("messages").getJSONObject("voiceStopped").getString("text")
         assertEquals(shared, words.getValue(VoiceStop.SentencesFailed).replace('’', '\''))
+    }
+
+    @Test
+    fun `the screen says why`() {
+        val resources = RuntimeEnvironment.getApplication().resources
+        show()
+        VoiceStop.entries.forEach { why ->
+            val banner = ReaderBanner.VoiceFailed(why = why)
+            state = state.copy(banner = banner)
+            compose.onNodeWithText(resources.getString(banner.text)).assertIsDisplayed()
+        }
     }
 
     private companion object {

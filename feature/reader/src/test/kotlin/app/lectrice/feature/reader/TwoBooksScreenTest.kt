@@ -50,7 +50,7 @@ class TwoBooksScreenTest {
         val bookmarks = FakeBookmarks()
         val helper = FakeHelper()
         val model = ReaderViewModel(
-            shown.id, FakeLibrary(shown), playback, settings, FakeVoices(), NoSamples, ReadyVoice, FakeModels(), RecordingNavigation(),
+            shown.id, FakeLibrary(shown), playback, settings, FakeVoices(), NoSamples, FakeVoice(), FakeModels(), RecordingNavigation(),
             PreparePresenter(shown.id, FakePrepares(), FakeModels(), helper) { 0L },
             AudiobookSourcePresenter(shown.id, FakeAudiobooks(), playback, settings),
             helper, bookmarks, FakeSearch(total = 1), FakePages(), UnsavedNotes(bookmarks, FakeNotesFile(), appScope, Dispatchers.Main) {}, appScope, MutableStateFlow(null),

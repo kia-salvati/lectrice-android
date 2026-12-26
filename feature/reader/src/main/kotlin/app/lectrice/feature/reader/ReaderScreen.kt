@@ -545,7 +545,7 @@ private fun BoxScope.ReaderBanners(state: ReaderUiState, actions: ReaderActions,
 
     state.banner?.let { banner ->
         when (banner) {
-            is ReaderBanner.VoiceFailed -> ProblemBanner(if (banner.lowMemory) R.string.banner_low_memory else R.string.banner_voice_failed, R.string.reader_try_again, actions::bannerAction, ui)
+            is ReaderBanner.VoiceFailed -> ProblemBanner(banner.text, R.string.reader_try_again, actions::bannerAction, ui)
             ReaderBanner.AudiobookMissing -> ProblemBanner(R.string.banner_audiobook_missing, R.string.audiobook_use_phone_voice, actions::bannerAction, ui)
             is ReaderBanner.SlowPhone -> SlowPhoneTip(
                 banner,
