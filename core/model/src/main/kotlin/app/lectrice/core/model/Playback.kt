@@ -94,7 +94,7 @@ data class PlaybackState(
     val pageLabel: String? = null,
     /** It was begun to be played since the app started, or it is the one that was played last before that ([PlaybackController.bringBack]). */
     val wasPlayed: Boolean = false,
-    /** For a note that is written, a voice sample or another voice model. It goes on by itself after that. */
+    /** For a note that is written, or a voice sample. It goes on by itself after that. */
     val isWaiting: Boolean = false,
     /** What will be here in a moment, also while its text is still loaded. */
     val onItsWay: OnItsWay? = null,

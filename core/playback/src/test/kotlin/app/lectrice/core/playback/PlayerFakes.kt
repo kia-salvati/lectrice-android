@@ -33,11 +33,15 @@ import app.lectrice.core.model.TimedSentence
 import app.lectrice.core.model.TocEntry
 import app.lectrice.core.model.Voice
 import app.lectrice.core.model.VoiceRepository
+import app.lectrice.core.model.Voices
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import uniffi.lectrice_ffi.CoreErrorInfo
 import uniffi.lectrice_ffi.EngineConfig
 import uniffi.lectrice_ffi.EngineStatus
+import uniffi.lectrice_ffi.SpeakArgs
+import uniffi.lectrice_ffi.SpokenAudio
 import java.io.File
 import java.lang.reflect.Proxy
 import java.nio.ByteBuffer
@@ -148,11 +152,11 @@ internal class FakeLibrary : LibraryRepository by notUsed() {
 
 /** No voice is known. */
 internal class FakeVoices : VoiceRepository {
-    /** Until it is completed. */
-    @Volatile var slow: CompletableDeferred<Unit>? = null
+    /** What happens while somebody asks, on the thread that asks. */
+    @Volatile var onList: () -> Unit = {}
 
     override suspend fun listVoices(): List<Voice> {
-        slow?.await()
+        onList()
         return emptyList()
     }
 }
@@ -209,8 +213,16 @@ internal class FakeSlicer : SliceReader {
     }
 }
 
-/** A voice that can be installed and loads at once. Everything it is asked to say fails: there is no core. */
-internal class FakeSpeech(context: Context) : CoreEngine {
+/** A sentence as a voice has said it. */
+internal data class Spoken(val sentenceId: Int, val model: ModelSpec, val voiceId: String = Voices.DEFAULT_VOICE_ID)
+
+/**
+ * A voice that can be installed and loads at once. Everything it is asked to say fails, unless it [speaks]: there is no core. Like the core, it
+ * can't be stopped in the middle of a sentence, and keeps the engine that makes it in memory until the end of it.
+ */
+internal class FakeSpeech(context: Context) : CoreEngine, SentenceSpeech {
+    private class Engine(val model: ModelSpec)
+
     val models = ModelStore(File(context.filesDir, "models"))
 
     /** What the core answers to everything. */
@@ -219,8 +231,35 @@ internal class FakeSpeech(context: Context) : CoreEngine {
     /** What happens while the core is asked something, on the thread that asks. */
     @Volatile var onCall: () -> Unit = {}
 
-    @Volatile var isLoaded = false
+    /** Each sentence is [SENTENCE_MS] of silence. */
+    @Volatile var speaks = false
+
+    /** The sentences that were made, in that order. */
+    val spoken = CopyOnWriteArrayList<Spoken>()
+
+    /** Making these sentences takes time, until it is completed. */
+    val slow = ConcurrentHashMap<Spoken, CompletableDeferred<Unit>>()
+
+    /** Loading a model takes time, until it is completed. */
+    @Volatile var slowLoad: CompletableDeferred<Unit>? = null
+
+    /** What was loaded or tried, in that order. */
+    val loads = CopyOnWriteArrayList<ModelSpec>()
+
+    /** These models have only the default voice. */
+    val oneVoiced: MutableSet<ModelSpec> = ConcurrentHashMap.newKeySet()
+
+    /** These models can't be loaded. */
+    val broken: MutableSet<ModelSpec> = ConcurrentHashMap.newKeySet()
+
+    /** The most engines that were in memory at the same time. */
+    @Volatile var mostInMemory = 0
         private set
+
+    private var loaded: Engine? = null
+    private val making = mutableListOf<Engine>()
+
+    val isLoaded: Boolean get() = synchronized(making) { loaded != null }
 
     /** Without a folder for its data it fails before it looks for its library. */
     val core = RustCore(
@@ -233,18 +272,51 @@ internal class FakeSpeech(context: Context) : CoreEngine {
         debug = false,
     )
 
-    fun install() {
-        models.dir(ModelSpec.Fast).mkdirs()
-        models.markInstalled(ModelSpec.Fast)
+    fun install(vararg specs: ModelSpec = arrayOf(ModelSpec.Fast)) = specs.forEach { spec ->
+        models.dir(spec).mkdirs()
+        models.markInstalled(spec)
     }
 
     override fun reload(config: EngineConfig): EngineStatus {
-        isLoaded = true
+        val model = ModelSpec.entries.single { models.dir(it).path == (config as EngineConfig.Kokoro).modelDir }
+        synchronized(making) { loaded = null }
+        loads += model
+        val next = Engine(model)
+        synchronized(making) { mostInMemory = maxOf(mostInMemory, (making + next).distinct().size) }
+        slowLoad.await()
+        if (model in broken) return EngineStatus.Failed(CoreErrorInfo(ErrorName.SpeechEngineUnavailable.name, code = 2002u, operational = true, message = ""))
+        synchronized(making) { loaded = next }
         return EngineStatus.Ready("fake", loadMs = 1uL)
     }
 
-    override fun unload() {
-        isLoaded = false
+    override fun unload() = synchronized(making) { loaded = null }
+
+    override fun speak(args: SpeakArgs): SpokenAudio {
+        onCall()
+        if (!speaks) throw LectriceError(error)
+        val engine = synchronized(making) { loaded?.also(making::add) } ?: throw LectriceError(ErrorName.SpeechEngineUnavailable)
+        try {
+            if (engine.model in oneVoiced && args.voiceId != Voices.DEFAULT_VOICE_ID) throw LectriceError(ErrorName.VoiceUnknown)
+            val sentence = Spoken(args.sentenceId.toInt(), engine.model, args.voiceId)
+            slow[sentence].await()
+            spoken += sentence
+        } finally {
+            synchronized(making) { making -= engine }
+        }
+        return SpokenAudio(silence, durationMs = SENTENCE_MS.toUInt(), readyAheadMs = 0u)
+    }
+
+    /** Nobody can interrupt it, like a call of the core. */
+    private fun CompletableDeferred<Unit>?.await() {
+        var isInterrupted = false
+        while (this?.isCompleted == false) {
+            try {
+                Thread.sleep(1)
+            } catch (_: InterruptedException) {
+                isInterrupted = true
+            }
+        }
+        if (isInterrupted) Thread.currentThread().interrupt()
     }
 }
 
@@ -262,4 +334,4 @@ internal fun testController(
     speech: FakeSpeech,
     engine: EngineHost,
     slicers: () -> SliceReader,
-) = Media3PlaybackController(context, speech.core, engine, library, voices, settings, PositionSaver(library, scope), scope, PlaybackService::class.java, audiobooks, slicers)
+) = Media3PlaybackController(context, speech.core, engine, library, voices, settings, PositionSaver(library, scope), scope, PlaybackService::class.java, audiobooks, slicers, speech)

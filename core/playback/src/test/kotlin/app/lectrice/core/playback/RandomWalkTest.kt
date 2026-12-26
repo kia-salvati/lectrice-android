@@ -1,6 +1,7 @@
 package app.lectrice.core.playback
 
 import android.os.Looper
+import app.lectrice.core.data.ModelSpec
 import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.Document
 import app.lectrice.core.model.ErrorName
@@ -47,7 +48,7 @@ internal class RandomWalkTest : PlayerTest() {
         Step("note", 6, stops = true) { controller.waitForNote() },
         Step("note left", 1, stops = true) { controller.forgetNote() },
         Step("sample", 4, stops = true) { controller.waitForSample() },
-        Step("model", 3, stops = true) { controller.modelChanged() },
+        Step("model", 3, quiet = true) { useModel(ModelSpec.entries.random(random)) },
         Step("remove", 2, stops = true) { state.documentId?.let(::remove) },
         Step("remove another", 3, quiet = true) { remove(anotherBook()) },
         Step("undo", 5, quiet = true) { bringBackRemoved() },
@@ -143,12 +144,17 @@ internal class RandomWalkTest : PlayerTest() {
 
     @Test
     fun `a thousand calls`() {
-        speech.install()
+        speech.install(*ModelSpec.entries.toTypedArray())
         library.footnotes["a"] = setOf(20, 30, SENTENCES - 1)
         library.footnotes["b"] = setOf(0, 21, 31)
         settings.sources["b"] = AudioSource.Generated
         ids.forEach { library.texts[it] = texts.getValue(it).last() }
-        for (seed in 1..10) walk(seed, calls = 100)
+        for (seed in 1..10) {
+            // Else whatever the voice is asked to say fails.
+            speech.speaks = seed % 2 == 0
+            walk(seed, calls = 100)
+        }
+        assertEquals("engines in memory", 1, speech.mostInMemory)
     }
 
     private fun walk(seed: Int, calls: Int) {

@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.os.Looper
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import app.lectrice.core.data.ModelSpec
 import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.Document
 import app.lectrice.core.model.ErrorName
@@ -94,6 +95,12 @@ internal abstract class PlayerTest {
         ids.forEach { settings.sources[it] = AudioSource.Generated }
     }
 
+    /** "Use this" at a voice model. */
+    protected fun useModel(model: ModelSpec) {
+        settings.update { it.copy(activeModelId = model.info.id) }
+        controller.modelChanged()
+    }
+
     protected fun open(id: String, sentenceId: Int) {
         controller.open(book(id), sentenceId, play = false)
         until("book $id") { state.documentId == id }
@@ -147,14 +154,25 @@ internal abstract class PlayerTest {
 
     /** The clock goes on for everybody, so that the player really reads. */
     protected fun passTime(ms: Long) = repeat((ms / TICK_MS).toInt()) {
+        letPlayerReadOn()
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    /** The player reads on its own thread. What it tells waits until the main thread has time for it. */
+    protected fun letPlayerReadOn() {
         ShadowSystemClock.advanceBy(Duration.ofMillis(TICK_MS))
         Thread.sleep(1)
-        shadowOf(Looper.getMainLooper()).idle()
     }
 
     /** The clock goes on until then. How long that is differs with how busy the computer is. */
     protected fun passTimeUntil(status: PlaybackStatus) = until("$status") {
         passTime(TICK_MS)
+        state.status == status
+    }
+
+    /** The same with hardly any time, so that the player is still where it was. */
+    protected fun creepUntil(status: PlaybackStatus) = until("$status") {
+        ShadowSystemClock.advanceBy(Duration.ofMillis(1))
         state.status == status
     }
 
