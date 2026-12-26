@@ -1,6 +1,6 @@
 package app.lectrice.feature.reader
 
-import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
@@ -10,16 +10,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import app.lectrice.core.model.ColumnWidth
 import app.lectrice.core.model.Letters
 import app.lectrice.core.model.Lines
 import app.lectrice.core.model.PageLook
 import app.lectrice.core.model.Spacing
 import app.lectrice.core.model.TextSize
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** Everything that moves the lines when it changes. */
@@ -32,8 +30,10 @@ internal data class TextShape(val size: TextSize, val letters: Letters, val line
 /** A line of the text by a letter in it, and how high it stands in the list. A block without text goes by its [share] above that height. */
 internal class KeptLine(val blockIndex: Int, val offset: Int?, val share: Float, val y: Float)
 
-/** Finds a line, and brings it back to its height after the text was laid out anew. Heights are those of the list's own space. */
+/** Finds a line, and holds it at its height while the text is laid out anew. Heights are those of the list's own space. */
 internal class LineKeeper(private val listState: LazyListState, private val layouts: ReaderLayouts) {
+    private var held: KeptLine? = null
+
     /** The line at [y], or the nearest one. */
     fun lineAt(y: Float): KeptLine? {
         val item = listState.layoutInfo.visibleItemsInfo.minByOrNull { maxOf(topOf(it) - y, y - topOf(it) - it.size, 0f) } ?: return null
@@ -52,27 +52,33 @@ internal class LineKeeper(private val listState: LazyListState, private val layo
         return KeptLine(item.index, offset, 0f, y).takeIf { y in 0f..listState.layoutInfo.viewportSize.height.toFloat() }
     }
 
-    suspend fun bringBack(line: KeptLine) {
-        if (itemOf(line) == null) {
-            listState.scrollToItem(line.blockIndex)
-            withTimeoutOrNull(LAYOUT_WAIT_MS) { snapshotFlow { itemOf(line) }.first { it != null } }
-        }
-        // Twice: the first time the blocks above can still be unknown, so the way up is only a guess.
-        repeat(2) {
-            val item = itemOf(line) ?: return
-            val inItem = line.offset?.let { layouts.lineTop(line.blockIndex, it) } ?: (item.size * line.share)
-            val distance = topOf(item) + inItem - line.y
-            if (distance.roundToInt() != 0) listState.scrollBy(distance)
-        }
+    /** A page on its way to the next sentence stands still. False: a finger scrolls, and that goes on. */
+    suspend fun stop(): Boolean = coroutineScope {
+        val stopping = launch { listState.stopScroll() }
+        stopping.join()
+        !stopping.isCancelled
     }
 
-    private fun itemOf(line: KeptLine): LazyListItemInfo? = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == line.blockIndex }
+    /** The next layout is the one of the new text, and in it [line] stands where it stands now. */
+    fun hold(line: KeptLine) {
+        held = line
+        // Its block begins there: near enough that hardly anything is laid out in vain, and in view however small it gets.
+        listState.requestScrollToItem(line.blockIndex, offsetFor(line, inItem = 0f))
+    }
+
+    /** The text is laid out and not drawn yet: now it is known where in its block the line went. */
+    suspend fun laidOut() {
+        val line = held ?: return
+        // First: moving the list is a layout, too, and a finger that scrolls just now ends this.
+        held = null
+        val item = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == line.blockIndex } ?: return
+        listState.scrollToItem(line.blockIndex, offsetFor(line, inItem = line.offset?.let { layouts.lineTop(line.blockIndex, it) } ?: (item.size * line.share)))
+    }
+
+    /** Where the list has to begin in the [line]'s block, if the line is [inItem] below its top. */
+    private fun offsetFor(line: KeptLine, inItem: Float): Int = (inItem - line.y).roundToInt() - listState.layoutInfo.viewportStartOffset
 
     private fun topOf(item: LazyListItemInfo): Float = (item.offset - listState.layoutInfo.viewportStartOffset).toFloat()
-
-    private companion object {
-        const val LAYOUT_WAIT_MS = 500L
-    }
 }
 
 /**
@@ -82,23 +88,13 @@ internal class LineKeeper(private val listState: LazyListState, private val layo
 @Composable
 internal fun rememberShownShape(wanted: TextShape, keeper: LineKeeper, line: () -> KeptLine?, onShown: () -> Unit): TextShape {
     var shown by remember { mutableStateOf(wanted) }
-    val kept = remember { arrayOfNulls<KeptLine>(1) }
     val currentLine by rememberUpdatedState(line)
     val currentOnShown by rememberUpdatedState(onShown)
     LaunchedEffect(wanted) {
         if (wanted == shown) return@LaunchedEffect
-        // A second change before the first one is laid out keeps the first one's line.
-        kept[0] = kept[0] ?: currentLine()
+        if (keeper.stop()) currentLine()?.let(keeper::hold)
         shown = wanted
         currentOnShown()
-    }
-    LaunchedEffect(shown) {
-        val place = kept[0] ?: return@LaunchedEffect
-        // The new letters are laid out by the next frame.
-        withFrameNanos { }
-        // First, as a finger that scrolls just now ends this effect: a later change must not go back to this line.
-        kept[0] = null
-        keeper.bringBack(place)
     }
     return shown
 }
