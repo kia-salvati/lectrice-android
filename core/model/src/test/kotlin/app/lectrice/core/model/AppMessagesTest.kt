@@ -176,6 +176,23 @@ class AppMessagesTest {
         assertNull(messages.seen)
     }
 
+    /** The app has changed a setting by itself. */
+    @Test
+    fun `that another voice model is used again is told however late, also when something else happened since`() {
+        val notLoaded = AppMessage.ModelNotLoaded("Full quality", "Fast", lowMemory = true)
+        messages.inSight(false)
+        messages.post(notLoaded)
+        assertNull(messages.lookAgainInMs)
+        pass(3_600_000)
+        messages.post(AppMessage.SentenceLeftOut)
+        messages.post(AppMessage.PlaceNotSaved(false))
+        messages.inSight(true)
+        assertSeenFor(4_000, AppMessage.PlaceNotSaved(false))
+        assertSeenFor(4_000, notLoaded)
+        assertSeenFor(4_000, AppMessage.SentenceLeftOut)
+        assertNull(messages.seen)
+    }
+
     @Test
     fun `the way back ends after two minutes out of sight`() {
         messages.post(waits)

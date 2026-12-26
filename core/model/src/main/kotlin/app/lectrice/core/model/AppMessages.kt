@@ -42,7 +42,7 @@ val AppMessage.shownMs: Long get() = when (this) {
 /** After how long out of sight nobody needs it any more; null: never. */
 private val AppMessage.outdatedMs: Long? get() = when (this) {
     is AppMessage.Waits -> 2 * 60_000L
-    is AppMessage.Import, is AppMessage.PlaceNotSaved -> null
+    is AppMessage.Import, is AppMessage.PlaceNotSaved, is AppMessage.ModelNotLoaded -> null
     is AppMessage.Plain -> 60_000
 }
 
@@ -50,8 +50,8 @@ private val AppMessage.outdatedMs: Long? get() = when (this) {
 private enum class MessageKind {
     Waits, Import,
 
-    /** A kind of its own, so that no other plain one takes its place before it was seen. */
-    PlaceNotSaved,
+    /** Kinds of their own, so that no other plain one takes their place before they were seen. */
+    PlaceNotSaved, ModelNotLoaded,
     Plain,
 }
 
@@ -59,6 +59,7 @@ private val AppMessage.kind: MessageKind get() = when (this) {
     is AppMessage.Waits -> MessageKind.Waits
     is AppMessage.Import -> MessageKind.Import
     is AppMessage.PlaceNotSaved -> MessageKind.PlaceNotSaved
+    is AppMessage.ModelNotLoaded -> MessageKind.ModelNotLoaded
     is AppMessage.Plain -> MessageKind.Plain
 }
 
