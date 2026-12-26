@@ -297,7 +297,18 @@ internal class FakeSpeech(context: Context) : CoreEngine, SentenceSpeech {
         return EngineStatus.Ready("fake", loadMs = 1uL)
     }
 
-    override fun unload() = synchronized(making) { loaded = null }
+    /** How often it was given up. */
+    val unloads = AtomicInteger()
+
+    override fun unload() {
+        unloads.incrementAndGet()
+        synchronized(making) { loaded = null }
+    }
+
+    /** What the core has measured. */
+    @Volatile var pace: Float? = null
+
+    override suspend fun pace(): Float? = pace
 
     override fun speak(args: SpeakArgs): SpokenAudio {
         onCall()

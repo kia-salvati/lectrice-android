@@ -96,7 +96,7 @@ class Media3PlaybackController(
     audiobooks: AudiobookRepository,
     /** A new one for each audiobook that is played. */
     slicers: () -> SliceReader = { AudiobookSlicer(context) },
-    speech: SentenceSpeech = CoreSentenceSpeech(core),
+    private val speech: SentenceSpeech = CoreSentenceSpeech(core),
 ) : PlaybackController, WaitingBook {
     private val main = Handler(Looper.getMainLooper())
     private val loader = BookLoader(library, voices, settings, audiobooks, slicers)
@@ -827,6 +827,8 @@ class Media3PlaybackController(
         scope.launch(Dispatchers.Main) {
             // First of all: a sentence that is asked for in between has the new model loaded, and that would be done again.
             engine.modelChanged()
+            // It was measured with the old one.
+            mutable.update { it.copy(rtf = null) }
             suspendRunCatching { core.call("stop_all_read_ahead") { it.stopAllReadAhead() } }
             useVoice(usableVoice(loader.availableVoices()))
             useNewModel()
@@ -1145,11 +1147,11 @@ class Media3PlaybackController(
         engineHeld = true
         engine.acquire()
         statsJob?.cancel()
-        statsJob = scope.launch {
+        statsJob = scope.launch(Dispatchers.Main) {
             while (true) {
                 delay(STATS_INTERVAL_MS)
-                val stats = suspendRunCatching { core.call("speech_stats") { it.speechStats() } }.getOrNull()
-                mutable.update { it.copy(rtf = stats?.rtfMedian) }
+                val pace = speech.pace()
+                mutable.update { it.copy(rtf = pace) }
             }
         }
     }

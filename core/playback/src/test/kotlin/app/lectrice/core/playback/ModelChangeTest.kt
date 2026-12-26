@@ -18,6 +18,8 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** Another voice model: the sentence that is heard ends in the old voice, and the next one comes in the new one. Nothing is said twice or left out. */
@@ -374,6 +376,18 @@ internal class ModelChangeTest : PlayerTest() {
         useModel(Full)
         assertReadsOnIn(Full)
         assertTrue(Spoken(11, Full) in speech.spoken)
+    }
+
+    /** Whether a phone is too slow for its voice, and how long an export takes, is said by this. */
+    @Test
+    fun `how fast the old model was says nothing about the new one`() {
+        speech.pace = 1.76f
+        play("a", 10)
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(30))
+        until("a measurement") { state.rtf == 1.76f }
+        useModel(Full)
+        until("the new model") { speech.loads.lastOrNull() == Full }
+        assertEquals(null, state.rtf)
     }
 
     @Test
