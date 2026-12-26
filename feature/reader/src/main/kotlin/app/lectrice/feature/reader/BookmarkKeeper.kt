@@ -79,6 +79,18 @@ internal class BookmarkKeeper(
         return answer.await()
     }
 
+    /** The core may have moved them, because the book has another text. The answer: how they were until now. */
+    suspend fun readAgain(): List<Bookmark> {
+        val before = CompletableDeferred<List<Bookmark>>()
+        val isTaken = lane.trySend {
+            val items = state.value.items
+            isLoaded = false
+            load()
+            before.complete(items)
+        }.isSuccess
+        return if (isTaken) before.await() else state.value.items
+    }
+
     fun stateAt(sentenceId: Int): BookmarkState = BookmarkState.of(state.value.at(sentenceId))
 
     /** Before it is saved, for the case that the app ends meanwhile. */
@@ -138,7 +150,7 @@ internal class BookmarkKeeper(
         }
     }
 
-    private fun dropDeleted() {
+    fun dropDeleted() {
         undoWindow?.cancel()
         state.update { it.copy(deleted = null) }
     }

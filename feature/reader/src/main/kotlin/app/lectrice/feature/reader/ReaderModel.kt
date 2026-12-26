@@ -9,6 +9,7 @@ import app.lectrice.core.model.Pages
 import app.lectrice.core.model.PlaybackOrder
 import app.lectrice.core.model.SearchMatch
 import app.lectrice.core.model.Toc
+import kotlin.math.abs
 
 /** Document → what the reader draws (file 04 §3.2–3.3). Pure; [blocks] runs once per open, off the main thread. */
 internal object ReaderModel {
@@ -44,6 +45,14 @@ internal object ReaderModel {
             OutlineRow(index, entry.title, entry.level, Pages.printedLabel(pageLabels, entry.pageIndex), entry.sentenceId, index in path)
         }
     }
+
+    /** Which sentence of [now] is the one that had this number [before]; null: it isn't there any more. Of several like it, the nearest. */
+    fun sameSentence(before: Document, now: Document, sentenceId: Int): Int? {
+        val sentence = before.sentences().firstOrNull { it.id == sentenceId } ?: return null
+        return now.sentences().filter { it.text == sentence.text && it.pageIndex == sentence.pageIndex }.minByOrNull { abs(it.id - sentenceId) }?.id
+    }
+
+    private fun Document.sentences() = blocks.asSequence().flatMap { it.sentences + listOfNotNull(it.cue) }
 
     /** The Chapters sheet's bookmark lines; the one deleted last keeps its place while it can be brought back. */
     fun bookmarks(document: Document, order: PlaybackOrder, pageLabels: Map<Int, String>, kept: BookmarkKeeper.Kept): List<BookmarkRow> =

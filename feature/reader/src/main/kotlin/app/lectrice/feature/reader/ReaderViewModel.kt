@@ -38,12 +38,15 @@ import app.lectrice.core.model.VoiceSamplePlayer
 import app.lectrice.core.model.VoiceState
 import app.lectrice.core.model.VoiceStop
 import app.lectrice.core.model.suspendRunCatching
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -131,10 +134,15 @@ class ReaderViewModel(
     private val pages = PageLoader(pageRepository, documentId, viewModelScope)
 
     /** The player waits for it, too, and gives the book up if it doesn't come: it can't be read, or its reader was left. */
-    private val text: Deferred<OpenedText> = viewModelScope.async { readText() }
+    private var text: Deferred<OpenedText> = viewModelScope.async { readText() }
+
+    /** The player is given a new text, and the page still shows the old one: where the reading is means nothing to it. */
+    private var isTextChanging = false
+
+    /** Ends when the text stands there, or can't. */
+    private var opening: Job = viewModelScope.launch { openBook() }
 
     init {
-        viewModelScope.launch { showText() }
         // What is told is only the sign to look again: by now it can be another book that is heard.
         viewModelScope.launch { combine(playback.state, voice.state, helper.state, refreshes) { _, _, _, _ -> }.collect { showPlayback() } }
         viewModelScope.launch { voiceSamples.state.collect { sample -> state.update { it.copy(voiceSample = sample) } } }
@@ -180,32 +188,12 @@ class ReaderViewModel(
 
     private suspend fun awaitText(): Document = text.await().document
 
-    private suspend fun showText() {
+    private suspend fun openBook() {
         try {
             val read = text.await()
             // Before anything can be pressed here: the page and the player have to mean the same sentence by a number.
             if (read.isNew) playback.readAgain(documentId)
-            val opened = read.document
-            val readAloud = readAloudWhile(playback.state.value, settings.settings.value.readAloud)
-            val ids = library.playbackOrder(documentId, readAloud)
-            val prepared = withContext(computation) {
-                val labels = Pages.labelLookup(opened.pages)
-                Prepared(PlaybackOrder(ids, opened), labels, ReaderModel.blocks(opened, labels), Toc.chapterNodeIndexes(opened.toc).map { opened.toc[it].sentenceId })
-            }
-            document = opened
-            order = prepared.order
-            pageLabels = prepared.labels
-            chapterStarts = prepared.chapterStarts
-            val start = prepared.order.startingSentenceId(opened.lastSentenceId)
-            state.update {
-                it.copy(
-                    content = ReaderContent.Ready(opened.title, prepared.blocks, ReaderModel.outline(opened, prepared.labels, start), opened.pageCount, prepared.labels),
-                    startAt = start?.let { sentenceId -> prepared.order.viewOf(sentenceId) },
-                    readAloud = readAloud,
-                )
-            }
-            // The heard book comes with its sentence.
-            refresh()
+            show(prepareText(read.document))
             loadVoices()
             observeBook()
             viewModelScope.launch { bookmarks.kept.collect(::publishBookmarks) }
@@ -225,7 +213,80 @@ class ReaderViewModel(
         }
     }
 
-    private class Prepared(val order: PlaybackOrder, val labels: Map<Int, String>, val blocks: List<ReaderBlock>, val chapterStarts: List<Int>)
+    private class Prepared(val document: Document, val readAloud: ReadAloud, val order: PlaybackOrder, val labels: Map<Int, String>, val blocks: List<ReaderBlock>, val chapterStarts: List<Int>)
+
+    private suspend fun prepareText(opened: Document): Prepared {
+        val readAloud = readAloudWhile(playback.state.value, settings.settings.value.readAloud)
+        val ids = library.playbackOrder(documentId, readAloud)
+        return withContext(computation) {
+            val labels = Pages.labelLookup(opened.pages)
+            Prepared(opened, readAloud, PlaybackOrder(ids, opened), labels, ReaderModel.blocks(opened, labels), Toc.chapterNodeIndexes(opened.toc).map { opened.toc[it].sentenceId })
+        }
+    }
+
+    private fun show(prepared: Prepared) {
+        val opened = prepared.document
+        document = opened
+        order = prepared.order
+        pageLabels = prepared.labels
+        chapterStarts = prepared.chapterStarts
+        val start = prepared.order.startingSentenceId(opened.lastSentenceId)
+        state.update {
+            it.copy(
+                content = ReaderContent.Ready(opened.title, prepared.blocks, ReaderModel.outline(opened, prepared.labels, start), opened.pageCount, prepared.labels),
+                startAt = start?.let { sentenceId -> prepared.order.viewOf(sentenceId) },
+                lookAt = null,
+                readAloud = prepared.readAloud,
+            )
+        }
+        // The heard book comes with its sentence.
+        refresh()
+    }
+
+    /**
+     * Its PDF was added again, which can repair the book or clean it anew. A new text is shown at the place that the core has moved, together with the
+     * player's. The bookmarks and an open note go along to their sentences.
+     */
+    suspend fun readTextAgain() {
+        opening.join()
+        val shown = document
+        if (shown == null) {
+            playback.readAgain(documentId)
+            return openAgain()
+        }
+        val now = suspendRunCatching { library.getDocument(documentId, markOpened = false) }.getOrDefault(shown)
+        val isSame = withContext(computation) { now.copy(lastSentenceId = shown.lastSentenceId, listenedAtMs = shown.listenedAtMs) == shown }
+        if (isSame) {
+            playback.readAgain(documentId)
+            bookmarks.readAgain()
+            return
+        }
+        text = CompletableDeferred(OpenedText(now, isNew = false))
+        isTextChanging = true
+        // Both at once: until the player has the new text, it writes the place with numbers of the old one.
+        val prepared = coroutineScope {
+            val page = async { suspendRunCatching { prepareText(now) }.getOrNull() }
+            playback.readAgain(documentId)
+            page.await()
+        }
+        isTextChanging = false
+        show(prepared ?: return refresh())
+        // What was chosen meanwhile.
+        orderAgain(readAloudWhile(playback.state.value, settings.settings.value.readAloud))
+        notes.followText { sentenceId -> ReaderModel.sameSentence(shown, now, sentenceId) }
+        publishBookmarks(bookmarks.kept.value)
+        publishNote(notes.shown.value, bookmarks.kept.value)
+        foundChapters = "" to emptyList()
+        finder.refresh()
+        publishFound(finder.found.value)
+    }
+
+    /** It couldn't be read until now. */
+    private fun openAgain() {
+        state.update { it.copy(content = ReaderContent.Loading) }
+        text = viewModelScope.async { readText() }
+        opening = viewModelScope.launch { openBook() }
+    }
 
     private fun standIn(playing: PlaybackState): Stand = playing.standOf(documentId, isDecided)
 
@@ -257,7 +318,10 @@ class ReaderViewModel(
         val opened = document ?: return
         if (readAloud == state.value.readAloud) return
         val ids = suspendRunCatching { library.playbackOrder(documentId, readAloud) }.getOrNull() ?: return
-        order = withContext(computation) { PlaybackOrder(ids, opened) }
+        val inOrder = withContext(computation) { PlaybackOrder(ids, opened) }
+        // Another text came meanwhile.
+        if (document !== opened) return
+        order = inOrder
         state.update { it.copy(readAloud = readAloud) }
         refresh()
     }
@@ -269,6 +333,7 @@ class ReaderViewModel(
     }
 
     private fun showPlayback() {
+        if (isTextChanging) return
         val playing = playback.state.value
         if (playing.documentId != null) isDecided = true
         val now = stand

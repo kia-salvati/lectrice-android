@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /** The open sheet: what is typed, and what it would replace. It outlives the screen and the process. */
 class NoteDraft(
@@ -33,7 +34,8 @@ internal class NoteSheetState(
     /** Another number: the sheet was closed, and has to come back because the note couldn't be saved. */
     val opening: Int,
 ) {
-    fun with(isWriting: Boolean = this.isWriting, problem: ErrorName? = this.problem, opening: Int = this.opening) = NoteSheetState(sentenceId, isWriting, problem, opening)
+    fun with(isWriting: Boolean = this.isWriting, problem: ErrorName? = this.problem, opening: Int = this.opening, sentenceId: Int = this.sentenceId) =
+        NoteSheetState(sentenceId, isWriting, problem, opening)
 }
 
 /** What was just done, with a way back. */
@@ -66,7 +68,7 @@ internal class NoteWriter(
     data class Shown(val sheet: NoteSheetState? = null, val message: BookmarkMessage? = null)
 
     private class Draft(
-        val sentenceId: Int,
+        var sentenceId: Int,
         val before: String?,
         /** The note that the core has, or was sent last. Compared with one that is only on its way there, a text typed back would lose. */
         var sent: String?,
@@ -90,6 +92,22 @@ internal class NoteWriter(
     private val offer = Countdown(scope, elapsedMs) { state.update { it.copy(message = null) } }
 
     val isOpen: Boolean get() = draft != null
+
+    /**
+     * The book has another text, and the core has moved the bookmarks in it. The open sheet goes along with its own, which keeps the time it was
+     * made at, and without one to [sameSentence]. What could be undone is at a sentence of the old text, so it isn't offered any more.
+     */
+    suspend fun followText(sameSentence: (Int) -> Int?) {
+        state.value.message?.let(::drop)
+        bookmarks.dropDeleted()
+        val before = bookmarks.readAgain()
+        val current = draft ?: return
+        val madeAt = before.firstOrNull { it.sentenceId == current.sentenceId }?.createdAtEpochS
+        val moved = bookmarks.kept.value.items.filter { it.createdAtEpochS == madeAt }.minByOrNull { abs(it.sentenceId - current.sentenceId) }
+        val sentenceId = moved?.sentenceId ?: sameSentence(current.sentenceId) ?: return
+        current.sentenceId = sentenceId
+        state.update { it.copy(sheet = it.sheet?.with(sentenceId = sentenceId)) }
+    }
 
     /** What the core has must be known, or a press could mean the wrong thing. */
     private fun whenLoaded(action: () -> Unit) {
