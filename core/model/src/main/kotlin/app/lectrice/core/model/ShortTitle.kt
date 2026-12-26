@@ -35,6 +35,7 @@ private fun String.trimmedEnd() = trimEnd { it.isWhitespace() || it == ',' || it
 
 private fun String.codePointLength(): Int = codePointCount(0, length)
 
-private val DIVIDING_SIGN = Regex(""":| - |–|—|\(""")
+/** Not the colon of a time, "10:30". */
+private val DIVIDING_SIGN = Regex("""(?<![0-9]):|:(?![0-9])| - |–|—|\(""")
 private const val ENOUGH = 8
 private const val ELLIPSIS = "…"
