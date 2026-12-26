@@ -1,6 +1,10 @@
 package app.lectrice.feature.reader
 
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.os.Handler
+import android.os.Looper
 import android.view.MotionEvent
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
@@ -24,6 +28,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.lang.reflect.Proxy
 
@@ -38,8 +44,9 @@ class ReaderFramesTest {
     private var fontScale by mutableStateOf(1f)
     private var isAway by mutableStateOf(false)
     private val actions = object : ReaderActions by nothingAsked<ReaderActions>() {
+        /** By way of the settings, so it comes a moment later. */
         override fun setTextSize(size: TextSize) {
-            state = state.copy(textSize = size)
+            Handler(Looper.getMainLooper()).postDelayed({ state = state.copy(textSize = size) }, 5)
         }
     }
 
@@ -105,10 +112,13 @@ class ReaderFramesTest {
         }
     }
 
-    /** Two fingers that make the letters larger, and then smaller again. [meanwhile] happens under them. */
-    private fun assertLineStaysBetweenFingers(meanwhile: () -> Unit) {
-        open(heardAt(MIDDLE))
+    /**
+     * Two fingers that make the letters larger, and then smaller again. [meanwhile] happens under them. The second one lifts [apart]
+     * milliseconds after the first and moves a little: with each touch Compose has the text laid out, whatever stands in it just then.
+     */
+    private fun assertLineStaysBetweenFingers(apart: Long = 0, meanwhile: () -> Unit = {}) {
         for ((from, to) in listOf(200f to 330f, 330f to 200f)) {
+            val what = "from $from to $to, $apart ms apart"
             val (paragraph, offset, top) = frames.now.flatMap { paragraph -> paragraph.lines.map { (offset, top) -> Triple(paragraph.number, offset, top) } }.last { it.third <= FINGERS_Y }
             frames.during {
                 frames.touch(MotionEvent.ACTION_DOWN, FINGERS_Y - from / 2)
@@ -116,24 +126,53 @@ class ReaderFramesTest {
                 frames.touch(MotionEvent.ACTION_MOVE, FINGERS_Y - to / 2, FINGERS_Y + to / 2)
             }
             val scaled = frames.now
-            frames.during(ms = 1_000, change = meanwhile).forEach { assertEquals("the page doesn't move under the fingers", scaled, it) }
-            val after = frames.during(ms = 1_000) {
-                frames.touch(DrawnFrames.SECOND_UP, FINGERS_Y - to / 2, FINGERS_Y + to / 2)
-                frames.touch(MotionEvent.ACTION_UP, FINGERS_Y - to / 2)
-            }
-            assertOneStep("from $from to $to", after, scaled, paragraph, offset, top)
-
-            val next = checkNotNull(state.currentSentenceId) + 6
-            frames.during(ms = 1_500) { state = heardAt(next) }
-            assertInPlace("the page follows the next sentence again", next, listOf(frames.now))
+            frames.during(ms = 1_000, change = meanwhile).forEach { assertEquals("$what: the page doesn't move under the fingers", scaled, it) }
+            val after = frames.during(ms = apart) { frames.touch(DrawnFrames.SECOND_UP, FINGERS_Y - to / 2, FINGERS_Y + to / 2) } +
+                frames.during(ms = apart) { frames.touch(MotionEvent.ACTION_MOVE, FINGERS_Y - to / 2 - 6) } +
+                frames.during(ms = 1_000) { frames.touch(MotionEvent.ACTION_UP, FINGERS_Y - to / 2 - 6) }
+            assertOneStep(what, after.distinct(), scaled, paragraph, offset, top)
+            assertEquals("$what: and there it is at the end", after.last(), frames.now)
         }
     }
 
     @Test
-    fun `the line between two fingers stays while it reads`() = assertLineStaysBetweenFingers {}
+    fun `the line between two fingers stays deep in a very long paragraph`() {
+        val long = book[MIDDLE / 3].let { it.copy(sentences = it.sentences + List(40) { more -> it.sentences[1].copy(id = 100_000 + more) }) }
+        open(state.copy(ReaderContent.Ready("The Invented Book", book.map { if (it.id == long.id) long else it }, emptyList(), pageCount = 1_000, pageLabels = emptyMap()), stand = Stand.OnlyShown, startAt = LookAt(long.index, 100_020)))
+        assertLineStaysBetweenFingers(apart = 16)
+    }
 
     @Test
-    fun `the page doesn't go to a sentence that begins under two fingers`() = assertLineStaysBetweenFingers { state = heardAt(checkNotNull(state.currentSentenceId) + 2) }
+    fun `the line between two fingers stays, however they lift`() {
+        fontScale = 1.1f
+        open(heardAt(MIDDLE))
+        for (apart in 0L..48L step DrawnFrames.FRAME_MS) assertLineStaysBetweenFingers(apart)
+    }
+
+    /** Whatever listens in has Compose lay out the text between two frames, by itself. */
+    @Test
+    fun `the line between two fingers stays while a screen reader is on`() {
+        shadowOf(RuntimeEnvironment.getApplication().getSystemService(AccessibilityManager::class.java)).run {
+            setEnabled(true)
+            setEnabledAccessibilityServiceList(listOf(AccessibilityServiceInfo()))
+        }
+        open(heardAt(MIDDLE))
+        assertLineStaysBetweenFingers()
+    }
+
+    @Test
+    fun `the line between two fingers stays while it reads, and the page follows the next sentence`() {
+        open(heardAt(MIDDLE))
+        assertLineStaysBetweenFingers(apart = 16)
+        frames.during(ms = 1_500) { state = heardAt(MIDDLE + 6) }
+        assertInPlace("the next sentence", MIDDLE + 6, listOf(frames.now))
+    }
+
+    @Test
+    fun `the page doesn't go to a sentence that begins under two fingers`() {
+        open(heardAt(MIDDLE))
+        assertLineStaysBetweenFingers { state = heardAt(checkNotNull(state.currentSentenceId) + 2) }
+    }
 
     private fun List<DrawnParagraph>.lineHeight(): Int = first { it.lines.size > 1 }.lines.values.zipWithNext { one, two -> two - one }.first()
 
