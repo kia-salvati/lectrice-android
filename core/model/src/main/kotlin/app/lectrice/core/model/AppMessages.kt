@@ -44,11 +44,18 @@ private val AppMessage.outdatedMs: Long? get() = when (this) {
 }
 
 /** The first one goes first. Messages of the same kind don't stand in line: the newest takes the place. */
-private enum class MessageKind { Waits, Import, Plain }
+private enum class MessageKind {
+    Waits, Import,
+
+    /** A kind of its own, so that no other plain one takes its place before it was seen. */
+    PlaceNotSaved,
+    Plain,
+}
 
 private val AppMessage.kind: MessageKind get() = when (this) {
     is AppMessage.Waits -> MessageKind.Waits
     is AppMessage.Import -> MessageKind.Import
+    is AppMessage.PlaceNotSaved -> MessageKind.PlaceNotSaved
     is AppMessage.Plain -> MessageKind.Plain
 }
 

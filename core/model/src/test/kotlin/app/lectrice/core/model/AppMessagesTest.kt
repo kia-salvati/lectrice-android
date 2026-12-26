@@ -153,6 +153,19 @@ class AppMessagesTest {
     }
 
     @Test
+    fun `a newer plain one stands behind that the place isn't saved`() {
+        messages.post(AppMessage.PlaceNotSaved(false))
+        pass(1_000)
+        messages.post(AppMessage.ComputerLost)
+        assertSeenFor(3_000, AppMessage.PlaceNotSaved(false))
+        assertSeenFor(4_000, AppMessage.ComputerLost)
+        messages.post(AppMessage.PlaceNotSaved(false))
+        messages.post(AppMessage.PlaceNotSaved(true))
+        assertSeenFor(4_000, AppMessage.PlaceNotSaved(true))
+        assertNull(messages.seen)
+    }
+
+    @Test
     fun `the way back ends after two minutes out of sight`() {
         messages.post(waits)
         pass(4_000)
