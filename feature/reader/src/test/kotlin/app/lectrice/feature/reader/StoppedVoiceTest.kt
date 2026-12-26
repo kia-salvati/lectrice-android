@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.model.BlockKind
+import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.Paper
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackStatus
@@ -194,6 +195,17 @@ class StoppedVoiceTest {
             compose.onNodeWithContentDescription("Dismiss tip").assertIsDisplayed().assertWidthIsAtLeast(40.dp)
             assertTrue("$banner", buttonOf(banner).getUnclippedBoundsInRoot().bottom <= compose.onNodeWithContentDescription("Chapter progress").getUnclippedBoundsInRoot().top)
         }
+    }
+
+    // ===== a book that couldn't be opened =====
+
+    @Test
+    fun `Try again on a book that couldn't be opened tries again and doesn't leave`() {
+        state = state.copy(content = ReaderContent.Failed(ErrorName.Internal), player = null, listen = null)
+        show()
+        asked.clear()
+        compose.onNodeWithText("Try again").performClick()
+        assertEquals(listOf("tryAgain"), asked)
     }
 
     private companion object {

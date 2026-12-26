@@ -252,7 +252,9 @@ class ReaderViewModel(
         val shown = document
         if (shown == null) {
             playback.readAgain(documentId)
-            return openAgain()
+            // Unless "Try again" was pressed meanwhile.
+            if (state.value.content is ReaderContent.Failed) openAgain()
+            return
         }
         val now = suspendRunCatching { library.getDocument(documentId, markOpened = false) }.getOrDefault(shown)
         val isSame = withContext(computation) { now.copy(lastSentenceId = shown.lastSentenceId, listenedAtMs = shown.listenedAtMs) == shown }
@@ -279,6 +281,13 @@ class ReaderViewModel(
         foundChapters = "" to emptyList()
         finder.refresh()
         publishFound(finder.found.value)
+    }
+
+    /** The player gave the book up when its text didn't come, so it is asked again, too. No voice starts by that. */
+    override fun tryAgain() {
+        if (state.value.content !is ReaderContent.Failed) return
+        openAgain()
+        open(ReaderWish.Look)
     }
 
     /** It couldn't be read until now. */

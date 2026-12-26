@@ -502,6 +502,8 @@ interface ReaderActions : PageLookActions, PrepareActions, AudiobookSourceAction
     fun setSleep(timer: SleepTimer)
     fun pillHintDone()
     fun listenHintDone()
+    /** The book couldn't be opened ([ReaderContent.Failed]). */
+    fun tryAgain()
     fun bannerAction()
     fun dismissBanner()
     fun messageShown()

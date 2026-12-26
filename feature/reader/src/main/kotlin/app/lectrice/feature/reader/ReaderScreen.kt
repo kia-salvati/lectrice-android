@@ -395,7 +395,7 @@ fun ReaderScreen(
             when (content) {
                 ReaderContent.Loading -> LoadingView()
                 ReaderContent.Recleaning -> RecleaningView(onCancel = onBack)
-                is ReaderContent.Failed -> FailedView(onBack)
+                is ReaderContent.Failed -> FailedView(actions::tryAgain)
                 is ReaderContent.Ready -> ReaderText(
                     blocks = content.blocks,
                     shape = shape,
@@ -839,10 +839,10 @@ private fun RecleaningView(onCancel: () -> Unit) {
 }
 
 @Composable
-private fun FailedView(onBack: () -> Unit) {
+private fun FailedView(onTryAgain: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
         Text(stringResource(R.string.reader_failed), style = LectriceTheme.type.body, color = LectriceTheme.colors.errFg)
-        LectriceTextButton(stringResource(R.string.reader_try_again), onBack)
+        LectriceTextButton(stringResource(R.string.reader_try_again), onTryAgain)
     }
 }
 
