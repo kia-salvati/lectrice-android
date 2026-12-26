@@ -1,0 +1,138 @@
+package app.lectrice.core.model
+
+/** What the app says on any screen, for some seconds. */
+sealed interface AppMessage {
+    /** The book that gave way to another one; there is a way back to it. */
+    data class Waits(val documentId: String, val title: String, val pageLabel: String) : AppMessage
+
+    /** PDFs that were added while another book is listened to. */
+    sealed interface Import : AppMessage
+
+    data class Added(val documentId: String, val fileName: String) : Import
+
+    data class AlreadyThere(val documentId: String) : Import
+
+    data class SeveralAdded(val count: Int) : Import
+
+    /** Something to know, and nothing to press. */
+    sealed interface Plain : AppMessage
+
+    data object SentenceLeftOut : Plain
+
+    data object ComputerLost : Plain
+
+    data class PlaceNotSaved(val isStorageFull: Boolean) : Plain
+
+    /** The sleep timer waited for the end of a chapter, and this book has none. */
+    data object NoChapters : Plain
+
+    data class NotOpened(val title: String) : Plain
+}
+
+/** How long it is seen. */
+val AppMessage.shownMs: Long get() = when (this) {
+    is AppMessage.Waits -> 10_000
+    is AppMessage.Import -> 8_000
+    is AppMessage.Plain -> 4_000
+}
+
+/** After how long out of sight nobody needs it any more; null: never. */
+private val AppMessage.outdatedMs: Long? get() = when (this) {
+    is AppMessage.Waits -> 2 * 60_000L
+    is AppMessage.Import, is AppMessage.PlaceNotSaved -> null
+    is AppMessage.Plain -> 60_000
+}
+
+/** The first one goes first. Messages of the same kind don't stand in line: the newest takes the place. */
+private enum class MessageKind {
+    Waits, Import,
+
+    /** A kind of its own, so that no other plain one takes its place before it was seen. */
+    PlaceNotSaved,
+    Plain,
+}
+
+private val AppMessage.kind: MessageKind get() = when (this) {
+    is AppMessage.Waits -> MessageKind.Waits
+    is AppMessage.Import -> MessageKind.Import
+    is AppMessage.PlaceNotSaved -> MessageKind.PlaceNotSaved
+    is AppMessage.Plain -> MessageKind.Plain
+}
+
+/**
+ * Which message is seen: one at a time, and its time runs only while somebody can see it. A higher one comes at once; the lower one
+ * waits and has its remaining time afterwards. Between [AppMessage.Waits] and all others stand the messages that a screen draws itself.
+ *
+ * It has no timer: after every call its owner looks at [seen] and calls [look] again after [lookAgainInMs]. Not thread-safe.
+ */
+class AppMessages(private val elapsedMs: () -> Long) {
+    private class Pending(var message: AppMessage, var unseenSinceMs: Long) {
+        var leftMs = message.shownMs
+    }
+
+    private val pending = sortedMapOf<MessageKind, Pending>()
+    private var shown: Pending? = null
+    private var isInSight = false
+    private var isHeld = false
+    private var hasScreenOwn = false
+    private var lookedAtMs = elapsedMs()
+
+    /** Null also while nobody can see it. */
+    val seen: AppMessage? get() = shown?.message
+
+    /** The book that waits for "Go back", seen or not. When it goes here, the player may forget it. */
+    val waits: AppMessage.Waits? get() = pending[MessageKind.Waits]?.message as AppMessage.Waits?
+
+    /** From the last call on; null: nothing changes by itself. */
+    val lookAgainInMs: Long? get() = pending.values.mapNotNull { if (it === shown) it.leftMs.takeUnless { isHeld } else it.outdatedInMs() }.minOrNull()
+
+    /** Time has passed. */
+    fun look() = change {}
+
+    fun post(message: AppMessage) = change {
+        val before = pending[message.kind]?.message
+        // Its book has another name now.
+        if (message is AppMessage.Waits && before is AppMessage.Waits && before.documentId == message.documentId) {
+            pending.getValue(message.kind).message = message
+        } else {
+            pending[message.kind] = Pending(message.countedWith(before), lookedAtMs)
+        }
+    }
+
+    /** The book that waited is heard again, or it is gone. */
+    fun nobodyWaits() = change { pending -= MessageKind.Waits }
+
+    /** The button of the message was pressed. */
+    fun pressed() = change { shown?.let { pending -= it.message.kind } }
+
+    /** The app is in front, not over the lock screen, and nothing covers the place of the messages. */
+    fun inSight(isInSight: Boolean) = change { this.isInSight = isInSight }
+
+    /** A finger or the focus is on the message. */
+    fun hold(isHeld: Boolean) = change { this.isHeld = isHeld }
+
+    /** The screen has a message of its own. It draws it unless [seen] is an [AppMessage.Waits]. */
+    fun screenHasOwn(hasOwn: Boolean) = change { hasScreenOwn = hasOwn }
+
+    private fun change(what: () -> Unit) {
+        val now = elapsedMs()
+        shown?.let {
+            if (!isHeld) it.leftMs -= now - lookedAtMs
+            it.unseenSinceMs = now
+        }
+        lookedAtMs = now
+        pending.values.removeAll { if (it === shown) it.leftMs <= 0 else (it.outdatedInMs() ?: 1L) <= 0 }
+        what()
+        shown = pending.values.firstOrNull()?.takeIf { isInSight && (it.message is AppMessage.Waits || !hasScreenOwn) }
+    }
+
+    private fun Pending.outdatedInMs(): Long? = message.outdatedMs?.let { it - (lookedAtMs - unseenSinceMs) }
+
+    /** "2 PDFs were added". A PDF that was there already isn't added, and says less than several that are. */
+    private fun AppMessage.countedWith(before: AppMessage?): AppMessage = when {
+        this is AppMessage.Added && before is AppMessage.Added -> AppMessage.SeveralAdded(2)
+        this is AppMessage.Added && before is AppMessage.SeveralAdded -> AppMessage.SeveralAdded(before.count + 1)
+        this is AppMessage.AlreadyThere && before is AppMessage.SeveralAdded -> before
+        else -> this
+    }
+}
