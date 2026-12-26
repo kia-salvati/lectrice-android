@@ -25,6 +25,7 @@ import app.lectrice.core.model.LibraryNotices
 import app.lectrice.core.model.LibraryRepository
 import app.lectrice.core.model.PdfInfo
 import app.lectrice.core.model.PdfSource
+import app.lectrice.core.model.OnItsWay
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackState
@@ -229,6 +230,20 @@ class LibraryViewModelTest {
         viewModel(seen)
         assertTrue(seen.all { it.continueCard == null })
         assertEquals(listOf("book-30"), seen.filter { !it.loading }.map { it.recent.firstOrNull()?.documentId }.distinct())
+    }
+
+    @Test
+    fun `there is no card for a moment while the restart still brings it back, and one if it doesn't come`() = runTest(dispatcher) {
+        library.lastSentenceId = 3
+        library.others = listOf(invented("b"))
+        for (comes in listOf(true, false)) {
+            player.value = PlaybackState(onItsWay = OnItsWay("b", plays = false, isBroughtBack = true))
+            val model = viewModel()
+            assertEquals(null to listOf(BOOK, "b"), model.uiState.value.continueCard to model.rows())
+            player.value = if (comes) played("b", PlaybackStatus.Paused) else PlaybackState()
+            advanceUntilIdle()
+            assertEquals(if (comes) null to listOf("b", BOOK) else BOOK to listOf("b"), model.uiState.value.continueCard?.documentId to model.rows())
+        }
     }
 
     @Test

@@ -1131,7 +1131,7 @@ class Media3PlaybackController(
             pageLabel = state.currentSentenceId?.let { order?.sentence(it) }?.let { Pages.printedLabel(pageLabels, it.pageIndex) },
             wasPlayed = wasPlayed,
             isWaiting = waits.isAny,
-            onItsWay = opening?.let { OnItsWay(it.documentId, it.plays) },
+            onItsWay = opening?.let { OnItsWay(it.documentId, it.plays, it.isBroughtBack) },
         )
     }
 

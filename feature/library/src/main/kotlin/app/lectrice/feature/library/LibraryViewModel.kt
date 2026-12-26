@@ -111,7 +111,7 @@ class LibraryViewModel(
             }
         }
         viewModelScope.launch {
-            playback.state.map { it.heard() }.distinctUntilChanged().collect {
+            playback.state.map { it.heard() to it.isBringingBack }.distinctUntilChanged().collect {
                 // The first page brings it along.
                 state.first { list -> !list.loading }
                 loadHeard()
@@ -188,10 +188,14 @@ class LibraryViewModel(
         return Heard(id, currentSentenceId, if (SmallPlayerWords.of(this) == SmallPlayerWords.Plays) InPlayer.Sounds else InPlayer.Silent)
     }
 
+    /** After a restart: the small player will be there in a moment, so a card would only be seen to go. */
+    private val PlaybackState.isBringingBack: Boolean get() = onItsWay?.isBroughtBack == true
+
     private fun publishList() {
-        val heard = playback.state.value.heard()
+        val playing = playback.state.value
+        val heard = playing.heard()
         val books = summaries.filter { it.id !in leaving }
-        val card = if (heard == null) books.firstOrNull { it.lastSentenceId != null } else null
+        val card = if (heard == null && !playing.isBringingBack) books.firstOrNull { it.lastSentenceId != null } else null
         val first = heard?.takeIf { it.documentId !in leaving }?.let { find(it.documentId) }?.let { row(it.copy(lastSentenceId = heard.sentenceId)).copy(inPlayer = heard.mark) }
         val onTop = card?.id ?: heard?.documentId
         val previousCard = state.value.continueCard

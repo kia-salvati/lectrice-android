@@ -655,7 +655,7 @@ internal class BooksChangeTest : PlayerTest() {
         wasPlayedLast("a")
         val order = slow("a")
         val answers = List(2) { bringBack().also { settle() } }
-        assertEquals(OnItsWay("a", plays = false), state.onItsWay)
+        assertEquals(OnItsWay("a", plays = false, isBroughtBack = true), state.onItsWay)
         order.complete(Unit)
         until("answers") { answers.all { it.isCompleted } }
         assertEquals(listOf(true, true), runBlocking { answers.map { it.await() } })
