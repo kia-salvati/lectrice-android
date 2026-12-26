@@ -20,23 +20,25 @@ subprojects {
 }
 
 /**
- * Modules whose JVM tests run Android's own code (Robolectric): screens that are laid out and drawn, and the player. Android itself comes
- * from Gradle like every other file, so its signature is checked; Robolectric would load it unchecked.
+ * Modules whose JVM tests run Android's own code (Robolectric): screens that are laid out and drawn, the player, and an Activity that is made
+ * anew. Android itself comes from Gradle like every other file, so its signature is checked; Robolectric would load it unchecked.
  */
-val testedOnAndroid = setOf(":core:designsystem", ":core:playback", ":core:work", ":feature:reader", ":feature:settings")
+val testedOnAndroid = setOf(":app", ":core:designsystem", ":core:playback", ":core:work", ":feature:reader", ":feature:settings")
 subprojects {
     if (path !in testedOnAndroid) return@subprojects
-    plugins.withId("com.android.library") {
-        val catalog = rootProject.extensions.getByType<VersionCatalogsExtension>().named("libs")
-        extensions.configure<com.android.build.api.dsl.LibraryExtension> {
-            testOptions.unitTests.isIncludeAndroidResources = true
-            // Else the newest Android that the app is compiled against, which is not the one below.
-            testOptions.targetSdk = catalog.findVersion("targetSdk").get().requiredVersion.toInt()
-        }
+    val catalog = rootProject.extensions.getByType<VersionCatalogsExtension>().named("libs")
+    fun testOnAndroid() {
+        extensions.configure<com.android.build.api.dsl.CommonExtension> { testOptions.unitTests.isIncludeAndroidResources = true }
         val android = configurations.create("androidAll") { isCanBeConsumed = false; isTransitive = false }
         dependencies.add(android.name, catalog.findLibrary("android-all").get())
         dependencies.add("testImplementation", catalog.findLibrary("robolectric").get())
         tasks.withType<Test>().configureEach { jvmArgumentProviders += AndroidForTests(files(android)) }
+    }
+    plugins.withId("com.android.application") { testOnAndroid() }
+    plugins.withId("com.android.library") {
+        // Else the newest Android that the app is compiled against, which is not the one below. The app has its own number.
+        extensions.configure<com.android.build.api.dsl.LibraryExtension> { testOptions.targetSdk = catalog.findVersion("targetSdk").get().requiredVersion.toInt() }
+        testOnAndroid()
     }
 }
 
