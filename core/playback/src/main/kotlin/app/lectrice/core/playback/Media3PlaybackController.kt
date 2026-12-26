@@ -120,7 +120,9 @@ class Media3PlaybackController(
     private val notePause = NotePause(ReadingPlayer(), SystemClock::elapsedRealtime)
     /** The same rule for a voice sample. */
     private val samplePause = NotePause(ReadingPlayer(), SystemClock::elapsedRealtime)
-    private val waits = listOf(notePause, samplePause)
+    /** And for another voice model that is put in. */
+    private val modelPause = NotePause(ReadingPlayer(), SystemClock::elapsedRealtime)
+    private val waits = listOf(notePause, samplePause, modelPause)
     private var statsJob: Job? = null
     private var controllerFuture: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
 
@@ -362,7 +364,7 @@ class Media3PlaybackController(
     /** The pause button of the lock screen, the notification, a headset or a car, also while nothing plays ([SentencePlayer]). Main thread. */
     internal fun onPausePressed() = forgetWaits()
 
-    /** Somebody decided about play and pause, or moved: nothing that made the book wait starts it again. */
+    /** Somebody decided about play and pause: nothing that made the book wait starts it again. */
     private fun forgetWaits() = waits.forEach(NotePause::forget)
 
     override fun waitForNote() = onMain { notePause.onWriting() }
@@ -423,7 +425,8 @@ class Media3PlaybackController(
     }
 
     private fun onMoved(change: PlaceChange, from: Int, to: Int) {
-        forgetWaits()
+        // Another model is only a gap in the reading, wherever that goes on.
+        (waits - modelPause).forEach(NotePause::forget)
         remember(change, from, to)
         if (!player.playWhenReady) saveNow()
         publish()
@@ -542,17 +545,16 @@ class Media3PlaybackController(
         engine.unloadSoon()
     }
 
-    /** The model changed (file 11 "Use this"): reload, keep the place, play again if it was playing. */
+    /** The model changed (file 11 "Use this"): reload, keep the place, go on if it was playing. Takes seconds while a model is being loaded. */
     fun modelChanged() = onMain {
-        val wasPlaying = player.playWhenReady
-        val current = mutable.value.currentSentenceId
-        player.pause()
+        modelPause.onWriting()
         scope.launch(Dispatchers.Main) {
             suspendRunCatching { core.call("stop_all_read_ahead") { it.stopAllReadAhead() } }
             engine.modelChanged()
             useVoice(usableVoice(loader.availableVoices()))
-            if (current != null) restartAt(current)
-            if (wasPlaying) play()
+            // Asked only now: somebody can have moved or opened another book meanwhile.
+            mutable.value.currentSentenceId?.let(::restartAt)
+            modelPause.onWritten()
         }
     }
 
