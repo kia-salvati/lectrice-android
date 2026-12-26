@@ -183,6 +183,7 @@ data class LibraryUiState(
     val incomingConfirm: IncomingConfirm? = null,
 ) {
     val isEmpty: Boolean get() = !loading && continueCard == null && recent.isEmpty() && imports.isEmpty() && !listFailed
+    val isVoiceMissing: Boolean get() = banner == LibraryBanner.VoiceNotInstalled || banner is LibraryBanner.Downloading
 }
 
 /** What the screen can ask for. */
@@ -208,6 +209,7 @@ interface LibraryActions {
     fun messageSeen()
     fun openBookSheet(documentId: String)
     fun closeBookSheet()
+    fun exportBook(documentId: String)
     fun clearBookAudio(documentId: String)
     fun askRename(documentId: String)
     fun cancelRename()

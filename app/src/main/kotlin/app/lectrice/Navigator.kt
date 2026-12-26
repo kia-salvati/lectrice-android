@@ -3,6 +3,9 @@ package app.lectrice
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.lectrice.core.model.ErrorName
+import app.lectrice.core.model.LibraryNotice
+import app.lectrice.core.model.LibraryNotices
 import app.lectrice.feature.reader.ReaderWish
 
 /** The screens we control (spec §4.5: one Activity, our own back stack). Sheets are screen state, not screens. */
@@ -28,6 +31,9 @@ sealed interface Screen {
     data class Storage(val requestedBytes: Long? = null) : Screen
 
     data object Licenses : Screen
+
+    /** The export page of any book, from the library (file 10). A reader has the same page in its sheet. */
+    data class Export(val documentId: String) : Screen
 
     /** File 24 H1 (and the pairing pages H2–H5 inside it). */
     data object ComputerHelper : Screen
@@ -75,11 +81,25 @@ class Navigator(start: List<Screen>) {
 
     fun takeWish(documentId: String): BookWish? = wish?.takeIf { it.documentId == documentId }?.also { wish = null }
 
-    /** The book was removed. A page above its reader stays: that is where it can be brought back. */
+    /** The book was removed. Another page above its reader or its export page stays: that is where it can be brought back. */
     fun closeBook(documentId: String) {
-        val reader = Screen.Reader(documentId)
-        if (top == reader) lastWasBack = true
-        stack -= reader
+        val pages = setOf(Screen.Reader(documentId), Screen.Export(documentId))
+        if (top in pages) lastWasBack = true
+        stack -= pages
+    }
+
+    /** "Listen from this file": the export page gives way to the reader of its book. Not for somebody who has left it meanwhile. */
+    fun listenFrom(page: Screen.Export) {
+        if (top != page) return
+        pop()
+        showBook(page.documentId, ReaderWish.Listen)
+    }
+
+    /** The export page has no book: the library says why. Whoever has gone on meanwhile hears of it when he comes back to the page. */
+    fun closeWithoutBook(page: Screen.Export, failure: ErrorName, notices: LibraryNotices) {
+        if (top != page) return
+        notices.post(if (failure == ErrorName.DocumentNotFound) LibraryNotice.BookGone else LibraryNotice.BookDamaged)
+        resetTo(Screen.Library)
     }
 
     fun replaceTop(screen: Screen) {

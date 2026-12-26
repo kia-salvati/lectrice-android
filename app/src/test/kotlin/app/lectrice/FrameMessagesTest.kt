@@ -79,7 +79,7 @@ class FrameMessagesTest {
 
     private fun isSeen(words: String): Boolean = compose.onAllNodes(hasText(words, substring = true)).fetchSemanticsNodes().isNotEmpty()
 
-    private val everyScreen = listOf(Screen.Library, Screen.Reader("a"), Screen.Reader("b"), Screen.Settings, Screen.ChooseModel, Screen.Download, Screen.ModelPage, Screen.Storage(), Screen.Licenses, Screen.ComputerHelper)
+    private val everyScreen = listOf(Screen.Library, Screen.Reader("a"), Screen.Reader("b"), Screen.Settings, Screen.ChooseModel, Screen.Download, Screen.ModelPage, Screen.Storage(), Screen.Export("b"), Screen.Licenses, Screen.ComputerHelper)
 
     // ===== on every screen =====
 
@@ -243,6 +243,25 @@ class FrameMessagesTest {
             then { player.waiting.value = null }
             assertTrue("$screen", isSeen("Lectrice prepares"))
         }
+    }
+
+    @Test
+    fun `the export page's own message waits behind it and has its whole time afterwards`() {
+        open()
+        show(Screen.Export("b"))
+        val own = "This audiobook can’t follow the text."
+        val isOver = { "messageShown" in app.exportAsked }
+        // Its time is counted on the screen, by Compose's clock.
+        val stays = { ms: Long -> then { compose.mainClock.advanceTimeBy(ms) } }
+        then { player.waiting.value = c }
+        then { app.export = ExportPagesForTests.all.getValue("ready-message") }
+        stays(6_000)
+        assertEquals(listOf(false, true, false), listOf(isSeen(own), isSeen("The Long Book"), isOver()))
+        then { player.waiting.value = null }
+        stays(3_000)
+        assertEquals(true to false, isSeen(own) to isOver())
+        stays(1_500)
+        assertTrue(isOver())
     }
 
     /** Else its Undo could be over before anybody saw it. */

@@ -53,7 +53,8 @@ class BottomRoomTest {
         Page("download", Screen.Download, "You can leave this screen" to "Meanwhile, open a PDF") { models = models.copy(download = AppForTests.downloading) },
         Page("ready", Screen.Download, "This phone makes speech" to "Open a PDF") { models = models.copy(ready = true, readyModel = "Fast · Kokoro 82M v1.0", slowPhone = true) },
         Page("helper", Screen.ComputerHelper),
-    ) + AppForTests.pairing.map { (name, step) -> Page("pair-$name", Screen.ComputerHelper) { helper = helper.copy(pair = step, found = AppForTests.found) } }
+    ) + AppForTests.pairing.map { (name, step) -> Page("pair-$name", Screen.ComputerHelper) { helper = helper.copy(pair = step, found = AppForTests.found) } } +
+        ExportPagesForTests.all.map { (name, state) -> Page("export-$name", Screen.Export("b")) { export = state } }
 
     private fun open(qualifiers: String, bars: Insets) {
         app.player.state.value = PlaybackState(documentId = "a", status = PlaybackStatus.Playing, wasPlayed = true, title = "A Long Invented Book about Calm Software", pageLabel = "265")

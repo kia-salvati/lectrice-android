@@ -8,11 +8,13 @@ object ScreenCodec {
     private const val SEPARATOR = ':'
     private const val READER = "Reader"
     private const val STORAGE = "Storage"
+    private const val EXPORT = "Export"
 
     fun encode(stack: List<Screen>): ArrayList<String> = stack.mapTo(ArrayList()) { screen ->
         when (screen) {
             is Screen.Reader -> "$READER$SEPARATOR${screen.documentId}"
             is Screen.Storage -> "$STORAGE$SEPARATOR${screen.requestedBytes ?: ""}"
+            is Screen.Export -> "$EXPORT$SEPARATOR${screen.documentId}"
             else -> simple.entries.first { it.value == screen }.key
         }
     }
@@ -23,6 +25,7 @@ object ScreenCodec {
         when (name) {
             READER -> argument.takeIf { it.isNotEmpty() }?.let(Screen::Reader)
             STORAGE -> Screen.Storage(argument.toLongOrNull())
+            EXPORT -> argument.takeIf { it.isNotEmpty() }?.let(Screen::Export)
             else -> simple[name]
         }
     }.withOneReader()

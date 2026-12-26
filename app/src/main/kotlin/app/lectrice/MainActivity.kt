@@ -43,7 +43,10 @@ import app.lectrice.feature.library.LibraryNavigation
 import app.lectrice.feature.library.LibraryScreen
 import app.lectrice.feature.library.LibraryViewModel
 import app.lectrice.feature.reader.AudiobookSourcePresenter
+import app.lectrice.feature.reader.ExportBook
+import app.lectrice.feature.reader.ExportClose
 import app.lectrice.feature.reader.ExportPage
+import app.lectrice.feature.reader.ExportScreen
 import app.lectrice.feature.reader.PreparePresenter
 import app.lectrice.feature.reader.ExportViewModel
 import app.lectrice.feature.reader.ReaderMessage
@@ -229,6 +232,7 @@ private fun AppScreens(screens: OpenScreens, container: AppContainer) {
             })
             Screen.ChooseModel, Screen.Download, Screen.ModelPage -> ModelRoute(screen, navigator, container)
             is Screen.Storage -> StorageRoute(screen, navigator, container, closeInsteadOfBack = false, onClose = { navigator.pop() })
+            is Screen.Export -> ExportScreenRoute(screen, navigator, container)
             Screen.Licenses -> LicensesScreen(onBack = { navigator.pop() })
             Screen.ComputerHelper -> ComputerHelperRoute(navigator, container)
         }
@@ -241,6 +245,7 @@ private fun LibraryRoute(navigator: Navigator, container: AppContainer) {
         object : LibraryNavigation {
             override fun openBook(documentId: String) = navigator.showBook(documentId, ReaderWish.Look)
             override fun listenTo(documentId: String) = navigator.showBook(documentId, ReaderWish.Listen)
+            override fun exportBook(documentId: String) = navigator.push(Screen.Export(documentId))
             override fun openSettings() = navigator.push(Screen.Settings)
             override fun openModelSetup() = navigator.push(Screen.ChooseModel)
             override fun openDownload() = navigator.push(Screen.Download)
@@ -311,21 +316,43 @@ private fun ReaderRoute(screen: Screen.Reader, screens: OpenScreens, container: 
     )
 }
 
+/** In the player's sheet of its book's reader. */
 @Composable
 private fun ExportRoute(documentId: String, navigator: Navigator, container: AppContainer, onBack: () -> Unit) {
-    val context = LocalContext.current
     val document by produceState<Document?>(null, documentId) { value = suspendRunCatching { container.library.getDocument(documentId, markOpened = false) }.getOrNull() }
-    val opened = document ?: return
-    val viewModel: ExportViewModel = viewModel(key = "export-$documentId") {
+    ExportPageOf(document ?: return, navigator, container, onBack, onClose = { onBack() })
+}
+
+/** From the library, for any book. */
+@Composable
+private fun ExportScreenRoute(screen: Screen.Export, navigator: Navigator, container: AppContainer) {
+    val viewModel: ExportBook = viewModel { ExportBook(screen.documentId, container.library, container.playback) }
+    val book by viewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(book.failure) { book.failure?.let { navigator.closeWithoutBook(screen, it, container.libraryNotices) } }
+    val onBack: () -> Unit = { navigator.pop() }
+    ExportScreen(book, onBack) { document ->
+        ExportPageOf(document, navigator, container, onBack, book = book.title, onClose = { reason ->
+            when (reason) {
+                ExportClose.ListensToFile -> navigator.listenFrom(screen)
+                ExportClose.UsesPhoneVoice -> if (navigator.top == screen) navigator.pop()
+            }
+        })
+    }
+}
+
+@Composable
+private fun ExportPageOf(document: Document, navigator: Navigator, container: AppContainer, onBack: () -> Unit, onClose: (ExportClose) -> Unit, book: String? = null) {
+    val context = LocalContext.current
+    val viewModel: ExportViewModel = viewModel(key = "export-${document.id}") {
         val files = AndroidExportFiles(context.applicationContext)
         val platform = AndroidExportPlatform(files, container.voiceSamples, container.work::onExportsChanged) { bytes -> navigator.push(Screen.Storage(bytes)) }
-        ExportViewModel(opened, container.exports, container.voiceModels, container.voices, container.playback, container.settings, platform, container.audiobooks)
+        ExportViewModel(document, container.exports, container.voiceModels, container.voices, container.playback, container.settings, platform, container.audiobooks)
     }
     LaunchedEffect(viewModel) { container.work.onExportsChanged() }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    LaunchedEffect(viewModel) { viewModel.closeRequests.collect { onBack() } }
+    LaunchedEffect(viewModel) { viewModel.closeRequests.collect(onClose) }
     val saveAs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(EXPORT_MIME)) { uri -> uri?.let { viewModel.saveAs(it.toString()) } }
-    ExportPage(state, viewModel, onBack = onBack, onSaveAs = { saveAs.launch("${opened.title}.m4b") })
+    ExportPage(state, viewModel, onBack = onBack, onSaveAs = { saveAs.launch("${document.title}.m4b") }, book = book)
 }
 
 @Composable

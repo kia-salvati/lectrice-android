@@ -50,6 +50,9 @@ interface LibraryNavigation {
 
     /** The same, and the book is to be heard. */
     fun listenTo(documentId: String)
+
+    /** To the export page of a book that needn't be open. */
+    fun exportBook(documentId: String)
     fun openSettings()
     fun openModelSetup()
     fun openDownload()
@@ -333,6 +336,11 @@ class LibraryViewModel(
     }
 
     override fun closeBookSheet() = state.update { it.copy(bookSheet = null) }
+
+    override fun exportBook(documentId: String) {
+        closeBookSheet()
+        navigation.exportBook(documentId)
+    }
 
     override fun clearBookAudio(documentId: String) {
         viewModelScope.launch {
