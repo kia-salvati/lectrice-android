@@ -55,6 +55,18 @@ value class PlaybackSpeed private constructor(val percent: Int) : Comparable<Pla
 /** File 05 §3.8. */
 enum class PlaybackStatus { Idle, VoiceMissing, Paused, Preparing, Playing, CatchingUp, Finished, VoiceFailed }
 
+/** Why the voice has stopped by itself ([PlaybackStatus.VoiceFailed]). Told until the reading goes on. */
+enum class VoiceStop {
+    /** No voice works. */
+    NoVoice,
+
+    /** Three sentences in a row couldn't be read. */
+    SentencesFailed,
+
+    /** The phone's sound output doesn't work. */
+    NoSound,
+}
+
 /** The sleep timer (file 15). */
 sealed interface SleepTimer {
     data object Off : SleepTimer
@@ -77,6 +89,7 @@ data class PlaybackState(
     /** Estimated 1× audio already made after the current sentence (core C25). */
     val readyAheadMs: Long = 0,
     val error: ErrorName? = null,
+    val voiceStop: VoiceStop? = null,
     /** Sustained real-time factor of the loaded engine (median of the last 50 sentences); null until measured. */
     val rtf: Float? = null,
     /** Counts sentences skipped after failing twice (file 09 §3.5); the reader shows a snackbar when it grows. */

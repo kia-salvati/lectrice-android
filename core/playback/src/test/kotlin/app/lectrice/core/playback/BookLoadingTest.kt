@@ -411,18 +411,18 @@ internal class BookLoadingTest : PlayerTest() {
     /** The core doesn't know the sentence any more: its order is asked for again. */
     private fun loseSentence20() {
         useVoice("a", "b")
-        speech.error = ErrorName.SentenceNotFound
+        speech.instead = { if (it.sentenceId == 20u) throw LectriceError(ErrorName.SentenceNotFound) else null }
         open("a", 20)
-        controller.play()
         library.footnotes["a"] = setOf(20)
     }
 
     @Test
     fun `an order that has changed is loaded again, and the reading goes on`() {
         loseSentence20()
+        controller.play()
         val plays = recordPlays()
         until("sentence 21") {
-            passTime()
+            passTime(20)
             sentence == 21
         }
         settle()
@@ -434,11 +434,11 @@ internal class BookLoadingTest : PlayerTest() {
     @Test
     fun `an order that is loaded again doesn't come to another book`() {
         loseSentence20()
-        settle()
         val order = gate().also { library.slow["a"] = it }
-        repeat(100) {
-            passTime()
-            shadowOf(Looper.getMainLooper()).idle()
+        controller.play()
+        until("the book is read again") {
+            passTime(20)
+            library.textsRead.get() == 1
         }
         open("b", 20)
         order.complete(Unit)

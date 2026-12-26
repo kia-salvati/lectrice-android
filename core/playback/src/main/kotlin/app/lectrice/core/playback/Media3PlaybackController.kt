@@ -17,6 +17,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import app.lectrice.core.data.EngineHost
@@ -50,6 +52,7 @@ import app.lectrice.core.model.SleepTimer
 import app.lectrice.core.model.Toc
 import app.lectrice.core.model.Voice
 import app.lectrice.core.model.VoiceRepository
+import app.lectrice.core.model.VoiceStop
 import app.lectrice.core.model.Voices
 import app.lectrice.core.model.suspendRunCatching
 import kotlinx.coroutines.CoroutineScope
@@ -127,9 +130,8 @@ class Media3PlaybackController(
     private var wasPlayed = false
     private var finished = false
     private var voiceMissing = false
-    private var voiceFailed = false
-    private var failuresInARow = 0
-    private var retriedSentence: Int? = null
+    private var voiceStop: VoiceStop? = null
+    private val failures = FailuresSoFar()
     private var reading = Reading.Stopped
     private var engineHeld = false
     /** The book is set to its audiobook but the file can't be read (file 23 §3.7): nothing plays until it's found. */
@@ -168,7 +170,7 @@ class Media3PlaybackController(
             .build()
         val attributes = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build()
         return ExoPlayer.Builder(context)
-            .setMediaSourceFactory(ProgressiveMediaSource.Factory(SentenceDataSource.Factory { sentenceAudio }))
+            .setMediaSourceFactory(ProgressiveMediaSource.Factory(SentenceDataSource.Factory { sentenceAudio }).setLoadErrorHandlingPolicy(LoaderAttempts()))
             .setAudioAttributes(attributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
@@ -178,6 +180,14 @@ class Media3PlaybackController(
                 it.addListener(listener)
                 it.addListener(ReadingWatch(it, ::onReading))
             }
+    }
+
+    /**
+     * Whether speech that wasn't made is asked for again is up to [PlaybackErrorPolicy]. Left alone, the loader would ask three more times before
+     * each of its answers, seconds apart. A file is tried again, as it costs next to nothing.
+     */
+    private inner class LoaderAttempts : DefaultLoadErrorHandlingPolicy() {
+        override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long = if (fromFile()) super.getRetryDelayMsFor(loadErrorInfo) else C.TIME_UNSET
     }
 
     // ---- PlaybackController -------------------------------------------------------------------------------------
@@ -381,8 +391,8 @@ class Media3PlaybackController(
         if (loaded != null) suspendRunCatching { core.call("stop_read_ahead") { it.stopReadAhead(heard.id) } }
         endIfReplaced()
         if (loaded == null) {
-            // After an error there is nothing to go on with.
-            if (player.playbackState == Player.STATE_IDLE) pauseNow()
+            // After an error the player has stopped. What is there may be readable after this sentence, and else the reading stops with a word about it.
+            if (player.playWhenReady) player.prepare()
             return
         }
         // It can have another name by now.
@@ -453,8 +463,9 @@ class Media3PlaybackController(
         fileSpeedPercent = loaded.fileSpeedPercent
         if (isAnotherBook || loaded.source != mutable.value.source) {
             voiceMissing = false
-            voiceFailed = false
+            voiceStop = null
         }
+        if (next != null) failures.forget()
         if (isAnotherBook) {
             wasPlayed = next?.isGoingBack == true || next?.isBroughtBack == true
             memory.openBook(place?.heardAtMs)
@@ -499,7 +510,7 @@ class Media3PlaybackController(
         }
         if (replaced !== audio) end(replaced)
         if (isAnotherBook || isNewText) keepSleepTimer(opened)
-        if (plays && !(readsOn && player.playWhenReady)) play() else publish()
+        if (plays && !(readsOn && player.playWhenReady)) startReading() else publish()
     }
 
     /** The timer goes on with the next book or text, and the end of the chapter is the one of its chapter. */
@@ -531,9 +542,14 @@ class Media3PlaybackController(
     override fun setAudioSource(source: AudioSource) = onMain { document?.let { setAudioSource(it.id, source) } }
 
     override fun play() = onMain {
-        if (!prepareToPlay()) {
+        failures.forget()
+        startReading()
+    }
+
+    private fun startReading() {
+        if (!getReady()) {
             player.playWhenReady = false
-            return@onMain
+            return
         }
         startService()
         // Told again, the player asks Android for the sound again. During a call the answer is "later", which it takes for a yes.
@@ -546,6 +562,11 @@ class Media3PlaybackController(
      * headset and a car. False: there is nothing to play with, and the state says why. Main thread.
      */
     internal fun prepareToPlay(): Boolean {
+        failures.forget()
+        return getReady()
+    }
+
+    private fun getReady(): Boolean {
         val built = order ?: return false
         waits.forget()
         if (audiobookMissing) {
@@ -558,8 +579,7 @@ class Media3PlaybackController(
             return false
         }
         voiceMissing = false
-        voiceFailed = false
-        failuresInARow = 0
+        voiceStop = null
         if (finished) built.sentenceIds.firstOrNull()?.let(::goTo) else stepBackAfterPause()
         startingUp = true
         if (player.playbackState == Player.STATE_IDLE) player.prepare()
@@ -673,6 +693,7 @@ class Media3PlaybackController(
 
     private fun onMoved(change: PlaceChange, from: Int, to: Int) {
         waits.forget()
+        if (change != PlaceChange.Heard) failures.forget()
         remember(change, from, to)
         if (!player.playWhenReady) saveNow()
         publish()
@@ -791,7 +812,7 @@ class Media3PlaybackController(
         sentenceAudio = generated
         audiobookMissing = false
         voiceMissing = false
-        voiceFailed = false
+        voiceStop = null
         wasPlayed = false
         readAhead.onBook(null)
         mutable.value = asPlayed(PlaybackState(sleep = mutable.value.sleep))
@@ -921,9 +942,11 @@ class Media3PlaybackController(
             val built = order ?: return
             val from = mutable.value.currentSentenceId
             mutable.update { it.copy(currentSentenceId = id, readyAheadMs = readyAheadMs()) }
-            retriedSentence = null
             if (from != null && from != id) when (reason) {
-                Player.MEDIA_ITEM_TRANSITION_REASON_AUTO -> remember(PlaceChange.Heard, from, id)
+                Player.MEDIA_ITEM_TRANSITION_REASON_AUTO -> {
+                    failures.endRow()
+                    remember(PlaceChange.Heard, from, id)
+                }
                 // The lock screen's, a headset's or a car's next and previous go straight to the player.
                 Player.MEDIA_ITEM_TRANSITION_REASON_SEEK -> {
                     finished = false
@@ -947,17 +970,10 @@ class Media3PlaybackController(
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             when (playbackState) {
-                Player.STATE_READY -> {
-                    startingUp = false
-                    failuresInARow = 0
-                }
+                Player.STATE_READY -> startingUp = false
                 Player.STATE_ENDED -> {
                     val built = order
-                    if (built != null && mutable.value.currentSentenceId == built.lastSentenceId) {
-                        finished = true
-                        player.playWhenReady = false
-                        saveNow()
-                    }
+                    if (built != null && mutable.value.currentSentenceId == built.lastSentenceId) finish()
                 }
             }
             publish()
@@ -997,6 +1013,13 @@ class Media3PlaybackController(
         override fun onPlayerError(error: PlaybackException) = handleError(error)
     }
 
+    /** The end of the book. */
+    private fun finish() {
+        finished = true
+        player.playWhenReady = false
+        saveNow()
+    }
+
     private fun onReading(now: Reading) {
         reading = now
         readAhead.onReading(now)
@@ -1020,52 +1043,75 @@ class Media3PlaybackController(
             if (player.playWhenReady) player.prepare()
             return
         }
-        val name = failed?.error?.name ?: ErrorName.Internal
         val current = mutable.value.currentSentenceId
-        Log.w(SCOPE, "player error ${name.name} sentence=$current fromFile=${fromFile()}")
-        val action = PlaybackErrorPolicy.decide(name, fromFile(), retried = retriedSentence == current, failuresInARow)
-        when (action) {
-            PlaybackErrorPolicy.Action.AudiobookMissing -> {
-                audiobookMissing = true
+        Log.w(SCOPE, "player error ${error.errorCodeName} ${failed?.error?.name} sentence=$current fromFile=${fromFile()} plays=${player.playWhenReady}")
+        val failure = failureOf(error)
+        // Nothing of it was heard, but while the player waits for a sentence it makes a position up, and would begin there.
+        if (failure != SentenceFailure.SoundOutputFailed) player.seekTo(player.currentMediaItemIndex, 0)
+        // Nobody listens, and Play asks for the sentence again.
+        if (!player.playWhenReady) return publish()
+        when (val answer = failures.answer(current, failure, fromFile())) {
+            is PlaybackErrorPolicy.Answer.Try -> cure(answer.cure)
+            PlaybackErrorPolicy.Answer.LeaveOut -> leaveOut()
+            is PlaybackErrorPolicy.Answer.Stop -> {
+                voiceStop = answer.why
                 player.playWhenReady = false
-                mutable.update { it.copy(audiobookMissing = true) }
             }
-            PlaybackErrorPolicy.Action.VoiceMissing -> {
+            PlaybackErrorPolicy.Answer.VoiceMissing -> {
                 voiceMissing = true
                 player.playWhenReady = false
             }
-            PlaybackErrorPolicy.Action.VoiceFailed -> {
-                if (name != ErrorName.SpeechEngineUnavailable) countSkip()
-                voiceFailed = true
+            PlaybackErrorPolicy.Answer.AudiobookMissing -> {
+                audiobookMissing = true
                 player.playWhenReady = false
-            }
-            PlaybackErrorPolicy.Action.ReloadOrder -> {
-                isTextOld = true
-                startChange()
-            }
-            PlaybackErrorPolicy.Action.DefaultVoice -> {
-                useVoice(Voices.DEFAULT_VOICE_ID)
-                player.prepare()
-                return
-            }
-            PlaybackErrorPolicy.Action.Retry -> {
-                retriedSentence = current
-                player.prepare()
-                return
-            }
-            PlaybackErrorPolicy.Action.Skip -> {
-                countSkip()
-                mutableNotices.tryEmit(PlaybackNotice.SentenceLeftOut)
-                step(1)
-                player.prepare()
+                mutable.update { it.copy(audiobookMissing = true) }
             }
         }
         publish()
     }
 
-    private fun countSkip() {
-        failuresInARow++
+    private fun failureOf(error: PlaybackException): SentenceFailure {
+        val cause = error.cause
+        return when {
+            error.errorCode in SOUND_OUTPUT_ERRORS -> SentenceFailure.SoundOutputFailed
+            cause is SpeechIOException -> SentenceFailure.OfCore(cause.error.name)
+            else -> SentenceFailure.AudioPlaybackFailed
+        }
+    }
+
+    private fun cure(cure: PlaybackErrorPolicy.Cure) {
+        when (cure) {
+            PlaybackErrorPolicy.Cure.TryAgain -> player.prepare()
+            PlaybackErrorPolicy.Cure.ReadBookAgain -> {
+                isTextOld = true
+                startChange()
+            }
+            PlaybackErrorPolicy.Cure.DefaultVoice -> {
+                useVoice(Voices.DEFAULT_VOICE_ID)
+                player.prepare()
+            }
+        }
+    }
+
+    /** The reading goes on as if the sentence had been heard to its end. */
+    private fun leaveOut() {
+        val current = mutable.value.currentSentenceId ?: return
         mutable.update { it.copy(skippedCount = it.skippedCount + 1) }
+        mutableNotices.tryEmit(PlaybackNotice.SentenceLeftOut)
+        val next = order?.stepFrom(current, 1)
+        val isTimeToSleep = player.pauseAtEndOfMediaItems
+        if (isTimeToSleep) {
+            player.playWhenReady = false
+            sleepStopped()
+        }
+        when {
+            next == null -> finish()
+            !isTimeToSleep -> {
+                goTo(next)
+                onMoved(PlaceChange.Heard, current, next)
+                player.prepare()
+            }
+        }
     }
 
     private fun publish() = mutable.update(::asPlayed)
@@ -1075,7 +1121,7 @@ class Media3PlaybackController(
         val status = when {
             document == null -> PlaybackStatus.Idle
             voiceMissing -> PlaybackStatus.VoiceMissing
-            voiceFailed -> PlaybackStatus.VoiceFailed
+            voiceStop != null -> PlaybackStatus.VoiceFailed
             finished -> PlaybackStatus.Finished
             !player.playWhenReady -> PlaybackStatus.Paused
             player.playbackState == Player.STATE_READY -> PlaybackStatus.Playing
@@ -1086,7 +1132,8 @@ class Media3PlaybackController(
         return state.copy(
             status = status,
             readyAheadMs = readyAheadMs(),
-            error = if (voiceFailed) ErrorName.SpeechEngineUnavailable else null,
+            error = if (voiceStop == VoiceStop.NoVoice) ErrorName.SpeechEngineUnavailable else null,
+            voiceStop = voiceStop,
             isInterrupted = isInterrupted,
             title = document?.title,
             pageLabel = state.currentSentenceId?.let { order?.sentence(it) }?.let { Pages.printedLabel(pageLabels, it.pageIndex) },
@@ -1199,6 +1246,10 @@ class Media3PlaybackController(
         const val STATS_INTERVAL_MS = 30_000L
         const val TITLE_MAX = 120
         const val NOTICES_KEPT = 8
+        val SOUND_OUTPUT_ERRORS = setOf(
+            PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED, PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED,
+            PlaybackException.ERROR_CODE_AUDIO_TRACK_OFFLOAD_INIT_FAILED, PlaybackException.ERROR_CODE_AUDIO_TRACK_OFFLOAD_WRITE_FAILED,
+        )
         val WHITESPACE = Regex("\\s+")
     }
 }

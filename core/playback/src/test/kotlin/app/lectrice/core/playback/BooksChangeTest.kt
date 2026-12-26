@@ -577,12 +577,19 @@ internal class BooksChangeTest : PlayerTest() {
     @Test
     fun `the player finds out by itself that the text is another one`() {
         useVoice("a")
-        speech.error = ErrorName.SentenceNotFound
-        listenTo("a", 20)
-        arrive()
+        val answer = gate()
+        speech.instead = { asked ->
+            if (asked.sentenceId == 20u) {
+                runBlocking { answer.await() }
+                throw LectriceError(ErrorName.SentenceNotFound)
+            }
+            null
+        }
+        play("a", 20)
         makeAnew("a", from = 4, placeAt = 25)
+        answer.complete(Unit)
         until("the new place") {
-            passTime(100)
+            passTime(20)
             sentence == 25
         }
         assertEquals("Sentence 20.", player.mediaMetadata.title.toString())

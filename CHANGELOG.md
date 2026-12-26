@@ -22,6 +22,11 @@ minor version can change saved data. The cleaning of PDFs is made in the shared 
 - When you open one book right after another, the last one is always the one that is played.
 - Importing a voice from a file no longer takes the buttons away from another voice whose download is paused.
 - The file of an audiobook is closed when you open another book or go back to the phone's own voice.
+- When the phone's sound output doesn't work, the reading stops and says so. It left out one sentence after another.
+- A sentence that can't be read is asked for twice, not eight times, so the silence before the next one is shorter. If it is the last one before the sleep timer, the timer stops there.
+- "Try again" on the banner starts the reading again. It only loaded the voice.
+- When the voice has stopped, the buttons in the Listen view and in the player's sheet still work.
+- While the reading is paused, a sentence that can't be made no longer moves your place in the book.
 - With OpenDyslexic the lines were further apart than meant.
 
 ## [0.2.1] - 2026-12-25

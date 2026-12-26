@@ -236,6 +236,9 @@ internal class FakeSpeech(context: Context) : CoreEngine, SentenceSpeech {
     /** What happens while the core is asked something, on the thread that asks. */
     @Volatile var onCall: () -> Unit = {}
 
+    /** Asked for each sentence: the clip that comes instead of its own, or an error of the core. */
+    @Volatile var instead: (SpeakArgs) -> ByteArray? = { null }
+
     /** Each sentence is silence, as long as its model takes for it ([sentenceMs]). */
     @Volatile var speaks = false
 
@@ -298,6 +301,7 @@ internal class FakeSpeech(context: Context) : CoreEngine, SentenceSpeech {
 
     override fun speak(args: SpeakArgs): SpokenAudio {
         onCall()
+        val instead = instead(args)
         if (!speaks) throw LectriceError(error)
         val engine = synchronized(making) { loaded?.also(making::add) } ?: throw LectriceError(ErrorName.SpeechEngineUnavailable)
         try {
@@ -308,7 +312,7 @@ internal class FakeSpeech(context: Context) : CoreEngine, SentenceSpeech {
         } finally {
             synchronized(making) { making -= engine }
         }
-        return SpokenAudio(silence(engine.model.sentenceMs), durationMs = engine.model.sentenceMs.toUInt(), readyAheadMs = 0u)
+        return SpokenAudio(instead ?: silence(engine.model.sentenceMs), durationMs = engine.model.sentenceMs.toUInt(), readyAheadMs = 0u)
     }
 
     /** Nobody can interrupt it, like a call of the core. */

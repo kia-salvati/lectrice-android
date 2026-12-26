@@ -92,6 +92,7 @@ internal abstract class PlayerTest {
     /** The speech of these books is made, by a voice that is installed. */
     protected fun useVoice(vararg ids: String) {
         speech.install()
+        speech.speaks = true
         ids.forEach { settings.sources[it] = AudioSource.Generated }
     }
 

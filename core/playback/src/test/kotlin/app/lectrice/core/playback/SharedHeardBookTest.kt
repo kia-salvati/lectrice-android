@@ -4,19 +4,12 @@ import app.lectrice.core.model.PlaybackStatus
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import java.io.File
 
 /** The player does what the rule says, for each case that the web page runs, too. */
 internal class SharedHeardBookTest : PlayerTest() {
-    private val cases = run {
-        val folder = checkNotNull(System.getProperty("lectrice.sharedCases")) { "run through Gradle, which knows where the core's shared-cases are" }
-        val all = JSONObject(File(folder, "heard-book.json").readText()).getJSONArray("cases")
-        List(all.length(), all::getJSONObject)
-    }
-
     @Test
     fun `which book is heard, and which one waits`() {
-        for (case in cases) {
+        for (case in sharedCases("heard-book.json").cases()) {
             controller.stop()
             controller.forgetWaiting()
             settle()
