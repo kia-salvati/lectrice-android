@@ -25,10 +25,15 @@ class NotePause(private val player: PausingPlayer, private val elapsedMs: () -> 
     /** When the app went out of sight, or a call ended since. Null while it is seen. */
     private var hiddenAtMs: Long? = null
 
+    /** Reading is paused now and goes on by itself. */
+    val isWaiting: Boolean get() = wait != Wait.None
+
     /** The cursor is in the field, also again. */
     fun onWriting() {
-        if (player.isPlaying) player.pause() else if (wait == Wait.None) return
+        if (!player.isPlaying && !isWaiting) return
+        // Before the pause: who hears of that can ask why.
         wait = Wait.Writing
+        if (player.isPlaying) player.pause()
     }
 
     fun onWritten() {

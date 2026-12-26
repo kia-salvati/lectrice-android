@@ -27,7 +27,6 @@ import app.lectrice.core.model.AudiobookRepository
 import app.lectrice.core.model.Document
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LibraryRepository
-import app.lectrice.core.model.NotePause
 import app.lectrice.core.model.PausingPlayer
 import app.lectrice.core.model.PlaceChange
 import app.lectrice.core.model.PlaceLabels
@@ -117,12 +116,7 @@ class Media3PlaybackController(
     private var audiobookMissing = false
     private var fileSpeedPercent = PERCENT
     private val sleep = SleepWatch(SentenceAtPlayer(), scope + Dispatchers.Main, SystemClock::elapsedRealtime) { timer -> mutable.update { it.copy(sleep = timer) } }
-    private val notePause = NotePause(ReadingPlayer(), SystemClock::elapsedRealtime)
-    /** The same rule for a voice sample. */
-    private val samplePause = NotePause(ReadingPlayer(), SystemClock::elapsedRealtime)
-    /** And for another voice model that is put in. */
-    private val modelPause = NotePause(ReadingPlayer(), SystemClock::elapsedRealtime)
-    private val waits = listOf(notePause, samplePause, modelPause)
+    private val waits = Waits(ReadingPlayer(), SystemClock::elapsedRealtime)
     private var statsJob: Job? = null
     private var controllerFuture: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
 
@@ -168,7 +162,7 @@ class Media3PlaybackController(
     override fun open(document: Document, sentenceId: Int?, play: Boolean) = onMain {
         val heard = this.document
         if (heard != null && heard.id != document.id && !play) {
-            forgetWaits()
+            waits.forget()
             pauseNow()
         }
         startOpening(document, sentenceId, play)
@@ -222,7 +216,7 @@ class Media3PlaybackController(
         val isAnotherBook = document?.id != opened.id
         if (isAnotherBook) {
             change?.cancel()
-            forgetWaits()
+            waits.forget()
             saveNow()
             sleep.set(SleepTimer.Off)
         }
@@ -318,7 +312,7 @@ class Media3PlaybackController(
      */
     internal fun prepareToPlay(): Boolean {
         val built = order ?: return false
-        forgetWaits()
+        waits.forget()
         if (audiobookMissing) {
             publish()
             return false
@@ -351,7 +345,7 @@ class Media3PlaybackController(
     }
 
     override fun pause() = onMain {
-        forgetWaits()
+        waits.forget()
         pauseNow()
     }
 
@@ -362,20 +356,17 @@ class Media3PlaybackController(
     }
 
     /** The pause button of the lock screen, the notification, a headset or a car, also while nothing plays ([SentencePlayer]). Main thread. */
-    internal fun onPausePressed() = forgetWaits()
+    internal fun onPausePressed() = waits.forget()
 
-    /** Somebody decided about play and pause: nothing that made the book wait starts it again. */
-    private fun forgetWaits() = waits.forEach(NotePause::forget)
+    override fun waitForNote() = onMain(waits::forNote)
 
-    override fun waitForNote() = onMain { notePause.onWriting() }
+    override fun goOnAfterNote() = onMain(waits::noteWritten)
 
-    override fun goOnAfterNote() = onMain { notePause.onWritten() }
+    override fun noteOutOfSight() = onMain(waits::noteOutOfSight)
 
-    override fun noteOutOfSight() = onMain { notePause.onOutOfSight() }
+    override fun noteInSight() = onMain(waits::noteInSight)
 
-    override fun noteInSight() = onMain { notePause.onInSight() }
-
-    override fun forgetNote() = onMain { notePause.forget() }
+    override fun forgetNote() = onMain(waits::forgetNote)
 
     /** Waiting for a note is an ordinary pause: the sleep timer stands still, and a long one steps back. */
     private inner class ReadingPlayer : PausingPlayer {
@@ -425,8 +416,7 @@ class Media3PlaybackController(
     }
 
     private fun onMoved(change: PlaceChange, from: Int, to: Int) {
-        // Another model is only a gap in the reading, wherever that goes on.
-        (waits - modelPause).forEach(NotePause::forget)
+        waits.onMoved()
         remember(change, from, to)
         if (!player.playWhenReady) saveNow()
         publish()
@@ -491,12 +481,12 @@ class Media3PlaybackController(
     }
 
     override fun waitForSample() = onMain {
-        samplePause.onWriting()
+        waits.forSample()
         // Play after it goes on where the book was.
         memory.onSoundChanged()
     }
 
-    override fun goOnAfterSample() = onMain { samplePause.onWritten() }
+    override fun goOnAfterSample() = onMain(waits::sampleEnded)
 
     override suspend fun awaitPlay() {
         state.first { it.isPlaying }
@@ -511,7 +501,7 @@ class Media3PlaybackController(
     }
 
     override fun stop() = onMain {
-        forgetWaits()
+        waits.forget()
         saveNow()
         // Before the player's own stop, which leaves the wish to play: the next book would look as if it was playing.
         player.playWhenReady = false
@@ -536,7 +526,7 @@ class Media3PlaybackController(
      * chapter that is prepared) holds the engine itself and goes on. Main thread.
      */
     internal fun onSwipedAway() {
-        forgetWaits()
+        waits.forget()
         pauseNow()
         player.stop()
         sentenceAudio.rest()
@@ -547,14 +537,14 @@ class Media3PlaybackController(
 
     /** The model changed (file 11 "Use this"): reload, keep the place, go on if it was playing. Takes seconds while a model is being loaded. */
     fun modelChanged() = onMain {
-        modelPause.onWriting()
+        waits.forModel()
         scope.launch(Dispatchers.Main) {
             suspendRunCatching { core.call("stop_all_read_ahead") { it.stopAllReadAhead() } }
             engine.modelChanged()
             useVoice(usableVoice(loader.availableVoices()))
             // Asked only now: somebody can have moved or opened another book meanwhile.
             mutable.value.currentSentenceId?.let(::restartAt)
-            modelPause.onWritten()
+            waits.modelThere()
         }
     }
 
@@ -683,7 +673,7 @@ class Media3PlaybackController(
                 when (reason) {
                     Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM -> sleepStopped()
                     // Another app has the sound now, or the headset was pulled out. It is told in a pause, too.
-                    Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> forgetWaits()
+                    Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> waits.forget()
                 }
             }
             publish()
@@ -692,9 +682,9 @@ class Media3PlaybackController(
         /** A phone call begins, or it is over and the player goes on by itself. */
         override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
             publish()
-            if (playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS) waits.forEach(NotePause::onSoundAway)
+            if (playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS) waits.onSoundAway()
             if (playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) return
-            if (player.playWhenReady) stepBackAfterPause() else waits.forEach(NotePause::onSoundBack)
+            if (player.playWhenReady) stepBackAfterPause() else waits.onSoundBack()
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {

@@ -56,6 +56,52 @@ internal class ModelChangeTest : PlayerTest() {
         assertTrue(player.playWhenReady)
     }
 
+    private val others = listOf(controller::waitForNote to controller::goOnAfterNote, controller::waitForSample to controller::goOnAfterSample)
+
+    @Test
+    fun `a note or a sample that begins meanwhile holds the reading, too`() {
+        open("a", 10)
+        for ((begins, ends) in others) {
+            controller.play()
+            val model = changeModel()
+            begins()
+            model.complete(Unit)
+            settle()
+            assertFalse("into it", player.playWhenReady)
+            ends()
+            assertTrue(player.playWhenReady)
+        }
+    }
+
+    @Test
+    fun `whichever ends first, the reading goes on after the other one`() {
+        open("a", 10)
+        for ((begins, ends) in others) {
+            controller.play()
+            begins()
+            val model = changeModel()
+            ends()
+            assertFalse("the model isn't there", player.playWhenReady)
+            model.complete(Unit)
+            settle()
+            assertTrue(player.playWhenReady)
+        }
+    }
+
+    @Test
+    fun `it doesn't start what a note has ended for good`() {
+        open("a", 10)
+        for (decide in listOf(controller::next, controller::forgetNote)) {
+            controller.play()
+            controller.waitForNote()
+            val model = changeModel()
+            decide()
+            model.complete(Unit)
+            settle()
+            assertFalse(player.playWhenReady)
+        }
+    }
+
     @Test
     fun `it changes nothing about a book that was opened meanwhile`() {
         open("a", 10)
