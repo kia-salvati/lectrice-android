@@ -22,8 +22,17 @@ class SpeechParams {
     @Volatile var rate: Float = 1f
     @Volatile var readAloud: ReadAloud = ReadAloud()
 
-    /** Updated with every clip: estimated 1× audio already made after it (core C25). */
-    @Volatile var readyAheadMs: Long = 0
+    /** Of the clip that came last, which can still be one of the book before. */
+    @Volatile private var ready: ReadyAhead? = null
+
+    private class ReadyAhead(val documentId: String, val ms: Long)
+
+    fun onClip(documentId: String, readyAheadMs: Long) {
+        ready = ReadyAhead(documentId, readyAheadMs)
+    }
+
+    /** Estimated 1× audio already made after the newest clip (core C25). */
+    fun readyAheadMs(documentId: String): Long = ready?.takeIf { it.documentId == documentId }?.ms ?: 0
 }
 
 /** The current book's audiobook file and where each sentence is in it. */
@@ -44,8 +53,8 @@ object SentenceUri {
     }
 }
 
-/** The core's error, carried through ExoPlayer's `IOException` path to the controller's `onPlayerError`. */
-class SpeechIOException(val error: LectriceError) : IOException(error.name.name)
+/** The core's error about a sentence of this book, carried through ExoPlayer's `IOException` path to the controller's `onPlayerError`. */
+class SpeechIOException(val documentId: String, val error: LectriceError) : IOException(error.name.name)
 
 /** Where a sentence's audio comes from, chosen when a book loads. [audio] blocks on ExoPlayer's loader thread. */
 sealed interface SentenceAudioSource {
@@ -63,16 +72,16 @@ sealed interface SentenceAudioSource {
 class GeneratedSpeech(private val core: RustCore, private val engine: EngineHost, private val params: SpeechParams, private val readAhead: ReadAheadController) : SentenceAudioSource {
     override fun audio(documentId: String, sentenceId: Int): ByteArray {
         if (engine.ensureLoadedBlocking() == null) {
-            throw SpeechIOException(LectriceError(if (engine.activeModel() == null) ErrorName.ModelMissing else ErrorName.SpeechEngineUnavailable))
+            throw SpeechIOException(documentId, LectriceError(if (engine.activeModel() == null) ErrorName.ModelMissing else ErrorName.SpeechEngineUnavailable))
         }
         val spoken = try {
             readAhead.speak(documentId) { planAhead ->
                 core.blocking("speak_sentence") { it.speakSentence(SpeakArgs(documentId, sentenceId.toUInt(), params.voiceId, params.rate, params.readAloud.toRecord(), planAhead)) }
             }
         } catch (error: LectriceError) {
-            throw SpeechIOException(error)
+            throw SpeechIOException(documentId, error)
         }
-        params.readyAheadMs = spoken.readyAheadMs.toLong()
+        params.onClip(documentId, spoken.readyAheadMs.toLong())
         return spoken.wav
     }
 }
@@ -80,11 +89,11 @@ class GeneratedSpeech(private val core: RustCore, private val engine: EngineHost
 /** The book's audiobook file: each sentence is its slice of the file; no engine, nothing cached. */
 class AudiobookSlices(val playback: AudiobookPlayback, private val slicer: SliceReader) : SentenceAudioSource {
     override fun audio(documentId: String, sentenceId: Int): ByteArray {
-        val slice = playback.slices[sentenceId]?.takeIf { documentId == playback.documentId } ?: throw SpeechIOException(LectriceError(ErrorName.SentenceNotFound))
+        val slice = playback.slices[sentenceId]?.takeIf { documentId == playback.documentId } ?: throw SpeechIOException(documentId, LectriceError(ErrorName.SentenceNotFound))
         return try {
             slicer.slice(playback.uri, slice.startMs, slice.endMs)
         } catch (error: LectriceError) {
-            throw SpeechIOException(error)
+            throw SpeechIOException(documentId, error)
         }
     }
 
