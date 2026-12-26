@@ -5,6 +5,7 @@ import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,13 +89,20 @@ internal class LineKeeper(private val listState: LazyListState, private val layo
 @Composable
 internal fun rememberShownShape(wanted: TextShape, keeper: LineKeeper, line: () -> KeptLine?, onShown: () -> Unit): TextShape {
     var shown by remember { mutableStateOf(wanted) }
+    val kept = remember { arrayOfNulls<KeptLine>(1) }
     val currentLine by rememberUpdatedState(line)
     val currentOnShown by rememberUpdatedState(onShown)
     LaunchedEffect(wanted) {
         if (wanted == shown) return@LaunchedEffect
-        if (keeper.stop()) currentLine()?.let(keeper::hold)
+        kept[0] = if (keeper.stop()) currentLine() else null
         shown = wanted
         currentOnShown()
+    }
+    // Held only now that the new text is composed. Until then a touch, a screen reader or Android itself can have the old one laid out
+    // once more, and that would use the line up.
+    SideEffect {
+        kept[0]?.let(keeper::hold)
+        kept[0] = null
     }
     return shown
 }

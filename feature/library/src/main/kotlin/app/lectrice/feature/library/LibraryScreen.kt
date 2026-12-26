@@ -89,12 +89,12 @@ import app.lectrice.core.designsystem.PlaceholderBlock
 import app.lectrice.core.designsystem.PlayButton
 import app.lectrice.core.designsystem.PrimaryButton
 import app.lectrice.core.designsystem.ProgressBarSmall
+import app.lectrice.core.designsystem.SaysOwnMessage
 import app.lectrice.core.designsystem.SheetBottomSpacer
 import app.lectrice.core.designsystem.StatusLine
 import app.lectrice.core.designsystem.StatusBarScrim
 import app.lectrice.core.designsystem.Text
 import app.lectrice.core.designsystem.UsesScreen
-import app.lectrice.core.designsystem.canSayOwnMessage
 import app.lectrice.core.model.BookNames
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.Sizes
@@ -129,9 +129,8 @@ fun LibraryScreen(state: LibraryUiState, actions: LibraryActions, onPickPdf: () 
             )
         }
         OpenPdfButton({ importMenuOpen = !importMenuOpen }, Modifier.align(Alignment.BottomEnd))
-        val canSayOwn = canSayOwnMessage(state.snackbar != null)
-        state.snackbar?.takeIf { canSayOwn }?.let { LibrarySnackbarHost(it, actions, Modifier.align(Alignment.BottomCenter)) }
-        state.bookSheet?.let { BookSheet(it, actions) }
+        state.snackbar?.let { LibrarySnackbarHost(it, actions, Modifier.align(Alignment.BottomCenter)) }
+        state.bookSheet?.let { BookSheet(it, canExport = !state.isVoiceMissing, actions) }
         state.rename?.let { RenameDialog(it, actions) }
         state.removeConfirm?.let { RemoveDialog(it, stopsVoice = it.documentId == state.listenedToId, actions) }
         state.incomingConfirm?.let { IncomingDialog(it, actions) } ?: FileMessages(state, actions, onPickPdf)
@@ -482,6 +481,7 @@ private fun ImportMenu(onPdf: () -> Unit, onAudiobook: () -> Unit, modifier: Mod
 
 @Composable
 private fun LibrarySnackbarHost(snackbar: LibrarySnackbar, actions: LibraryActions, modifier: Modifier) {
+    SaysOwnMessage()
     LaunchedEffect(snackbar) {
         delay(if (snackbar is LibrarySnackbar.Removed) UNDO_MS else SNACK_MS)
         actions.snackbarDismissed()
@@ -582,7 +582,7 @@ private fun importErrorText(error: ImportError): String = when (error.name) {
 
 /** L7: the long-press sheet (file 21 §2). Also drawn by the Storage screen with its own actions. */
 @Composable
-private fun BookSheet(sheet: BookSheet, actions: LibraryActions) {
+private fun BookSheet(sheet: BookSheet, canExport: Boolean, actions: LibraryActions) {
     val c = LectriceTheme.colors
     val meta = when {
         sheet.libraryBytes == null -> stringResource(R.string.book_sheet_meta_loading)
@@ -598,6 +598,15 @@ private fun BookSheet(sheet: BookSheet, actions: LibraryActions) {
             }
         }
         Divider(inset = 0.dp)
+        // The same line as in the player's sheet of the reader.
+        ListRow(
+            stringResource(R.string.book_sheet_export),
+            subtitle = stringResource(if (canExport) R.string.book_sheet_export_sub else R.string.book_sheet_export_needs_voice),
+            leadingIcon = LectriceIcons.Download,
+            titleColor = if (canExport) c.fg else c.fg2,
+            minHeight = 56.dp,
+            onClick = if (canExport) ({ actions.exportBook(sheet.documentId) }) else null,
+        )
         ListRow(stringResource(R.string.book_sheet_rename), leadingIcon = LectriceIcons.Edit, minHeight = 56.dp, onClick = { actions.askRename(sheet.documentId) })
         if (sheet.audioBytes == null || sheet.audioBytes > 0) {
             val clear = sheet.audioBytes?.let { stringResource(R.string.book_sheet_clear_size, Sizes.format(it)) } ?: stringResource(R.string.book_sheet_clear)

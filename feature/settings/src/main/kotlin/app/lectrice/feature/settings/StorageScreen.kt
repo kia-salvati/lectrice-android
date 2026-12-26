@@ -53,11 +53,11 @@ import app.lectrice.core.designsystem.LinearProgress
 import app.lectrice.core.designsystem.ListRow
 import app.lectrice.core.designsystem.LocalBottomRoom
 import app.lectrice.core.designsystem.PageEnd
+import app.lectrice.core.designsystem.SaysOwnMessage
 import app.lectrice.core.designsystem.SectionHeader
 import app.lectrice.core.designsystem.SheetBottomSpacer
 import app.lectrice.core.designsystem.StatusBarScrim
 import app.lectrice.core.designsystem.Text
-import app.lectrice.core.designsystem.canSayOwnMessage
 import app.lectrice.core.designsystem.TopBar
 import app.lectrice.core.model.Sizes
 import kotlinx.coroutines.delay
@@ -151,8 +151,8 @@ fun StorageScreen(state: StorageUiState, actions: StorageActions, onBack: () -> 
         }
         StatusBarScrim(Modifier.align(Alignment.TopCenter))
 
-        val canSayOwn = canSayOwnMessage(state.message != null)
-        state.message?.takeIf { canSayOwn }?.let { message ->
+        state.message?.let { message ->
+            SaysOwnMessage()
             LaunchedEffect(message) {
                 delay(SNACK_MS)
                 actions.messageShown()
@@ -172,6 +172,7 @@ fun StorageScreen(state: StorageUiState, actions: StorageActions, onBack: () -> 
                 body = stringResource(R.string.storage_remove_body, Sizes.format(book.libraryBytes + book.audioBytes)),
                 onDismiss = { removeBookId = null },
                 extra = {
+                    if (book.hasRunningExport) Text(stringResource(R.string.storage_remove_export_cancelled), Modifier.padding(top = LectriceTheme.space.s), style = LectriceTheme.type.body)
                     if (stopsVoice) Text(stringResource(R.string.storage_remove_voice_stops), Modifier.padding(top = LectriceTheme.space.s), style = LectriceTheme.type.body)
                     if (book.exportCount > 0) Text(stringResource(if (book.exportCount == 1) R.string.storage_remove_exports_stay_one else R.string.storage_remove_exports_stay_many), Modifier.padding(top = LectriceTheme.space.s), style = LectriceTheme.type.body)
                 },

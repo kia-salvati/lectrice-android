@@ -14,6 +14,7 @@ import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.RemovalController
 import app.lectrice.feature.library.BookSheet
 import app.lectrice.feature.library.IncomingConfirm
+import app.lectrice.feature.reader.ExportBookState
 import app.lectrice.feature.reader.NoteUi
 import app.lectrice.feature.reader.ReaderWish
 import kotlinx.coroutines.CancellationException
@@ -122,7 +123,7 @@ class ImportedBooksTest {
 
     /** With somebody listening and without: also a file that was picked would open there otherwise. */
     @Test
-    fun `it is only told while something covers the screen, the Listen view or the import menu is open, somebody types or another file is asked about`() {
+    fun `it is only told while something covers the screen, the Listen view, the import menu or an export page is open, somebody types or another file is asked about`() {
         val window = open()
         val library = app.library
         val inTheWay = listOf<Triple<String, () -> Unit, () -> Unit>>(
@@ -132,6 +133,8 @@ class ImportedBooksTest {
             Triple("a note", { show(Screen.Reader("b")); app.reader = { copy(note = openNote) } }, { app.reader = { this }; show(Screen.Library) }),
             Triple("the Listen view", ::openListenView, { app.reader = { this }; show(Screen.Library) }),
             Triple("the import menu", ::pressOpenPdf, ::pressOpenPdf),
+            Triple("an export page", { show(Screen.Export("b")) }, { show(Screen.Library) }),
+            Triple("an export page whose book is still read", { app.exportBook = ExportBookState(); show(Screen.Export("b")) }, { app.exportBook = ExportPagesForTests.book; show(Screen.Library) }),
             Triple("a file to ask about", { app.incoming.offer("content://sender/1", IncomingKind.Pdf, "other.pdf") }, { app.incoming.take(app.incoming.waiting.value.single().key) }),
         )
         for ((name, begins, ends) in inTheWay) for (fromAnotherApp in listOf(true, false)) for (listening in listOf(nothing, plays)) {

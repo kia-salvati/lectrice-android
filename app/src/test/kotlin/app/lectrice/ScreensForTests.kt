@@ -59,6 +59,9 @@ import app.lectrice.feature.library.LibraryActions
 import app.lectrice.feature.library.LibraryScreen
 import app.lectrice.feature.library.LibraryUiState
 import app.lectrice.feature.library.RecentRow
+import app.lectrice.feature.reader.ExportActions
+import app.lectrice.feature.reader.ExportPage
+import app.lectrice.feature.reader.ExportScreen
 import app.lectrice.feature.reader.ListenInfo
 import app.lectrice.feature.reader.LookAt
 import app.lectrice.feature.reader.PlayerInfo
@@ -135,6 +138,8 @@ internal class AppForTests(val player: PlayerWithOneBook = PlayerWithOneBook()) 
     var storage by mutableStateOf(StorageUiState())
     var models by mutableStateOf(ModelSetupUiState())
     var helper by mutableStateOf(ComputerHelperUiState())
+    var export by mutableStateOf(ExportPagesForTests.choose)
+    var exportBook by mutableStateOf(ExportPagesForTests.book)
 
     /** What a reader shows besides its text. */
     var reader: ReaderUiState.() -> ReaderUiState by mutableStateOf({ this })
@@ -149,9 +154,18 @@ internal class AppForTests(val player: PlayerWithOneBook = PlayerWithOneBook()) 
         storage = StorageUiState(loading = false, totalLine = "1.2 GB used", freeLine = "23.4 GB free", booksHeader = "14 books", books = List(14, ::book), cacheLine = "120 MB", cacheFraction = 0.3f)
         models = ModelSetupUiState(cards = listOf(model("fast", "Fast"), model("full", "Full quality"), model("small", "Small")), selectedId = "fast", freeLine = "Free space: 23.4 GB")
         helper = ComputerHelperUiState(HelperState(enabled = true, computers = listOf(laptop), active = laptop, link = HelperLink.Connected, onWifi = true))
+        export = ExportPagesForTests.choose
+        exportBook = ExportPagesForTests.book
     }
 
-    private val libraryActions = unused<LibraryActions>()
+    /** What the library asked for. */
+    val libraryAsked = mutableListOf<Pair<String, Any?>>()
+    private val libraryActions = unused<LibraryActions> { name, argument -> libraryAsked += name to argument }
+
+    /** What the export page asked for. */
+    val exportAsked = mutableListOf<String>()
+    private val exportActions = unused<ExportActions> { name, _ -> exportAsked += name }
+
     /** What the reader asked for. */
     val readerAsked = mutableListOf<Pair<String, Any?>>()
     private val readerActions = unused<ReaderActions> { name, argument -> readerAsked += name to argument }
@@ -180,6 +194,7 @@ internal class AppForTests(val player: PlayerWithOneBook = PlayerWithOneBook()) 
                     Screen.Download -> DownloadScreen(models, modelActions, onOpenPdf = {}, onLibrary = {})
                     Screen.ModelPage -> ModelPageScreen(models, modelActions, onImportFile = {}, onBack = {})
                     is Screen.Storage -> StorageScreen(storage, storageActions, onBack = {}, closeInsteadOfBack = false)
+                    is Screen.Export -> ExportScreen(exportBook, onBack = {}) { ExportPage(export, exportActions, onBack = {}, onSaveAs = {}, book = exportBook.title) }
                     Screen.Licenses -> LicensesScreen(onBack = {})
                     Screen.ComputerHelper -> ComputerHelperScreen(helper, helperActions, onBack = {}, onRequestPermission = {}, onOpenAppSettings = {})
                 }

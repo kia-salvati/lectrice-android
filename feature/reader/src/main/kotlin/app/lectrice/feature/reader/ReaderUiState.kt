@@ -203,9 +203,17 @@ data class ListenInfo(
     val sectionTicks: List<Float>,
 )
 
+/** Why nothing is heard, and what the button that helps is called. */
+data class Problem(@StringRes val text: Int, @StringRes val action: Int)
+
 sealed interface ReaderBanner {
+    /** Null: the voice goes on. */
+    val problem: Problem? get() = null
+
     /** R9: the voice couldn't start, or has stopped by itself. [lowMemory]: that is why there is no voice. */
     data class VoiceFailed(val lowMemory: Boolean = false, val why: VoiceStop = VoiceStop.NoVoice) : ReaderBanner {
+        override val problem: Problem get() = Problem(text, R.string.reader_try_again)
+
         @get:StringRes
         val text: Int get() = when (why) {
             VoiceStop.NoVoice -> if (lowMemory) R.string.banner_low_memory else R.string.banner_voice_failed
@@ -215,7 +223,9 @@ sealed interface ReaderBanner {
     }
 
     /** The book plays from an audiobook file that was deleted or moved. The action goes on in speech made on this phone. */
-    data object AudiobookMissing : ReaderBanner
+    data object AudiobookMissing : ReaderBanner {
+        override val problem: Problem get() = Problem(R.string.banner_audiobook_missing, R.string.audiobook_use_phone_voice)
+    }
 
     /**
      * R7 (file 12 §3.3): slower than the listening speed. [best] = the highest speed that plays smoothly (null: none,
@@ -492,6 +502,8 @@ interface ReaderActions : PageLookActions, PrepareActions, AudiobookSourceAction
     fun setSleep(timer: SleepTimer)
     fun pillHintDone()
     fun listenHintDone()
+    /** The book couldn't be opened ([ReaderContent.Failed]). */
+    fun tryAgain()
     fun bannerAction()
     fun dismissBanner()
     fun messageShown()

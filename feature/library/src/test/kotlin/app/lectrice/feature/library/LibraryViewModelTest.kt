@@ -264,6 +264,16 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun `its export page is opened from there, too, and the sheet doesn't wait for whoever comes back`() = runTest(dispatcher) {
+        library.others = List(30) { invented("book-${it + 2}") }
+        player.value = played("book-30", PlaybackStatus.Paused)
+        val model = viewModel()
+        model.openBookSheet("book-30")
+        model.exportBook("book-30")
+        assertEquals(listOf("book-30") to null, navigation.exported to model.uiState.value.bookSheet)
+    }
+
+    @Test
     fun `it is removed - it goes at once and for good, and Undo brings the book without its voice`() = runTest(dispatcher) {
         library.lastSentenceId = 3
         library.others = listOf(invented("b").copy(lastSentenceId = 5))
@@ -668,6 +678,18 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun `Undo names only the books that can come back, not one that was removed in Storage`() = runTest(dispatcher) {
+        val model = viewModel()
+        model.askRemove(BOOK)
+        advanceUntilIdle()
+        model.confirmRemove(deleteExports = false)
+        runCurrent()
+        removal.removeForGood("lamp", "The Lamp")
+        runCurrent()
+        assertEquals(LibrarySnackbar.Removed(listOf("Copper Lamps")), model.uiState.value.snackbar)
+    }
+
+    @Test
     fun `the library knows how many books of a backup wait for their PDF`() = runTest(dispatcher) {
         library.waiting = 3
         assertEquals(3, viewModel().uiState.value.waitingBooks)
@@ -769,6 +791,11 @@ private fun invented(id: String) = DocumentSummary(id, "Invented $id", "$id.pdf"
 private class FakeNavigation : LibraryNavigation by unused() {
     val opened = mutableListOf<String>()
     val listenedTo = mutableListOf<String>()
+    val exported = mutableListOf<String>()
+
+    override fun exportBook(documentId: String) {
+        exported += documentId
+    }
 
     override fun openBook(documentId: String) {
         opened += documentId

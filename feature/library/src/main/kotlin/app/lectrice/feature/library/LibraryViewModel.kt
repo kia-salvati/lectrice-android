@@ -21,7 +21,6 @@ import app.lectrice.core.model.LibraryRepository
 import app.lectrice.core.model.NameChange
 import app.lectrice.core.model.Pages
 import app.lectrice.core.model.PdfSource
-import app.lectrice.core.model.PendingRemoval
 import app.lectrice.core.model.PlaceLabels
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.PlaybackOrder
@@ -51,6 +50,9 @@ interface LibraryNavigation {
 
     /** The same, and the book is to be heard. */
     fun listenTo(documentId: String)
+
+    /** To the export page of a book that needn't be open. */
+    fun exportBook(documentId: String)
     fun openSettings()
     fun openModelSetup()
     fun openDownload()
@@ -81,6 +83,8 @@ class LibraryViewModel(
     private var heardSummary: DocumentSummary? = null
     /** Their removal isn't done yet; for the user they are gone. */
     private val leaving = mutableSetOf<String>()
+    /** Since the list is read, which can still have them. */
+    private val removedMeanwhile = mutableSetOf<String>()
     private var loadJob: Job? = null
     /** The user had time to read the message about an earlier file ([messageSeen]). */
     private var isMessageSeen = false
@@ -121,8 +125,15 @@ class LibraryViewModel(
         viewModelScope.launch { playback.state.map { it.listenedToId }.distinctUntilChanged().collect { id -> state.update { it.copy(listenedToId = id) } } }
         viewModelScope.launch {
             removal.pending.collect { removed ->
+                val ids = removed.map { it.documentId }
+                removedMeanwhile += ids
                 // On another page, for instance, after the list was read.
-                if (summaries.removeAll { it.isIn(removed) }) publishList()
+                if (summaries.removeAll { it.id in ids }) publishList()
+            }
+        }
+        viewModelScope.launch {
+            // Not those that were removed for good, in Storage.
+            removal.pending.map { books -> books.filter { it.canComeBack } }.distinctUntilChanged().collect { removed ->
                 state.update { current ->
                     when {
                         removed.isNotEmpty() -> current.copy(snackbar = LibrarySnackbar.Removed(removed.map { it.title }))
@@ -157,14 +168,13 @@ class LibraryViewModel(
 
     private suspend fun loadPage(offset: Int) {
         try {
-            val removedBefore = removal.pending.value
+            removedMeanwhile.clear()
             val page = library.listRecent(PAGE_SIZE, offset)
-            val removedMeanwhile = removal.pending.value - removedBefore.toSet()
             if (offset == 0) {
                 summaries.clear()
                 heardSummary = null
             }
-            summaries += page.items.filterNot { it.isIn(removedMeanwhile) }
+            summaries += page.items.filterNot { it.id in removedMeanwhile }
             total = page.total
             loadHeard()
             publishList()
@@ -173,8 +183,6 @@ class LibraryViewModel(
             state.update { it.copy(loading = false, listFailed = true) }
         }
     }
-
-    private fun DocumentSummary.isIn(removals: List<PendingRemoval>) = removals.any { it.documentId == id }
 
     private fun find(documentId: String): DocumentSummary? = summaries.firstOrNull { it.id == documentId } ?: heardSummary?.takeIf { it.id == documentId }
 
@@ -344,6 +352,11 @@ class LibraryViewModel(
     }
 
     override fun closeBookSheet() = state.update { it.copy(bookSheet = null) }
+
+    override fun exportBook(documentId: String) {
+        closeBookSheet()
+        navigation.exportBook(documentId)
+    }
 
     override fun clearBookAudio(documentId: String) {
         viewModelScope.launch {

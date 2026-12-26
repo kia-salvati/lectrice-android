@@ -185,7 +185,10 @@ interface ExportPlatform {
     fun runExports()
 }
 
-/** The export page inside the player sheet (file 10). */
+/** Why the page closes by itself: its book was given another sound. */
+enum class ExportClose { ListensToFile, UsesPhoneVoice }
+
+/** The export page (file 10): inside the player sheet, or as a screen of its own for any book of the library. */
 class ExportViewModel(
     private val document: Document,
     private val exports: ExportRepository,
@@ -199,13 +202,13 @@ class ExportViewModel(
     private val state = MutableStateFlow(ExportUiState())
     val uiState: StateFlow<ExportUiState> = state.asStateFlow()
 
-    private val closings = MutableSharedFlow<Unit>()
+    private val closings = MutableSharedFlow<ExportClose>()
 
     /**
      * File 23 S1: "Listen from this file" worked, so the page closes back to the reader. An event and no state: this view model lives
      * as long as the book is open, and the page that is opened next must stay.
      */
-    val closeRequests: SharedFlow<Unit> = closings.asSharedFlow()
+    val closeRequests: SharedFlow<ExportClose> = closings.asSharedFlow()
 
     private var estimate: ExportEstimate? = null
     private var estimateJob: Job? = null
@@ -573,7 +576,7 @@ class ExportViewModel(
                     return@launch
                 }
                 setSource(AudioSource.Audiobook)
-                closings.emit(Unit)
+                closings.emit(ExportClose.ListensToFile)
             } catch (error: LectriceError) {
                 if (error.name == ErrorName.FileUnreadable) showFileGone(export, isGone = true) else state.update { it.copy(message = ExportMessage.Failed(error.name)) }
             }
@@ -582,7 +585,7 @@ class ExportViewModel(
 
     override fun usePhoneVoice() {
         setSource(AudioSource.Generated)
-        viewModelScope.launch { closings.emit(Unit) }
+        viewModelScope.launch { closings.emit(ExportClose.UsesPhoneVoice) }
     }
 
     private fun setSource(source: AudioSource) {

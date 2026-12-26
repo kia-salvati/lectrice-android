@@ -200,6 +200,22 @@ class LibraryHeardBookTest {
         }
     }
 
+    private fun withExports() = app.storage.copy(books = app.storage.books.map { if (it.documentId == "row-5") it.copy(hasRunningExport = true, exportCount = 1) else it })
+
+    /** There is no Undo in Storage. */
+    @Test
+    fun `Storage's question says what can't be taken back, and that an export ends`() {
+        app.storage = withExports()
+        open()
+        then { app.navigator.push(Screen.Storage()) }
+        press("Invented Book 6")
+        press("Remove from library")
+        val isSaid = { words: String -> compose.onAllNodes(hasText(words, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(true to true, isSaid("This can’t be undone") to isSaid("Its export in progress is cancelled."))
+        then { app.storage = app.storage.copy(books = app.storage.books.map { it.copy(hasRunningExport = false) }) }
+        assertEquals(true to false, isSaid("This can’t be undone") to isSaid("Its export in progress is cancelled."))
+    }
+
     // ===== pictures =====
 
     @Test
@@ -225,6 +241,10 @@ class LibraryHeardBookTest {
                 press("Invented Book 6")
                 press("Remove from library")
                 compose.onRoot().picture("$name-question-storage")
+                val before = app.storage
+                then { app.storage = withExports() }
+                compose.onRoot().picture("$name-question-storage-exports")
+                app.storage = before
                 then { app.navigator.resetTo(Screen.Library) }
             }
             close()

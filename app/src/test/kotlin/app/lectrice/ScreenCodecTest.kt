@@ -11,7 +11,7 @@ class ScreenCodecTest {
     fun `every screen survives a round trip`() {
         val stack = listOf(
             Screen.Library, Screen.Reader(documentId), Screen.Settings, Screen.Welcome, Screen.ChooseModel, Screen.Download,
-            Screen.ModelPage, Screen.Storage(), Screen.Storage(1_234), Screen.Licenses, Screen.ComputerHelper,
+            Screen.ModelPage, Screen.Storage(), Screen.Storage(1_234), Screen.Licenses, Screen.ComputerHelper, Screen.Export(otherId),
         )
 
         assertEquals(stack, ScreenCodec.decode(ScreenCodec.encode(stack)))
@@ -19,7 +19,7 @@ class ScreenCodecTest {
 
     @Test
     fun `entries that don't parse are dropped`() {
-        assertEquals(listOf(Screen.Library), ScreenCodec.decode(listOf("Library", "Reader:", "Gone", "")))
+        assertEquals(listOf(Screen.Library), ScreenCodec.decode(listOf("Library", "Reader:", "Export:", "Gone", "")))
     }
 
     @Test

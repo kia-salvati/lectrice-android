@@ -14,6 +14,9 @@ internal class ListeningGuard(private val ui: ReaderScreenState, private val whe
     /** Setting a bookmark shows nothing and loses nothing. One that is there opens its sheet, with the note. */
     fun pressBookmark(state: BookmarkState, press: () -> Unit) = if (state == BookmarkState.Empty) press() else whenUnlocked(press)
 
+    /** "Try again" is Play. "Use this phone's voice" chooses another sound for the book. */
+    fun problemAction(banner: ReaderBanner?, act: () -> Unit) = if (banner is ReaderBanner.VoiceFailed) act() else whenUnlocked(act)
+
     fun addNote(add: () -> Unit) = whenUnlocked(add)
 
     /** Taking back what was just set. The other ways back change a note. */

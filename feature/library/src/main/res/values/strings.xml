@@ -106,6 +106,9 @@
     <string name="book_sheet_clear">Clear this book’s audio</string>
     <string name="book_sheet_clear_size">Clear this book’s audio · %1$s</string>
     <string name="book_sheet_rename">Rename…</string>
+    <string name="book_sheet_export">Export audiobook</string>
+    <string name="book_sheet_export_sub">Pick the voice, quality and speed</string>
+    <string name="book_sheet_export_needs_voice">Needs the voice</string>
     <string name="book_sheet_remove">Remove from library</string>
 
     <string name="rename_title">Rename this book</string>
