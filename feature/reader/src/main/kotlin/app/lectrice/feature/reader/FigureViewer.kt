@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.lectrice.core.designsystem.CoversScreen
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.Text
 import app.lectrice.core.model.FigureImage
@@ -50,6 +51,7 @@ internal fun FigureViewer(figure: ReaderFigure, image: FigureImage, pictures: Fi
         val large = pictures.forViewer(image)
         if (large != null) picture = large else if (picture == null) failed = true
     }
+    CoversScreen()
     BackHandler(onBack = onClose)
     val closeNow by rememberUpdatedState(onClose)
     // A plain tap handler, not `clickable`: the backdrop must not become one TalkBack node that swallows the caption.

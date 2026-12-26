@@ -63,6 +63,7 @@ import app.lectrice.core.designsystem.LectriceIconButton
 import app.lectrice.core.designsystem.LectriceIcons
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.LocalReducedMotion
+import app.lectrice.core.designsystem.PillSizes
 import app.lectrice.core.designsystem.PlayButton
 import app.lectrice.core.designsystem.Spinner
 import app.lectrice.core.designsystem.StatusLine
@@ -298,8 +299,8 @@ internal fun rememberPillStatus(player: PlayerInfo?, voiceMissing: Boolean, scre
     if (player == null) return null
     val noVoice = voiceMissing || player.status == PlaybackStatus.VoiceMissing
     // At 200 % font on a narrow screen only the page part ("p. 3") fits; the spoken label keeps the whole location.
-    val pageOnly = LocalDensity.current.fontScale >= TALL_FONT_SCALE && screenWidth < WIDE_STATUS
-    val speedPart = if (player.speed != PlaybackSpeed.X1 && screenWidth >= WIDE_STATUS) stringResource(R.string.pill_speed_a11y, player.speed.number) else null
+    val pageOnly = LocalDensity.current.fontScale >= TALL_FONT_SCALE && screenWidth < PillSizes.WIDE_SCREEN
+    val speedPart = if (player.speed != PlaybackSpeed.X1 && screenWidth >= PillSizes.WIDE_SCREEN) stringResource(R.string.pill_speed_a11y, player.speed.number) else null
     val sleepPart = player.sleepShort?.let { stringResource(R.string.pill_sleep_a11y, it) }
     val fromFile = player.audiobook?.active == true
     val computerMark = helper?.pillMark == true && !fromFile
@@ -313,9 +314,9 @@ internal fun rememberPillStatus(player: PlayerInfo?, voiceMissing: Boolean, scre
         player.status == PlaybackStatus.Finished -> PillStatus(listOf(StatusPart(stringResource(R.string.pill_finished))), false, false, stringResource(R.string.pill_finished_a11y), false, null)
         else -> {
             val location = if (pageOnly) player.location.takeLast(1) else player.location
-            val parts = location + listOfNotNull(if (player.speed != PlaybackSpeed.X1 && screenWidth >= WIDE_STATUS) StatusPart(player.speed.label) else null)
+            val parts = location + listOfNotNull(if (player.speed != PlaybackSpeed.X1 && screenWidth >= PillSizes.WIDE_SCREEN) StatusPart(player.speed.label) else null)
             val sleepOn = player.sleep != SleepTimer.Off
-            val sleepText = if (sleepOn && player.sleep is SleepTimer.Minutes && screenWidth >= WIDE_STATUS) player.sleepShort else null
+            val sleepText = if (sleepOn && player.sleep is SleepTimer.Minutes && screenWidth >= PillSizes.WIDE_SCREEN) player.sleepShort else null
             val spoken = listOfNotNull(player.locationSpoken.substringBefore(". "), speedPart, sleepPart).joinToString(", ") + helperSpoken + ". " + stringResource(R.string.pill_listen)
             PillStatus(parts, false, false, spoken, sleepOn, sleepText, fromFile, computerMark)
         }
@@ -335,7 +336,6 @@ internal fun Pill(
     playsWhenLoaded: Boolean,
     collapsed: Boolean,
     screenWidth: Dp,
-    tall: Boolean,
     scrubber: ScrubberState,
     onPlayPause: () -> Unit,
     onPrevious: () -> Unit,
@@ -351,14 +351,16 @@ internal fun Pill(
     onGestureUsed: () -> Unit,
     onBounds: (pill: Rect, play: Rect) -> Unit,
     modifier: Modifier = Modifier,
+    /** For the ⏯. */
+    playModifier: Modifier = Modifier,
 ) {
     val c = LectriceTheme.colors
     val reduced = LocalReducedMotion.current
     val haptics = LocalHapticFeedback.current
-    val expandedWidth = screenWidth - PILL_SIDE * 2
+    val expandedWidth = screenWidth - PillSizes.SIDE * 2
     val width by animateDpAsState(if (collapsed) COLLAPSED_SIZE else expandedWidth, motionSpring(reduced), label = "pillWidth")
-    val x by animateDpAsState(if (collapsed) screenWidth - COLLAPSED_SIDE - COLLAPSED_SIZE else PILL_SIDE, motionSpring(reduced), label = "pillX")
-    val height = if (collapsed) COLLAPSED_SIZE else if (tall) PILL_HEIGHT_TALL else PILL_HEIGHT
+    val x by animateDpAsState(if (collapsed) screenWidth - COLLAPSED_SIDE - COLLAPSED_SIZE else PillSizes.SIDE, motionSpring(reduced), label = "pillX")
+    val height = if (collapsed) COLLAPSED_SIZE else PillSizes.height()
     val heightAnimated by animateDpAsState(height, motionSpring(reduced), label = "pillHeight")
     val progress = ((expandedWidth - width) / (expandedWidth - COLLAPSED_SIZE)).coerceIn(0f, 1f)
     val expandedAlpha by animateFloatAsState(if (collapsed) 0f else 1f, motionSpring(reduced), label = "pillContent")
@@ -415,7 +417,7 @@ internal fun Pill(
             // The ⏯ leaves with this row (collapsing); its old coordinates would be detached (crash B1).
             DisposableEffect(Unit) { onDispose { playCoords = null } }
             Row(
-                Modifier.fillMaxSize().alpha(expandedAlpha).padding(horizontal = PILL_PADDING),
+                Modifier.fillMaxSize().alpha(expandedAlpha).padding(horizontal = PillSizes.PADDING),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val tint = if (enabled) c.fg else c.fg2
@@ -424,7 +426,7 @@ internal fun Pill(
                     playing = playing,
                     onClick = onPlayPause,
                     contentDescription = playPauseLabel,
-                    modifier = Modifier.onGloballyPositioned { playCoords = it },
+                    modifier = playModifier.onGloballyPositioned { playCoords = it },
                     size = 48.dp,
                     discSize = 40.dp,
                     preparing = playsWhenLoaded || player?.status == PlaybackStatus.Preparing || player?.status == PlaybackStatus.CatchingUp,
@@ -434,7 +436,7 @@ internal fun Pill(
                     Spacer(Modifier.weight(1f))
                     LectriceIconButton(LectriceIcons.OpenInFull, status?.label ?: listenLabel, onStatusTap, enabled = enabled && status != null, tint = c.fg2)
                 } else {
-                    StatusButton(status, enabled, screenWidth >= WIDE_STATUS, onStatusTap, Modifier.weight(1f))
+                    StatusButton(status, enabled, screenWidth >= PillSizes.WIDE_SCREEN, onStatusTap, Modifier.weight(1f))
                 }
                 LectriceIconButton(LectriceIcons.MoreHoriz, moreLabel, onMore, enabled = enabled, tint = tint)
             }
@@ -499,12 +501,6 @@ private val SCRUB_CHIP_GAP = 4.dp
 private val SCRUB_PADDING = 8.dp
 private val SCRUB_STEP = SCRUB_CHIP + SCRUB_CHIP_GAP
 private val SCRUB_GAP = 8.dp
-internal val PILL_SIDE = 12.dp
-internal val PILL_HEIGHT = 56.dp
-internal val PILL_HEIGHT_TALL = 72.dp
-internal val PILL_BOTTOM = 12.dp
-private val PILL_PADDING = 8.dp
 private val COLLAPSED_SIZE = 56.dp
 private val COLLAPSED_SIDE = 16.dp
-internal val WIDE_STATUS = 400.dp
 internal val NARROW_STATUS = 360.dp

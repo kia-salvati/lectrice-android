@@ -1,8 +1,8 @@
 package app.lectrice
 
 /**
- * The back stack as strings for the Activity's saved state, so a font-size change or process death reopens the same
- * screens. A book comes back paused; entries that no longer parse are dropped.
+ * The back stack as strings for the Activity's saved state, so the same screens are there again after the app's process was ended. Entries that no
+ * longer parse are dropped.
  */
 object ScreenCodec {
     private const val SEPARATOR = ':'
@@ -21,10 +21,16 @@ object ScreenCodec {
         val name = entry.substringBefore(SEPARATOR)
         val argument = entry.substringAfter(SEPARATOR, "")
         when (name) {
-            READER -> argument.takeIf { it.isNotEmpty() }?.let { Screen.Reader(it, play = false) }
+            READER -> argument.takeIf { it.isNotEmpty() }?.let(Screen::Reader)
             STORAGE -> Screen.Storage(argument.toLongOrNull())
             else -> simple[name]
         }
+    }.withOneReader()
+
+    /** Version 0.2 could have several. The upper one was seen last, and takes the place of the first, as in [Navigator.showBook]. */
+    private fun List<Screen>.withOneReader(): List<Screen> {
+        val first = indexOfFirst { it is Screen.Reader }
+        return if (first < 0) this else take(first) + drop(indexOfLast { it is Screen.Reader })
     }
 
     private val simple: Map<String, Screen> = listOf(

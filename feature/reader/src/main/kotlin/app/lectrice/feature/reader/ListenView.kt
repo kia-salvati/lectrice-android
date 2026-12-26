@@ -96,6 +96,7 @@ import app.lectrice.core.designsystem.LectriceIconButton
 import app.lectrice.core.designsystem.LectriceIcons
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.LocalReducedMotion
+import app.lectrice.core.designsystem.PillSizes
 import app.lectrice.core.designsystem.SheetBottomSpacer
 import app.lectrice.core.designsystem.SheetHeader
 import app.lectrice.core.designsystem.SpeedControl
@@ -180,7 +181,7 @@ internal fun ListenView(
         ) else Rect(0f, 0f, fullWidth, fullHeight)
         val radius = if (openProgress < 1f) lerp(PILL_RADIUS, 0.dp, openProgress) else lerp(0.dp, BACK_RADIUS, shrink)
         val landscape = maxWidth > maxHeight
-        val narrow = maxWidth < WIDE_STATUS
+        val narrow = maxWidth < PillSizes.WIDE_SCREEN
         Box(
             Modifier
                 .offset { IntOffset(stageRect.left.roundToInt(), stageRect.top.roundToInt()) }

@@ -46,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -58,6 +59,9 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -99,8 +103,10 @@ import app.lectrice.core.designsystem.LectriceSnackbar
 import app.lectrice.core.designsystem.LectriceTextButton
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.LinearProgress
+import app.lectrice.core.designsystem.ListenButton
 import app.lectrice.core.designsystem.LocalReducedMotion
 import app.lectrice.core.designsystem.MenuEntry
+import app.lectrice.core.designsystem.PillSizes
 import app.lectrice.core.designsystem.ProgressLine
 import app.lectrice.core.designsystem.Spinner
 import app.lectrice.core.designsystem.StatusBarScrim
@@ -192,8 +198,7 @@ fun ReaderScreen(
             onSeePage = ui::seePage,
         )
     }
-    val tall = density.fontScale >= TALL_FONT_SCALE
-    val band = if (tall) BAND_TALL else BAND
+    val band = if (density.fontScale >= TALL_FONT_SCALE) BAND_TALL else BAND
     val keyguard = remember(context) { context.getSystemService(KeyguardManager::class.java) }
 
     val overLockScreen = rememberUpdatedState(listenOverLockScreen)
@@ -255,25 +260,30 @@ fun ReaderScreen(
         ui.collapsed = true
     }
 
-    // Follow-scroll (file 04 §3.4).
+    LaunchedEffect(state.stand) { if (state.stand == Stand.OnlyShown) ui.dropVoice() }
+
+    // Follow-scroll (file 04 §3.4). As long as nothing is read here, the view goes once to where the book was left.
+    var isPlaced by remember { mutableStateOf(false) }
     var initialDone by remember { mutableStateOf(false) }
     // The lines stay where they are when the look of the page changes: [rememberShownShape].
     val windowDensity = rememberUpdatedState(density)
-    LaunchedEffect(state.currentSentenceId, state.currentBlockIndex, state.followRequest, ui.follow, ready != null) {
-        val blockIndex = state.currentBlockIndex ?: return@LaunchedEffect
-        val sentenceId = state.currentSentenceId ?: return@LaunchedEffect
+    LaunchedEffect(state.currentPlace, state.followRequest, ui.follow, ready != null) {
+        val place = state.currentPlace ?: state.startAt.takeIf { !isPlaced } ?: return@LaunchedEffect
         if (ready == null || !ui.follow) return@LaunchedEffect
         // As soon as the text is laid out, and again whenever the window or Android's own letters get another size: then the text moves without a scroll.
         var isResized = false
         snapshotFlow { listState.layoutInfo.viewportSize to windowDensity.value }.filter { (viewport, _) -> viewport.height > 0 }.collect {
             // Larger letters are laid out by the next frame.
             if (isResized) withFrameNanos { }
-            scrollToSentence(listState, layouts, blockIndex, sentenceId, band, animate = initialDone && !reduced && !isResized, force = !initialDone)
-            initialDone = true
+            scrollToSentence(listState, layouts, place, band, animate = initialDone && !reduced && !isResized, force = !initialDone)
+            isPlaced = true
+            // Until then the player can still say another sentence, and that one has its place at once, too.
+            initialDone = state.stand != Stand.Undecided
             isResized = true
         }
     }
-    LaunchedEffect(state.followRequest) { if (state.followRequest > 0) ui.follow = true }
+    OnRequest(state.followRequest) { ui.follow = true }
+    OnRequest(state.bannerRequest) { ui.bannerHidden = false }
     // A place that isn't read aloud: it is shown, and the view stays there.
     LaunchedEffect(state.lookAt, ready != null) {
         val place = state.lookAt ?: return@LaunchedEffect
@@ -286,7 +296,10 @@ fun ReaderScreen(
         derivedStateOf { if (ui.follow) null else sentencePosition(listState, layouts, currentBlock.value, currentSentence.value, band) }
     }
     LaunchedEffect(listState) {
-        snapshotFlow { chipDirection }.collect { if (it == null && !ui.follow && listState.layoutInfo.totalItemsCount > 0) ui.follow = true }
+        snapshotFlow { chipDirection }.collect {
+            // Gone because the sentence is in view again, and not because another book is heard.
+            if (it == null && currentSentence.value != null && !ui.follow && listState.layoutInfo.totalItemsCount > 0) ui.follow = true
+        }
     }
 
     val keeper = remember { LineKeeper(listState, layouts) }
@@ -358,8 +371,10 @@ fun ReaderScreen(
         val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val cutout = WindowInsets.displayCutout.asPaddingValues()
         val layoutDirection = LocalLayoutDirection.current
-        val pillHeight = if (tall) PILL_HEIGHT_TALL else PILL_HEIGHT
-        val abovePill = navInset + PILL_BOTTOM + pillHeight + 12.dp
+        // The pill, or "Listen to …", which leaves the pill's place to the small player.
+        val isOnlyShown = state.stand == Stand.OnlyShown
+        val barBottom = navInset + if (isOnlyShown && isPlayerBelow) PillSizes.bottomRoom() else PillSizes.BOTTOM
+        val aboveBar = barBottom + (if (isOnlyShown) ui.listenButtonHeight else PillSizes.height()) + 12.dp
 
         // Everything the open Listen view or a viewer covers stays out of the accessibility tree.
         val covered = (state.listen != null && ui.listenFullyOpen) || ui.isViewerOpen || state.note != null
@@ -372,7 +387,7 @@ fun ReaderScreen(
                     blocks = content.blocks,
                     shape = shape,
                     quietOthers = state.look.quietOthers,
-                    readSkipped = player?.readAloud?.skippedBlocks == true,
+                    readSkipped = state.readAloud.skippedBlocks,
                     currentSentence = currentSentence,
                     currentBlock = currentBlock,
                     listState = listState,
@@ -381,7 +396,7 @@ fun ReaderScreen(
                         start = cutout.calculateStartPadding(layoutDirection),
                         top = statusInset + 24.dp,
                         end = cutout.calculateEndPadding(layoutDirection),
-                        bottom = abovePill + 36.dp + ui.tipHeight,
+                        bottom = aboveBar + 36.dp + ui.tipHeight,
                     ),
                     scrollConnection = scrollConnection,
                     handlers = textHandlers,
@@ -400,41 +415,43 @@ fun ReaderScreen(
 
             PinchLabel(pinch, Modifier.align(Alignment.Center))
 
-            if (ui.collapsed) ProgressLine(player?.bookPercent?.div(PERCENT) ?: 0f, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
-
-            ReaderBanners(state, actions, ui, abovePill, chipDirection, goBack) {
+            ReaderBanners(state, actions, ui, aboveBar, chipDirection, goBack) {
                 ui.follow = true
                 scope.launch {
-                    val blockIndex = state.currentBlockIndex ?: return@launch
-                    val sentenceId = state.currentSentenceId ?: return@launch
-                    scrollToSentence(listState, layouts, blockIndex, sentenceId, band, animate = !reduced, force = true)
+                    val place = state.currentPlace ?: return@launch
+                    scrollToSentence(listState, layouts, place, band, animate = !reduced, force = true)
                 }
             }
 
-            Pill(
-                player = player,
-                status = status,
-                enabled = ready != null && player != null,
-                playsWhenLoaded = state.playsWhenLoaded,
-                collapsed = ui.collapsed,
-                screenWidth = screenWidth,
-                tall = tall,
-                scrubber = scrubber,
-                onPlayPause = actions::playPause,
-                onPrevious = actions::previous,
-                onNext = actions::next,
-                onStatusTap = statusTap,
-                onMore = { ui.sheet = ReaderSheet.Player },
-                onChapters = { ui.sheet = ReaderSheet.Chapters },
-                onDragUp = { ui.sheet = ReaderSheet.Player },
-                onExpand = { ui.collapsed = false },
-                onSetSpeed = actions::setSpeed,
-                back = back,
-                onGoBack = goBack,
-                onGestureUsed = actions::pillHintDone,
-                onBounds = { pill, _ -> ui.pillBounds = pill },
-                modifier = Modifier.align(Alignment.BottomStart).padding(bottom = navInset + PILL_BOTTOM),
-            )
+            if (isOnlyShown) {
+                if (ready != null) ListenBar(ready.title, state, actions, ui, Modifier.align(Alignment.BottomCenter).padding(bottom = barBottom))
+            } else {
+                if (ui.collapsed) ProgressLine(player?.bookPercent?.div(PERCENT) ?: 0f, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+                Pill(
+                    player = player,
+                    status = status,
+                    enabled = ready != null && player != null,
+                    playsWhenLoaded = state.playsWhenLoaded,
+                    collapsed = ui.collapsed,
+                    screenWidth = screenWidth,
+                    scrubber = scrubber,
+                    onPlayPause = actions::playPause,
+                    onPrevious = actions::previous,
+                    onNext = actions::next,
+                    onStatusTap = statusTap,
+                    onMore = { ui.sheet = ReaderSheet.Player },
+                    onChapters = { ui.sheet = ReaderSheet.Chapters },
+                    onDragUp = { ui.sheet = ReaderSheet.Player },
+                    onExpand = { ui.collapsed = false },
+                    onSetSpeed = actions::setSpeed,
+                    back = back,
+                    onGoBack = goBack,
+                    onGestureUsed = actions::pillHintDone,
+                    onBounds = { pill, _ -> ui.pillBounds = pill },
+                    modifier = Modifier.align(Alignment.BottomStart).padding(bottom = barBottom),
+                    playModifier = focusAfterListenButton(ui),
+                )
+            }
         }
 
         // Said once for each jump, whichever view shows the button. It is always there: only a change is spoken.
@@ -471,9 +488,56 @@ fun ReaderScreen(
     }
 }
 
+private val ReaderUiState.currentPlace: LookAt? get() = currentBlockIndex?.let { block -> currentSentenceId?.let { LookAt(block, it) } }
+
+/** Each time [request] goes up, once: not again when the reader comes back from another screen. */
+@Composable
+private fun OnRequest(request: Int, onAsked: () -> Unit) {
+    var seen by rememberSaveable { mutableIntStateOf(request) }
+    LaunchedEffect(request) {
+        if (request > seen) onAsked()
+        seen = request
+    }
+}
+
+/** The bottom of a book that is only shown. */
+@Composable
+private fun ListenBar(title: String, state: ReaderUiState, actions: ReaderActions, ui: ReaderScreenState, modifier: Modifier) {
+    val density = LocalDensity.current
+    // Not yet, or taken back.
+    LaunchedEffect(state.playsWhenLoaded) { if (!state.playsWhenLoaded) ui.isListenPressed = false }
+    ListenButton(
+        title,
+        isOnItsWay = state.playsWhenLoaded,
+        onListen = {
+            ui.isListenPressed = true
+            actions.listen()
+        },
+        // One button for both, so it leads back to the words that were looked for.
+        onChapters = { ui.sheet = if (state.find.query.isEmpty()) ReaderSheet.Chapters else ReaderSheet.Find },
+        modifier.onSizeChanged { ui.listenButtonHeight = with(density) { it.height.toDp() } },
+    )
+}
+
+/** For the pill's ⏯: whoever pressed "Listen to …", which is gone now, goes on there. TalkBack would begin at the top of the page. */
+@Composable
+private fun focusAfterListenButton(ui: ReaderScreenState): Modifier {
+    val context = LocalContext.current
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        if (ui.isListenPressed) runCatching { focus.requestFocus() }
+        ui.isListenPressed = false
+    }
+    return remember(context) {
+        val accessibility = context.getSystemService(AccessibilityManager::class.java)
+        // A button that is pressed with a finger doesn't take the focus, and TalkBack counts as one.
+        Modifier.focusRequester(focus).focusProperties { if (accessibility?.isTouchExplorationEnabled == true) canFocus = true }
+    }
+}
+
 /** What floats over the text: the voice-failed banner, the slow-phone tip, the two ways back, the snackbar and the pill hint. */
 @Composable
-private fun BoxScope.ReaderBanners(state: ReaderUiState, actions: ReaderActions, ui: ReaderScreenState, abovePill: Dp, chipDirection: ChipDirection?, onGoBack: () -> Unit, onBackToCurrent: () -> Unit) {
+private fun BoxScope.ReaderBanners(state: ReaderUiState, actions: ReaderActions, ui: ReaderScreenState, aboveBar: Dp, chipDirection: ChipDirection?, onGoBack: () -> Unit, onBackToCurrent: () -> Unit) {
     val density = LocalDensity.current
     val context = LocalContext.current
     val playing = state.player?.isPlaying == true
@@ -488,14 +552,14 @@ private fun BoxScope.ReaderBanners(state: ReaderUiState, actions: ReaderActions,
                 actions,
                 Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(start = 16.dp, end = 16.dp, bottom = abovePill)
+                    .padding(start = 16.dp, end = 16.dp, bottom = aboveBar)
                     .onSizeChanged { ui.tipHeight = with(density) { it.height.toDp() } },
             )
         }
     }
 
     // Above the tip, and above each other where they don't fit side by side.
-    val aboveTip = abovePill + if (ui.tipHeight > 0.dp) ui.tipHeight + 8.dp else 0.dp
+    val aboveTip = aboveBar + if (ui.tipHeight > 0.dp) ui.tipHeight + 8.dp else 0.dp
     var chipsHeight by remember { mutableStateOf(0.dp) }
     BesideOrStacked(
         start = { state.back?.takeIf { it.isOffered }?.let { BackToPageChip(it.pageLabel, Modifier, onFocused = { focused -> ui.backFocused = focused }, onGoBack) } },
@@ -522,7 +586,7 @@ private fun BoxScope.ReaderBanners(state: ReaderUiState, actions: ReaderActions,
         ui.hintShown = true
     }
     if (ui.hintShown) {
-        HintTooltip(stringResource(R.string.pill_hint), stringResource(R.string.hint_got_it), actions::pillHintDone, Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = abovePill))
+        HintTooltip(stringResource(R.string.pill_hint), stringResource(R.string.hint_got_it), actions::pillHintDone, Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = aboveBar))
     }
 }
 
@@ -696,8 +760,10 @@ private fun ReaderSheets(state: ReaderUiState, actions: ReaderActions, ui: Reade
                 actions,
                 startsInField = ui.sheet == ReaderSheet.Find,
                 ChaptersHandlers(
-                    onPickChapter = { row -> ui.follow = true; actions.goToChapter(row.sentenceId); ui.sheet = ReaderSheet.None },
-                    onPickPlace = { sentenceId -> actions.goToPlace(sentenceId); ui.sheet = ReaderSheet.None },
+                    onPickChapter = { sentenceId -> ui.follow = true; actions.goToChapter(sentenceId); ui.sheet = ReaderSheet.None },
+                    onPickBookmark = { sentenceId -> actions.goToPlace(sentenceId); ui.sheet = ReaderSheet.None },
+                    // The text is what shows it.
+                    onPickPlace = { sentenceId -> ui.closeListen(); actions.lookAtPlace(sentenceId); ui.sheet = ReaderSheet.None },
                     onNote = actions::openNote,
                     onBack = { onGoBack(); ui.sheet = ReaderSheet.None },
                     onDismiss = { ui.sheet = ReaderSheet.None },
@@ -840,8 +906,8 @@ private fun sentencePosition(listState: LazyListState, layouts: ReaderLayouts, b
 }
 
 /** Puts the sentence's first line at the band's target (35 %) when it is outside the band, or always when [force]. */
-private suspend fun scrollToSentence(listState: LazyListState, layouts: ReaderLayouts, blockIndex: Int, sentenceId: Int, band: Band, animate: Boolean, force: Boolean) =
-    scrollTo(listState, blockIndex, band, animate, force) { layouts.sentenceTop(blockIndex, sentenceId) }
+private suspend fun scrollToSentence(listState: LazyListState, layouts: ReaderLayouts, place: LookAt, band: Band, animate: Boolean, force: Boolean) =
+    scrollTo(listState, place.blockIndex, band, animate, force) { layouts.sentenceTop(place.blockIndex, place.sentenceId) }
 
 /** The same for any place in a block; [topInBlock] is asked once the block is laid out. */
 private suspend fun scrollTo(listState: LazyListState, blockIndex: Int, band: Band, animate: Boolean, force: Boolean, topInBlock: () -> Int?) {

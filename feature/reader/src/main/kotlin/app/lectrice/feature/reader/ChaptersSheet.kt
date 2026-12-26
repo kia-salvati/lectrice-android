@@ -82,8 +82,10 @@ import kotlinx.coroutines.launch
 
 /** What the Chapters sheet asks of its host besides the search and the bookmarks. */
 internal class ChaptersHandlers(
-    val onPickChapter: (OutlineRow) -> Unit,
-    /** A found place or a bookmark: any sentence of the shown text. */
+    val onPickChapter: (sentenceId: Int) -> Unit,
+    /** It can be at any sentence of the shown text. */
+    val onPickBookmark: (sentenceId: Int) -> Unit,
+    /** Words that were found in the text. */
     val onPickPlace: (sentenceId: Int) -> Unit,
     /** "Note…" of a bookmark. */
     val onNote: (sentenceId: Int) -> Unit,
@@ -119,7 +121,7 @@ internal fun ChaptersSheet(state: ReaderUiState, actions: ReaderActions, startsI
             focusRequester = fieldFocus,
         )
         if (isFinding) {
-            FoundList(state.find, actions, handlers.onPickPlace)
+            FoundList(state.find, actions, handlers)
         } else {
             // Above the list, which opens scrolled to the current chapter.
             state.back?.let { BackRow(it, handlers.onBack) }
@@ -178,7 +180,7 @@ private fun PlacesList(outline: List<OutlineRow>, bookmarks: List<BookmarkRow>, 
 private fun LazyListScope.bookmarkItems(all: List<BookmarkRow>, shown: List<BookmarkRow>, hasFold: Boolean, showsAll: Boolean, onFold: () -> Unit, actions: ReaderActions, handlers: ChaptersHandlers) {
     item("bookmarksHeader") { SectionHeader(stringResource(R.string.bookmarks_title, all.count { !it.isDeleted })) }
     items(shown, key = { "bookmark-${it.sentenceId}" }) { row ->
-        if (row.isDeleted) DeletedBookmarkLine(actions::undoDeleteBookmark) else BookmarkLine(row, onPick = { handlers.onPickPlace(row.sentenceId) }, onNote = { handlers.onNote(row.sentenceId) }, onDelete = { actions.deleteBookmark(row.sentenceId) })
+        if (row.isDeleted) DeletedBookmarkLine(actions::undoDeleteBookmark) else BookmarkLine(row, onPick = { handlers.onPickBookmark(row.sentenceId) }, onNote = { handlers.onNote(row.sentenceId) }, onDelete = { actions.deleteBookmark(row.sentenceId) })
     }
     if (hasFold) {
         item("bookmarksFold") {
@@ -239,9 +241,12 @@ private fun DeletedBookmarkLine(onUndo: () -> Unit) {
     }
 }
 
-/** "F5 A": chapters by their title, bookmarks by their note, then places in the text, each in the order of the book. */
+/**
+ * "F5 A": chapters by their title, bookmarks by their note, then places in the text, each in the order of the book. The first two do what
+ * they do in their own lists.
+ */
 @Composable
-private fun FoundList(find: FindUi, actions: ReaderActions, onPick: (sentenceId: Int) -> Unit) {
+private fun FoundList(find: FindUi, actions: ReaderActions, handlers: ChaptersHandlers) {
     val listState = rememberLazyListState()
     HideKeyboardOnDrag(listState)
     LaunchedEffect(find.foldedQuery) { listState.scrollToItem(0) }
@@ -260,15 +265,15 @@ private fun FoundList(find: FindUi, actions: ReaderActions, onPick: (sentenceId:
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
         if (find.chapters.isNotEmpty()) {
             item("chapters") { SectionHeader(stringResource(R.string.find_chapters, find.chapters.size)) }
-            items(find.chapters) { FoundLine(it, onPick) }
+            items(find.chapters) { FoundLine(it, handlers.onPickChapter) }
         }
         if (find.notes.isNotEmpty()) {
             item("notes") { SectionHeader(stringResource(R.string.find_notes, find.notes.size)) }
-            items(find.notes) { FoundLine(it, onPick) }
+            items(find.notes) { FoundLine(it, handlers.onPickBookmark) }
         }
         if (find.places.isNotEmpty() && total != null) {
             item("text") { SectionHeader(stringResource(R.string.find_text, total)) }
-            items(find.places) { FoundLine(it, onPick) }
+            items(find.places) { FoundLine(it, handlers.onPickPlace) }
         }
         when {
             find.isFailed -> item("failed") {
@@ -339,7 +344,7 @@ private fun BackRow(back: BackUi, onBack: () -> Unit) {
     Divider(inset = 0.dp)
 }
 
-private fun LazyListScope.outlineItems(rows: List<OutlineRow>, sticky: Boolean, onPick: (OutlineRow) -> Unit) {
+private fun LazyListScope.outlineItems(rows: List<OutlineRow>, sticky: Boolean, onPick: (sentenceId: Int) -> Unit) {
     rows.forEach { row ->
         if (sticky && row.level == 1) {
             stickyHeader(key = "chapter-${row.index}") { OutlineRowView(row, header = true, onPick = onPick) }
@@ -350,7 +355,7 @@ private fun LazyListScope.outlineItems(rows: List<OutlineRow>, sticky: Boolean, 
 }
 
 @Composable
-private fun OutlineRowView(row: OutlineRow, header: Boolean, onPick: (OutlineRow) -> Unit) {
+private fun OutlineRowView(row: OutlineRow, header: Boolean, onPick: (sentenceId: Int) -> Unit) {
     val c = LectriceTheme.colors
     val type = LectriceTheme.type
     val style: TextStyle = when (row.level) {
@@ -370,7 +375,7 @@ private fun OutlineRowView(row: OutlineRow, header: Boolean, onPick: (OutlineRow
             .fillMaxWidth()
             .then(if (header) Modifier.background(c.bg2) else Modifier)
             .heightIn(min = 48.dp)
-            .clickable(role = Role.Button) { onPick(row) }
+            .clickable(role = Role.Button) { onPick(row.sentenceId) }
             .drawBehind { if (row.onPath) drawRect(c.accent, size = Size(PATH_BAR.toPx(), size.height)) }
             .semantics(mergeDescendants = true) {
                 contentDescription = description
