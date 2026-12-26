@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** The sample sentence as a clip. */
 fun interface SampleClips {
@@ -24,7 +25,7 @@ fun interface SampleClips {
 /** Made on demand and kept on disk by the core. */
 class CoreSampleClips(private val core: RustCore, private val engine: EngineHost) : SampleClips {
     override suspend fun clip(voiceId: String): ByteArray? = try {
-        if (engine.ensureLoaded() == null) null else core.call("speak_voice_sample") { it.speakVoiceSample(voiceId) }.wav
+        withContext(Dispatchers.IO) { engine.speak { core.blocking("speak_voice_sample") { it.speakVoiceSample(voiceId) } }?.wav }
     } catch (error: LectriceError) {
         Log.w(SCOPE, "sample failed", error)
         null

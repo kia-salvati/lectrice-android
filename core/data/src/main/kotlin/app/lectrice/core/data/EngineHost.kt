@@ -12,16 +12,26 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import uniffi.lectrice_ffi.EngineStatus
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.read
+import kotlin.concurrent.write
+
+/** [wanted] was chosen and can't be loaded, so the listener goes on with [used]. [lowMemory]: there wasn't enough free memory for it. */
+data class ModelGivenUp(val wanted: ModelSpec, val used: ModelSpec, val lowMemory: Boolean)
 
 /**
  * Owns the speech engine's lifetime (spec §5.4): loaded lazily on the first play, prepare or export, kept while anything
@@ -39,6 +49,8 @@ class EngineHost(
 ) : VoiceAvailability {
     /** Held while the engine loads or unloads; the loaded model is also read without it ([loadedModel]), hence volatile. */
     private val mutex = Mutex()
+    /** Shared by all who speak with the engine ([speak]); who loads another one has it alone. */
+    private val speaking = ReentrantReadWriteLock()
     /** What [followDownload] saw last; the voice's state goes back to it whenever no voice is installed. */
     @Volatile private var download: VoiceState.Downloading? = null
     private val voiceState = MutableStateFlow(stateWithoutEngine())
@@ -59,6 +71,13 @@ class EngineHost(
      * Settings the core keeps per engine (the read-ahead minutes) are applied again on each new number.
      */
     val assembled: StateFlow<Long?> = assembledLoad.asStateFlow()
+
+    /** What was loaded last for a listener. While another model that he has chosen can't be loaded, there is a way back to it. */
+    private var lastUsed: ModelSpec? = null
+    private val mutableGivenUp = MutableSharedFlow<ModelGivenUp>(extraBufferCapacity = 1)
+
+    /** Each time that a chosen model couldn't be loaded and the one before is used again. */
+    val givenUp: SharedFlow<ModelGivenUp> = mutableGivenUp.asSharedFlow()
 
     private val voiceChanged = MutableStateFlow(0L)
 
@@ -98,10 +117,41 @@ class EngineHost(
     fun exportThreads(): Int = minOf(threads(), EXPORT_THREADS)
 
     /**
-     * Makes sure the active model is loaded; returns its engine id, or null (missing or failed: [state] says which).
-     * Blocking callers (ExoPlayer's loader thread) use [ensureLoadedBlocking].
+     * Makes sure the active model is loaded; returns its engine id, or null (missing or failed: [state] says which). One that was just chosen
+     * and can't be loaded gives way to the one before ([givenUp]). Who asks the core for speech uses [speak].
      */
-    suspend fun ensureLoaded(): String? = withContext(io) { mutex.withLock { loadLocked(activeModel()) } }
+    suspend fun ensureLoaded(): String? = withContext(io) { mutex.withLock { loadActiveLocked() } }
+
+    private fun loadActiveLocked(): String? {
+        val wanted = activeModel()
+        val engineId = loadLocked(wanted)
+        if (engineId != null) lastUsed = wanted
+        return when {
+            engineId != null || wanted == null -> engineId
+            // Another one was chosen while this one was tried.
+            wanted != activeModel() -> loadActiveLocked()
+            else -> goBackLocked(wanted)
+        }
+    }
+
+    private fun goBackLocked(wanted: ModelSpec): String? {
+        val before = lastUsed?.takeIf { it != wanted && models.isInstalled(it) } ?: return null
+        val isLowMemory = voiceState.value == VoiceState.Failed(lowMemory = true)
+        // Nothing has failed for the listener yet.
+        voiceState.value = VoiceState.Installed
+        val engineId = (if (inMemory == before) useInMemory(before) else loadLocked(before)) ?: return null
+        Log.w(SCOPE, "model given up id=${wanted.info.id} lowMemory=$isLowMemory back to=${before.info.id}")
+        settings.update { if (activeModel() == wanted) it.copy(activeModelId = before.info.id) else it }
+        mutableGivenUp.tryEmit(ModelGivenUp(wanted, before, isLowMemory))
+        return engineId
+    }
+
+    /** The core still has it: a refusal leaves the loaded engine in place. */
+    private fun useInMemory(spec: ModelSpec): String {
+        loadedModelId = spec.info.id
+        voiceState.value = VoiceState.Installed
+        return spec.info.engineId
+    }
 
     /**
      * The engine for an export while nobody listens (file 10 §3.6): [spec] (the export's model) or the active one, on
@@ -127,7 +177,20 @@ class EngineHost(
     /** The model whose engine is loaded now, if any. */
     fun loadedModel(): ModelSpec? = ModelSpec.byId(loadedModelId)
 
-    fun ensureLoadedBlocking(): String? = kotlinx.coroutines.runBlocking { ensureLoaded() }
+    /**
+     * What the core answers to [request], with the active model loaded for it; null without one ([state] says why). The core keeps an engine
+     * in memory until the last sentence that it makes with it, and a phone has no room for two, so another one is loaded only after that.
+     * Blocks, on ExoPlayer's loader thread for instance.
+     */
+    fun <T : Any> speak(request: () -> T): T? {
+        while (true) {
+            runBlocking { ensureLoaded() } ?: return null
+            // Another model can have been chosen since.
+            speaking.read { if (isActiveLoaded()) return request() }
+        }
+    }
+
+    private fun isActiveLoaded(): Boolean = loadedModel().let { it != null && it == activeModel() }
 
     private fun loadLocked(model: ModelSpec?, threads: Int = threads()): String? {
         val spec = model ?: return null.also { voiceState.value = stateWithoutEngine() }
@@ -137,16 +200,12 @@ class EngineHost(
         Log.i(SCOPE, "memory before loading id=${spec.info.id} available=$available held=${inMemory?.info?.id}")
         if (!EngineMemory.fits(available, spec, inMemory)) {
             Log.w(SCOPE, "not enough memory for the engine")
-            if (inMemory == spec) {
-                loadedModelId = spec.info.id
-                voiceState.value = VoiceState.Installed
-                return spec.info.engineId
-            }
+            if (inMemory == spec) return useInMemory(spec)
             voiceState.value = VoiceState.Failed(lowMemory = true)
             return null
         }
         val started = System.nanoTime()
-        val status = core.reload(factory.config(spec, threads))
+        val status = speaking.write { core.reload(factory.config(spec, threads)) }
         return when (status) {
             is EngineStatus.Ready -> {
                 loadedModelId = spec.info.id
@@ -222,9 +281,14 @@ class EngineHost(
         Log.i(SCOPE, "engine unloaded ($reason)")
     }
 
-    /** The user picked another model, or a download finished: the next [ensureLoaded] loads it. */
-    suspend fun modelChanged() = mutex.withLock {
-        loadedModelId = null
+    /** The user picked another model, or another computer helps: the next [ensureLoaded] loads it. */
+    suspend fun modelChanged() = mutex.withLock { onChangeLocked(isLoadedStill = false) }
+
+    /** [spec] was downloaded or imported, for the first time or anew. Another one that is in use stays loaded: a reader would hear the gap. */
+    suspend fun modelInstalled(spec: ModelSpec) = mutex.withLock { onChangeLocked(isLoadedStill = spec != activeModel()) }
+
+    private fun onChangeLocked(isLoadedStill: Boolean) {
+        if (!isLoadedStill) loadedModelId = null
         voiceState.value = stateWithoutEngine()
         voiceChanged.update { it + 1 }
     }

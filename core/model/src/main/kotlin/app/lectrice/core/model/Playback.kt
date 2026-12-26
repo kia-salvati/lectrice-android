@@ -94,7 +94,7 @@ data class PlaybackState(
     val pageLabel: String? = null,
     /** It was begun to be played since the app started, or it is the one that was played last before that ([PlaybackController.bringBack]). */
     val wasPlayed: Boolean = false,
-    /** For a note that is written, a voice sample or another voice model. It goes on by itself after that. */
+    /** For a note that is written, or a voice sample. It goes on by itself after that. */
     val isWaiting: Boolean = false,
     /** What will be here in a moment, also while its text is still loaded. */
     val onItsWay: OnItsWay? = null,
@@ -121,6 +121,9 @@ sealed interface PlaybackNotice {
 
     /** Somebody wanted to listen to this book, and the one before is still there. */
     data class NotOpened(val title: String) : PlaybackNotice
+
+    /** The voice model [wanted] was chosen and can't be loaded, so [used], the one before, is used again. [lowMemory]: the phone had no room for it. */
+    data class ModelNotLoaded(val wanted: String, val used: String, val lowMemory: Boolean) : PlaybackNotice
 }
 
 /** What the UI may ask of playback. The Media3 adapter (M3) and the fake (M2) implement it. */

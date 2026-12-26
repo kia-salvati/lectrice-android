@@ -93,12 +93,13 @@ class Media3PlaybackController(
     audiobooks: AudiobookRepository,
     /** A new one for each audiobook that is played. */
     slicers: () -> SliceReader = { AudiobookSlicer(context) },
+    speech: SentenceSpeech = CoreSentenceSpeech(core),
 ) : PlaybackController, WaitingBook {
     private val main = Handler(Looper.getMainLooper())
     private val loader = BookLoader(library, voices, settings, audiobooks, slicers)
     private val params = SpeechParams()
     val readAhead = ReadAheadController(CoreReadAhead(core), settings, engine.assembled, scope, SystemClock::elapsedRealtime, ::planAgain)
-    private val generated = GeneratedSpeech(core, engine, params, readAhead)
+    private val generated = GeneratedSpeech(speech, engine, params, readAhead)
     /** Read on ExoPlayer's loader thread. */
     @Volatile private var sentenceAudio: SentenceAudioSource = generated
     /** The book that is on its way into the player. The next one replaces it. */
@@ -154,6 +155,9 @@ class Media3PlaybackController(
         }
         scope.launch(Dispatchers.Main) {
             settings.settings.map { it.speed }.distinctUntilChanged().drop(1).collect(::useSpeed)
+        }
+        scope.launch {
+            engine.givenUp.collect { mutableNotices.tryEmit(PlaybackNotice.ModelNotLoaded(it.wanted.info.name, it.used.info.name, it.lowMemory)) }
         }
     }
 
@@ -668,7 +672,7 @@ class Media3PlaybackController(
     }
 
     private fun onMoved(change: PlaceChange, from: Int, to: Int) {
-        waits.onMoved()
+        waits.forget()
         remember(change, from, to)
         if (!player.playWhenReady) saveNow()
         publish()
@@ -811,22 +815,36 @@ class Media3PlaybackController(
         engine.unloadSoon()
     }
 
-    /** The model changed (file 11 "Use this"): reload, keep the place, go on if it was playing. Takes seconds while a model is being loaded. */
-    fun modelChanged() = onWait {
-        waits.forModel()
+    /**
+     * The model changed (file 11 "Use this"). Nothing is paused for it: the sentence that is heard ends in the old voice, which needs no engine
+     * any more, and the next one is made in the new voice. In between it is silent while the model loads.
+     */
+    fun modelChanged() = onMain {
         scope.launch(Dispatchers.Main) {
-            suspendRunCatching { core.call("stop_all_read_ahead") { it.stopAllReadAhead() } }
+            // First of all: a sentence that is asked for in between has the new model loaded, and that would be done again.
             engine.modelChanged()
+            suspendRunCatching { core.call("stop_all_read_ahead") { it.stopAllReadAhead() } }
             useVoice(usableVoice(loader.availableVoices()))
-            // Asked only now: somebody can have moved or opened another book meanwhile.
-            mutable.value.currentSentenceId?.let(::restartAt)
-            onWait(waits::modelThere)
+            useNewModel()
         }
     }
 
+    /**
+     * For whichever book is heard now, wherever the reading is. A file needs no model. Who waits for a sentence that the old model is just making
+     * hears it, too: the new one can't be loaded before its end, and without it the silence would be longer.
+     */
+    private fun useNewModel() {
+        val current = mutable.value.currentSentenceId ?: return
+        if (fromFile()) return
+        if (player.playWhenReady || isBegun()) keepPlayingAt(current) else restartAt(current)
+    }
+
+    /** Something of the sentence was heard. Without its speech the player doesn't know its length, and makes its position up. */
+    private fun isBegun(): Boolean = player.duration != C.TIME_UNSET && player.currentPosition > 0
+
     // ---- Window and items ---------------------------------------------------------------------------------------
 
-    /** Rebuilds the player's items around the sentence, which starts again (a new model). */
+    /** Rebuilds the player's items around the sentence, which starts again. */
     private fun restartAt(sentenceId: Int) {
         setWindowAround(sentenceId, prepare = player.playbackState != Player.STATE_IDLE)
         if (player.playWhenReady) startingUp = true
@@ -834,19 +852,22 @@ class Media3PlaybackController(
     }
 
     /**
-     * A voice or read-aloud change (R3.2, R3.3): the playing item stays, so its sentence goes on without starting again;
-     * every other item is new, so the next sentence is made with the new settings.
+     * Another voice, another model or another choice of what is read aloud (R3.2, R3.3): the playing item stays, so its sentence goes on without
+     * starting again; every other item is new, so the next sentence is made with the new settings.
      */
     private fun keepPlayingAt(sentenceId: Int) {
         val built = order ?: return
         val position = built.positionOf(sentenceId) ?: return
-        if (player.mediaItemCount == 0 || sentenceIdOf(player.currentMediaItem) != sentenceId) return restartAt(sentenceId)
+        val isInPlayer = player.playbackState != Player.STATE_IDLE && sentenceIdOf(player.currentMediaItem) == sentenceId
+        if (!isInPlayer) return restartAt(sentenceId)
         val index = player.currentMediaItemIndex
+        val oldEnd = player.mediaItemCount
         val kept = window.rebuildKeeping(position)
-        player.removeMediaItems(index + 1, player.mediaItemCount)
+        // The new ones first. The player reads on meanwhile, and at the end of a list it would stop for good.
+        player.addMediaItems(items(kept.after))
+        player.removeMediaItems(index + 1, oldEnd)
         player.removeMediaItems(0, index)
         player.addMediaItems(0, items(kept.before))
-        player.addMediaItems(items(kept.after))
         sleep.decide()
         publish()
     }
@@ -1058,7 +1079,7 @@ class Media3PlaybackController(
             finished -> PlaybackStatus.Finished
             !player.playWhenReady -> PlaybackStatus.Paused
             player.playbackState == Player.STATE_READY -> PlaybackStatus.Playing
-            startingUp -> PlaybackStatus.Preparing
+            startingUp || isModelLoading() -> PlaybackStatus.Preparing
             else -> PlaybackStatus.CatchingUp
         }
         val isInterrupted = player.playWhenReady && player.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE
@@ -1074,6 +1095,9 @@ class Media3PlaybackController(
             onItsWay = opening?.let { OnItsWay(it.documentId, it.plays) },
         )
     }
+
+    /** Between two sentences, for another model for instance. */
+    private fun isModelLoading(): Boolean = !fromFile() && engine.loadedModel() == null
 
     private fun readyAheadMs(): Long = document?.let { params.readyAheadMs(it.id) } ?: 0
 

@@ -65,6 +65,10 @@ class AndroidVoiceModels(
         scope.launch {
             installer.progress.collect { refresh() }
         }
+        // One that can't be loaded gives way to the one before by itself.
+        scope.launch {
+            engine.givenUp.collect { refresh() }
+        }
         scope.launch {
             playback.state.collect { state ->
                 val rtf = state.rtf ?: return@collect
@@ -127,7 +131,7 @@ class AndroidVoiceModels(
             // A paused or failed download of the same model has nothing left to do.
             cancelDownload(spec)
             if (settings.settings.value.activeModelId == null || engine.activeModel() == null) settings.update { it.copy(activeModelId = spec.info.id) }
-            engine.modelChanged()
+            engine.modelInstalled(spec)
             ModelImport(spec.info, alreadyInstalled = false)
         } finally {
             // A cancel that comes after the unpacked model got its name is too late, at whatever step it is noticed: the
