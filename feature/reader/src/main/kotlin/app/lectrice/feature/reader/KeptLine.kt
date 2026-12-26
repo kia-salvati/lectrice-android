@@ -77,7 +77,7 @@ internal class LineKeeper(private val listState: LazyListState, private val layo
 
 /**
  * The shape the text is drawn in: [wanted], as soon as it is known which line has to stay in place ([line], asked while the old text is
- * still there).
+ * still there). What [onShown] changes is drawn in the same frame as the new shape.
  */
 @Composable
 internal fun rememberShownShape(wanted: TextShape, keeper: LineKeeper, line: () -> KeptLine?, onShown: () -> Unit): TextShape {
@@ -90,14 +90,15 @@ internal fun rememberShownShape(wanted: TextShape, keeper: LineKeeper, line: () 
         // A second change before the first one is laid out keeps the first one's line.
         kept[0] = kept[0] ?: currentLine()
         shown = wanted
+        currentOnShown()
     }
     LaunchedEffect(shown) {
-        currentOnShown()
         val place = kept[0] ?: return@LaunchedEffect
         // The new letters are laid out by the next frame.
         withFrameNanos { }
-        keeper.bringBack(place)
+        // First, as a finger that scrolls just now ends this effect: a later change must not go back to this line.
         kept[0] = null
+        keeper.bringBack(place)
     }
     return shown
 }

@@ -4,14 +4,20 @@ import android.content.res.Resources
 import android.graphics.Typeface
 import android.graphics.fonts.Font
 import androidx.annotation.FontRes
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.em
 import app.lectrice.core.model.Letters
 import app.lectrice.core.model.Lines
@@ -34,7 +40,7 @@ class ReadingLetters internal constructor(
     private val sizeFactor = if (letters == Letters.Dyslexic) DYSLEXIC_SIZE else 1f
     private val lineFactor = lines.height / Lines.Usual.height * if (letters == Letters.Dyslexic) DYSLEXIC_LINES else 1f
 
-    /** Compose has no space between words: every space gets this one instead of [TextStyle.letterSpacing]. Null: nothing to do. */
+    /** For [spaceWords]. Null: nothing to do. */
     val wordSpacing = if (spacing == Spacing.Usual) null else (spacing.letters + spacing.words).em
 
     fun of(style: TextStyle): TextStyle {
@@ -60,6 +66,20 @@ fun rememberReadingLetters(look: PageLook): ReadingLetters {
         val files = look.letters.files()
         ReadingLetters(look.letters, look.lines, look.spacing, files?.let { { bold, italic -> it.family(resources, bold, italic) } })
     }
+}
+
+/** Compose has nothing for the room between words, so each space gets a span with this one instead of [TextStyle.letterSpacing]. */
+fun AnnotatedString.Builder.spaceWords(spacing: TextUnit?) {
+    if (spacing == null) return
+    val style = SpanStyle(letterSpacing = spacing)
+    toAnnotatedString().text.forEachIndexed { at, letter -> if (letter == ' ') addStyle(style, at, at + 1) }
+}
+
+/** Some words as the page of a book shows them, where there is no book. */
+@Composable
+fun ReadingSample(text: String, letters: ReadingLetters, style: TextStyle, modifier: Modifier = Modifier, color: Color = LectriceTheme.colors.fg, maxLines: Int = Int.MAX_VALUE) {
+    val spaced = remember(text, letters) { AnnotatedString.Builder(text).apply { spaceWords(letters.wordSpacing) }.toAnnotatedString() }
+    BasicText(spaced, modifier, letters.of(style).copy(color = color), maxLines = maxLines)
 }
 
 private class LetterFiles(@param:FontRes val regular: Int, @param:FontRes val italic: Int, @param:FontRes val bold: Int, @param:FontRes val boldItalic: Int)
