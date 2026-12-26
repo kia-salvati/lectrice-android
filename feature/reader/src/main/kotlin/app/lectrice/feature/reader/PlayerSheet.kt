@@ -146,7 +146,7 @@ private fun ColumnScope.PlayerContent(state: ReaderUiState, actions: ReaderActio
 private fun PlaceGroup(state: ReaderUiState, actions: ReaderActions, scrubber: ScrubberState, places: PlaceHandlers) {
     val c = LectriceTheme.colors
     val player = state.player
-    val enabled = player != null && player.status != PlaybackStatus.VoiceMissing && player.status != PlaybackStatus.VoiceFailed && !state.voiceMissing
+    val enabled = player != null && player.status != PlaybackStatus.VoiceMissing && !state.voiceMissing
     val playing = player?.isPlaying == true
     val preparing = player?.status == PlaybackStatus.Preparing || player?.status == PlaybackStatus.CatchingUp
 

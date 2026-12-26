@@ -75,7 +75,7 @@ class TwoBooksReaderTest {
     fun tearDown() = Dispatchers.resetMain()
 
     private fun newReader(library: LibraryRepository = FakeLibrary(shown), bookmarks: FakeBookmarks = FakeBookmarks(), voices: VoiceRepository = FakeVoices()) = ReaderViewModel(
-        shown.id, library, playback, settings, voices, NoSamples, ReadyVoice, FakeModels(slowPhone = true), RecordingNavigation(),
+        shown.id, library, playback, settings, voices, NoSamples, FakeVoice(), FakeModels(slowPhone = true), RecordingNavigation(),
         PreparePresenter(shown.id, prepares, FakeModels(slowPhone = true), helper) { 0L },
         AudiobookSourcePresenter(shown.id, audiobooks, playback, settings),
         helper, bookmarks, FakeSearch(), FakePages(), UnsavedNotes(bookmarks, FakeNotesFile(), appScope, dispatcher) {}, appScope, MutableStateFlow(null),

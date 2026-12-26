@@ -37,6 +37,7 @@ import app.lectrice.core.model.VoiceModelRepository
 import app.lectrice.core.model.VoiceRepository
 import app.lectrice.core.model.VoiceSamplePlayer
 import app.lectrice.core.model.VoiceState
+import app.lectrice.core.model.VoiceStop
 import app.lectrice.core.model.suspendRunCatching
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -394,8 +395,9 @@ class ReaderViewModel(
 
     private fun banner(current: ReaderBanner?, playing: PlaybackState, voiceState: VoiceState): ReaderBanner? {
         if (playing.isFileGone) return ReaderBanner.AudiobookMissing
-        if (voiceState is VoiceState.Failed) return ReaderBanner.VoiceFailed(voiceState.lowMemory)
-        if (playing.status == PlaybackStatus.VoiceFailed) return ReaderBanner.VoiceFailed()
+        if (playing.status == PlaybackStatus.VoiceFailed || voiceState is VoiceState.Failed) {
+            return ReaderBanner.VoiceFailed(lowMemory = voiceState == VoiceState.Failed(lowMemory = true), why = playing.voiceStop ?: VoiceStop.NoVoice)
+        }
         if (helper.state.value.link.makesAudio) return null
         if (current is ReaderBanner.SlowPhone) return current
         val rtf = playing.rtf ?: return null
@@ -695,7 +697,11 @@ class ReaderViewModel(
 
     override fun bannerAction() {
         when (val banner = state.value.banner) {
-            is ReaderBanner.VoiceFailed -> voice.retry()
+            is ReaderBanner.VoiceFailed -> {
+                if (banner.why == VoiceStop.NoVoice) voice.retry()
+                // Without that it was an export or a voice sample that failed, and the book stays silent.
+                if (playback.state.value.status == PlaybackStatus.VoiceFailed) playback.play()
+            }
             ReaderBanner.AudiobookMissing -> setAudioSource(AudioSource.Generated)
             is ReaderBanner.SlowPhone -> {
                 banner.best?.let(playback::setSpeed)

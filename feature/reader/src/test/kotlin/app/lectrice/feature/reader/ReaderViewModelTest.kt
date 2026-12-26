@@ -18,6 +18,8 @@ import app.lectrice.core.model.PrepareState
 import app.lectrice.core.model.SearchMatch
 import app.lectrice.core.model.TocEntry
 import app.lectrice.core.model.UnsavedNotes
+import app.lectrice.core.model.VoiceState
+import app.lectrice.core.model.VoiceStop
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -62,9 +64,9 @@ class ReaderViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun TestScope.viewModel(library: LibraryRepository = FakeLibrary(document), slowPhone: Boolean = true, helper: FakeHelper = FakeHelper(), bookmarks: FakeBookmarks = FakeBookmarks(), search: FakeSearch = FakeSearch(), pages: FakePages = FakePages(), notesFile: FakeNotesFile = FakeNotesFile(), computation: CoroutineDispatcher = dispatcher, wish: ReaderWish = ReaderWish.Look): ReaderViewModel {
+    private fun TestScope.viewModel(library: LibraryRepository = FakeLibrary(document), slowPhone: Boolean = true, helper: FakeHelper = FakeHelper(), bookmarks: FakeBookmarks = FakeBookmarks(), search: FakeSearch = FakeSearch(), pages: FakePages = FakePages(), notesFile: FakeNotesFile = FakeNotesFile(), computation: CoroutineDispatcher = dispatcher, wish: ReaderWish = ReaderWish.Look, voice: FakeVoice = FakeVoice()): ReaderViewModel {
         val model = ReaderViewModel(
-            document.id, library, playback, settings, FakeVoices(), NoSamples, ReadyVoice, FakeModels(slowPhone), navigation,
+            document.id, library, playback, settings, FakeVoices(), NoSamples, voice,FakeModels(slowPhone), navigation,
             PreparePresenter(document.id, prepares, FakeModels(slowPhone), helper) { 0L },
             AudiobookSourcePresenter(document.id, FakeAudiobooks(), playback, settings),
             helper,
@@ -500,6 +502,34 @@ class ReaderViewModelTest {
         model.messageShown()
         model.playPause()
         assertNull(model.uiState.value.message)
+    }
+
+    @Test
+    fun `a voice that has stopped by itself says why, and Try again reads on`() = runTest(dispatcher) {
+        for (why in VoiceStop.entries) {
+            val voice = FakeVoice()
+            val model = viewModel(voice = voice)
+            playback.state.value = PlaybackState(documentId = document.id, currentSentenceId = 3, status = PlaybackStatus.VoiceFailed, voiceStop = why)
+            advanceUntilIdle()
+            assertEquals(ReaderBanner.VoiceFailed(why = why), model.uiState.value.banner)
+
+            val playsBefore = playback.plays
+            model.bannerAction()
+            advanceUntilIdle()
+            assertEquals("$why", 1, playback.plays - playsBefore)
+            assertEquals("a new engine only where it is the engine's fault", if (why == VoiceStop.NoVoice) 1 else 0, voice.retries)
+            assertNull(model.uiState.value.banner)
+        }
+    }
+
+    @Test
+    fun `Try again after a voice sample or an export has failed doesn't start the book`() = runTest(dispatcher) {
+        val voice = FakeVoice(VoiceState.Failed(lowMemory = true))
+        val model = viewModel(voice = voice)
+        assertEquals(ReaderBanner.VoiceFailed(lowMemory = true), model.uiState.value.banner)
+        model.bannerAction()
+        advanceUntilIdle()
+        assertEquals(1 to 0, voice.retries to playback.plays)
     }
 
     @Test
