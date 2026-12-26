@@ -282,7 +282,7 @@ fun ReaderScreen(
             isResized = true
         }
     }
-    LaunchedEffect(state.followRequest) { if (state.followRequest > 0) ui.follow = true }
+    OnRequest(state.followRequest) { ui.follow = true }
     OnRequest(state.bannerRequest) { ui.bannerHidden = false }
     // A place that isn't read aloud: it is shown, and the view stays there.
     LaunchedEffect(state.lookAt, ready != null) {

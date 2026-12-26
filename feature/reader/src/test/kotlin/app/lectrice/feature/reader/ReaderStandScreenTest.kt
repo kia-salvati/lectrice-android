@@ -200,7 +200,8 @@ class ReaderStandScreenTest {
 
     @Test
     fun `whoever has scrolled stays there, whichever book is heard, until this one is listened to`() {
-        show()
+        val restoring = StateRestorationTester(compose)
+        restoring.setContent { Screen() }
         open(heardAt(31, isPlaying = true).copy(followRequest = 1))
         scrollAway()
         assertEquals(1, count("Back to current sentence"))
@@ -208,6 +209,8 @@ class ReaderStandScreenTest {
 
         state = notHeardAnyMore()
         assertEquals("another book took over", there to 0, topOf(14) to count("Back to current sentence"))
+        restoring.emulateSavedInstanceStateRestore()
+        assertEquals("back from another screen", there, topOf(14))
 
         state = heardAt(31).copy(followRequest = 2)
         compose.waitForIdle()
@@ -250,6 +253,17 @@ class ReaderStandScreenTest {
         state = heardAt(40, isPlaying = true)
         compose.waitForIdle()
         assertNotEquals("from now on the page follows", before, runCatching { topOf(10) }.getOrNull())
+    }
+
+    @Test
+    fun `somebody who came back from another screen and had scrolled away is still there, also in the heard book`() {
+        val restoring = StateRestorationTester(compose)
+        restoring.setContent { Screen() }
+        open(heardAt(31).copy(followRequest = 1))
+        scrollAway()
+        val there = topOf(14)
+        restoring.emulateSavedInstanceStateRestore()
+        assertEquals(there to 1, topOf(14) to count("Back to current sentence"))
     }
 
     @Test
