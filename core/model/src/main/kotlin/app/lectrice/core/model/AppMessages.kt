@@ -5,7 +5,7 @@ sealed interface AppMessage {
     /** The book that gave way to another one; there is a way back to it. */
     data class Waits(val documentId: String, val title: String, val pageLabel: String) : AppMessage
 
-    /** PDFs that were added while another book is listened to. */
+    /** PDFs that were added and don't open by themselves. */
     sealed interface Import : AppMessage
 
     data class Added(val documentId: String, val fileName: String) : Import
@@ -20,6 +20,9 @@ sealed interface AppMessage {
     data object SentenceLeftOut : Plain
 
     data object ComputerLost : Plain
+
+    /** A PDF. The library keeps the reason. */
+    data object NotAdded : Plain
 
     data class PlaceNotSaved(val isStorageFull: Boolean) : Plain
 

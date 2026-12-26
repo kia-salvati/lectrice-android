@@ -113,6 +113,7 @@ import app.lectrice.core.designsystem.ProgressLine
 import app.lectrice.core.designsystem.Spinner
 import app.lectrice.core.designsystem.StatusBarScrim
 import app.lectrice.core.designsystem.Text
+import app.lectrice.core.designsystem.UsesScreen
 import app.lectrice.core.designsystem.canSayOwnMessage
 import app.lectrice.core.designsystem.motionSpring
 import app.lectrice.core.model.BookmarkState
@@ -690,6 +691,7 @@ private fun rememberBookmarkMessageHandlers(state: ReaderUiState, actions: Reade
 @Composable
 private fun ListenLayer(state: ReaderUiState, actions: ReaderActions, ui: ReaderScreenState, scrubber: ScrubberState, whenUnlocked: (action: () -> Unit) -> Unit) {
     if (!ui.listenOpen || state.listen == null) return
+    UsesScreen()
     val bookmarkMessage = rememberBookmarkMessageHandlers(state, actions, ui, whenUnlocked)
     ListenView(
         state = state,

@@ -76,6 +76,7 @@
     <string name="message_open_a11y">Open %1$s</string>
     <string name="message_sentence_left_out">One sentence couldn’t be read. It was left out.</string>
     <string name="message_computer_lost">Your computer isn’t reachable. The phone carries on by itself.</string>
+    <string name="message_not_added">A PDF couldn’t be added. The library says why.</string>
     <string name="message_place_storage_full">Your place isn’t being saved: your phone is out of space. Free some space, and Lectrice saves it again.</string>
     <string name="message_place_not_saved">Your place isn’t being saved. Lectrice couldn’t write to the phone’s storage. It keeps trying.</string>
     <string name="message_no_chapters">The sleep timer is off: this book has no chapters.</string>

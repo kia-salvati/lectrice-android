@@ -354,6 +354,7 @@ class BottomDrawingsTest {
             AppMessage.SeveralAdded(5),
             AppMessage.SentenceLeftOut,
             AppMessage.ComputerLost,
+            AppMessage.NotAdded,
             AppMessage.PlaceNotSaved(isStorageFull = true),
             AppMessage.PlaceNotSaved(isStorageFull = false),
             AppMessage.NoChapters,

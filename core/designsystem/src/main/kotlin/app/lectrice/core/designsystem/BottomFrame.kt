@@ -27,7 +27,11 @@ fun PageEnd(air: Dp = 48.dp) = Spacer(Modifier.navigationBarsPadding().height(ai
  */
 class ScreenCover {
     private var covers by mutableIntStateOf(0)
+    private var views by mutableIntStateOf(0)
     val isCovered: Boolean get() = covers > 0
+
+    /** Whoever is here is busy with something that he opened, so no other screen may come by itself. */
+    val isInUse: Boolean get() = isCovered || views > 0
 
     internal fun add() {
         covers++
@@ -35,6 +39,14 @@ class ScreenCover {
 
     internal fun remove() {
         covers--
+    }
+
+    internal fun addView() {
+        views++
+    }
+
+    internal fun removeView() {
+        views--
     }
 }
 
@@ -48,5 +60,15 @@ fun CoversScreen() {
     DisposableEffect(cover) {
         cover.add()
         onDispose { cover.remove() }
+    }
+}
+
+/** For a view that takes the whole screen and leaves the messages their place: nothing opens over it by itself ([ScreenCover.isInUse]). */
+@Composable
+fun UsesScreen() {
+    val cover = LocalScreenCover.current ?: return
+    DisposableEffect(cover) {
+        cover.addView()
+        onDispose { cover.removeView() }
     }
 }

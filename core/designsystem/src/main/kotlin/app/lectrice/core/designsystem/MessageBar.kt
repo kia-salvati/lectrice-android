@@ -111,6 +111,7 @@ private fun AppMessage.text(): String = when (this) {
     is AppMessage.SeveralAdded -> pluralStringResource(R.plurals.message_several_added, count, count)
     AppMessage.SentenceLeftOut -> stringResource(R.string.message_sentence_left_out)
     AppMessage.ComputerLost -> stringResource(R.string.message_computer_lost)
+    AppMessage.NotAdded -> stringResource(R.string.message_not_added)
     is AppMessage.PlaceNotSaved -> stringResource(if (isStorageFull) R.string.message_place_storage_full else R.string.message_place_not_saved)
     AppMessage.NoChapters -> stringResource(R.string.message_no_chapters)
     is AppMessage.NotOpened -> stringResource(R.string.message_not_opened, isolated(shortTitle(title)))
