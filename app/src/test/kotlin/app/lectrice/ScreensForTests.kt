@@ -201,7 +201,7 @@ internal class AppForTests(val player: PlayerWithOneBook = PlayerWithOneBook()) 
         )
         val found = listOf(FoundComputer("2", "Mia's desktop", "192.0.2.9:8080", paired = false))
 
-        private val card = ContinueCard("a", "The Invented Book", 38, location = null, timeLeft = "4 h 12 min left", finished = false, playing = false, CardPlayLabel.Book("The Invented Book"))
+        private val card = ContinueCard("a", "The Invented Book", 38, location = null, timeLeft = "4 h 12 min left", finished = false, CardPlayLabel.Book("The Invented Book"))
 
         private fun row(index: Int) = RecentRow("row-$index", "Invented Book ${index + 1}", "IB", index % 6, "18 pages · opened 2 hours ago", percent = 34, finished = false)
 

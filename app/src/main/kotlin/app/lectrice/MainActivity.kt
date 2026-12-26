@@ -239,7 +239,8 @@ private fun AppScreens(screens: OpenScreens, container: AppContainer) {
 private fun LibraryRoute(navigator: Navigator, container: AppContainer) {
     val navigation = remember(navigator) {
         object : LibraryNavigation {
-            override fun openReader(documentId: String, play: Boolean) = navigator.showBook(documentId, if (play) ReaderWish.Listen else ReaderWish.Look)
+            override fun openBook(documentId: String) = navigator.showBook(documentId, ReaderWish.Look)
+            override fun listenTo(documentId: String) = navigator.showBook(documentId, ReaderWish.Listen)
             override fun openSettings() = navigator.push(Screen.Settings)
             override fun openModelSetup() = navigator.push(Screen.ChooseModel)
             override fun openDownload() = navigator.push(Screen.Download)

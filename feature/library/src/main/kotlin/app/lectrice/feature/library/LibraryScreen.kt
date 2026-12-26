@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -37,6 +38,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,6 +71,7 @@ import app.lectrice.core.designsystem.BottomSheet
 import app.lectrice.core.designsystem.CheckboxRow
 import app.lectrice.core.designsystem.CoverTile
 import app.lectrice.core.designsystem.Divider
+import app.lectrice.core.designsystem.Equalizer
 import app.lectrice.core.designsystem.LectriceCard
 import app.lectrice.core.designsystem.LectriceDialog
 import app.lectrice.core.designsystem.LectriceIcon
@@ -130,7 +133,7 @@ fun LibraryScreen(state: LibraryUiState, actions: LibraryActions, onPickPdf: () 
         state.snackbar?.takeIf { canSayOwn }?.let { LibrarySnackbarHost(it, actions, Modifier.align(Alignment.BottomCenter)) }
         state.bookSheet?.let { BookSheet(it, actions) }
         state.rename?.let { RenameDialog(it, actions) }
-        state.removeConfirm?.let { RemoveDialog(it, actions) }
+        state.removeConfirm?.let { RemoveDialog(it, stopsVoice = it.documentId == state.listenedToId, actions) }
         state.incomingConfirm?.let { IncomingDialog(it, actions) } ?: FileMessages(state, actions, onPickPdf)
     }
 }
@@ -191,6 +194,7 @@ private fun LibraryList(state: LibraryUiState, actions: LibraryActions) {
             .distinctUntilChanged()
             .collect { (last, total) -> if (last != null && last >= total - 1 - LOAD_MORE_AHEAD) actions.loadMore() }
     }
+    KeepRowsInPlace(listState, state)
     val stacked = LocalDensity.current.fontScale >= STACK_FONT_SCALE
     val bottomSpace = maxOf(LIST_BOTTOM_SPACE, WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + LocalBottomRoom.current)
     LazyColumn(state = listState, contentPadding = PaddingValues(bottom = bottomSpace), modifier = Modifier.fillMaxSize()) {
@@ -222,6 +226,30 @@ private fun LibraryList(state: LibraryUiState, actions: LibraryActions) {
     }
 }
 
+/**
+ * Another book can come to the top while somebody looks further down: "Go back" is pressed, or Play on a headset. The rows that he sees stay where
+ * they are. Left alone, the list would follow the row that goes up, or move by the height of the card.
+ */
+@Composable
+private fun KeepRowsInPlace(listState: LazyListState, state: LibraryUiState) {
+    val onTop = listOf(state.continueCard?.documentId, state.recent.firstOrNull()?.takeIf { it.inPlayer != null }?.documentId)
+    val before = remember { arrayOf(onTop) }
+    // After the change is known, and before the list is laid out with it.
+    SideEffect {
+        if (before[0] == onTop) return@SideEffect
+        val moved = before[0] + onTop
+        before[0] = onTop
+        if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) return@SideEffect
+        val (place, row) = listState.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { item ->
+            state.recent.indexOfFirst { it.documentId == item.key && it.documentId !in moved }.takeIf { it >= 0 }?.let { item.offset to it }
+        } ?: return@SideEffect
+        listState.requestScrollToItem(state.itemsAboveBooks() + row, -place)
+    }
+}
+
+/** As [LibraryList] puts them: the header, "Recent", and what is there now and then. */
+private fun LibraryUiState.itemsAboveBooks(): Int = 2 + listOf(listFailed, banner != null, continueCard != null, damaged != null).count { it } + imports.size
+
 @Composable
 private fun LibraryBannerView(banner: LibraryBanner, onAction: () -> Unit, modifier: Modifier) {
     when (banner) {
@@ -249,7 +277,7 @@ private fun ContinueCardView(card: ContinueCard, actions: LibraryActions, stacke
         Modifier
             .padding(horizontal = LectriceTheme.space.l)
             .fillMaxWidth()
-            .combinedClickable(interactionSource = null, indication = ripple(), onClick = { actions.openBook(card.documentId, false) }, onLongClick = { actions.openBookSheet(card.documentId) })
+            .combinedClickable(interactionSource = null, indication = ripple(), onClick = { actions.openBook(card.documentId) }, onLongClick = { actions.openBookSheet(card.documentId) })
             .semantics { customActions = bookActions },
         padding = 0.dp,
     ) {
@@ -271,7 +299,7 @@ private fun ContinueCardView(card: ContinueCard, actions: LibraryActions, stacke
                 is CardPlayLabel.FromPage -> stringResource(R.string.library_card_play_from_page, label.title, label.page)
                 is CardPlayLabel.Again -> stringResource(R.string.library_card_play_again, label.title)
             }
-            val play: @Composable () -> Unit = { PlayButton(card.playing, actions::togglePlayOnCard, playLabel) }
+            val play: @Composable () -> Unit = { PlayButton(playing = false, { actions.listenTo(card.documentId) }, playLabel) }
             if (stacked) {
                 Column(Modifier.padding(LectriceTheme.space.l), horizontalAlignment = Alignment.End) {
                     text()
@@ -297,14 +325,14 @@ private fun RecentRowView(row: RecentRow, actions: LibraryActions, stacked: Bool
         row.percent != null -> stringResource(R.string.library_row_continue, row.percent)
         else -> stringResource(R.string.library_row_start)
     }
-    val description = if (row.percent != null) {
-        stringResource(R.string.library_row_a11y_started, row.title, row.percent, row.meta)
-    } else {
-        stringResource(R.string.library_row_a11y_not_started, row.title, row.meta)
+    val description = when {
+        row.inPlayer != null -> stringResource(R.string.library_row_a11y_in_player, row.title, row.percent ?: 0, row.meta)
+        row.percent != null -> stringResource(R.string.library_row_a11y_started, row.title, row.percent, row.meta)
+        else -> stringResource(R.string.library_row_a11y_not_started, row.title, row.meta)
     }
     val action: @Composable (Modifier, Alignment.Horizontal) -> Unit = { modifier, align ->
         Column(modifier, horizontalAlignment = align, verticalArrangement = Arrangement.spacedBy(LectriceTheme.space.xs)) {
-            Text(progressText, style = LectriceTheme.type.label, color = c.accent)
+            if (row.inPlayer == null) Text(progressText, style = LectriceTheme.type.label, color = c.accent) else Equalizer(tint = c.accent, still = row.inPlayer == InPlayer.Silent)
             ProgressBarSmall((row.percent ?: 0) / PERCENT)
         }
     }
@@ -315,7 +343,7 @@ private fun RecentRowView(row: RecentRow, actions: LibraryActions, stacked: Bool
             subtitle = row.meta,
             minHeight = 72.dp,
             titleMaxLines = 1,
-            onClick = { actions.openBook(row.documentId, false) },
+            onClick = { actions.openBook(row.documentId) },
             onLongClick = { actions.openBookSheet(row.documentId) },
             contentDescription = description,
             customActions = bookActions(row.documentId, actions),
@@ -612,9 +640,9 @@ private fun renameProblem(name: ErrorName): Int = when (name) {
     else -> R.string.library_error_other
 }
 
-/** L7c (file 21 §3.1). */
+/** L7c (file 21 §3.1). [stopsVoice]: also that of a book that waits for the end of a voice sample. */
 @Composable
-private fun RemoveDialog(confirm: RemoveConfirm, actions: LibraryActions) {
+private fun RemoveDialog(confirm: RemoveConfirm, stopsVoice: Boolean, actions: LibraryActions) {
     val c = LectriceTheme.colors
     var deleteExports by rememberSaveable(confirm.documentId) { mutableStateOf(false) }
     val frees = confirm.freesBytes?.let(Sizes::format) ?: stringResource(R.string.book_sheet_meta_loading)
@@ -624,7 +652,7 @@ private fun RemoveDialog(confirm: RemoveConfirm, actions: LibraryActions) {
         onDismiss = actions::cancelRemove,
         extra = {
             if (confirm.hasRunningExport) Text(stringResource(R.string.remove_export_cancelled), Modifier.padding(top = LectriceTheme.space.s), style = LectriceTheme.type.body)
-            if (confirm.isPlaying) Text(stringResource(R.string.remove_playback_stops), Modifier.padding(top = LectriceTheme.space.s), style = LectriceTheme.type.body)
+            if (stopsVoice) Text(stringResource(R.string.remove_voice_stops), Modifier.padding(top = LectriceTheme.space.s), style = LectriceTheme.type.body)
             if (confirm.exportCount > 0) {
                 val size = Sizes.format(confirm.exportBytes)
                 val label = if (confirm.exportCount == 1) stringResource(R.string.remove_also_one, size) else stringResource(R.string.remove_also_many, confirm.exportCount, size)

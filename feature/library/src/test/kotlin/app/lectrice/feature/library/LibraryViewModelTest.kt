@@ -4,6 +4,7 @@ import app.lectrice.core.model.AppSettings
 import app.lectrice.core.model.AudioExport
 import app.lectrice.core.model.AudiobookImport
 import app.lectrice.core.model.AudiobookRepository
+import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.Block
 import app.lectrice.core.model.BlockKind
 import app.lectrice.core.model.Document
@@ -27,6 +28,7 @@ import app.lectrice.core.model.PdfSource
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackState
+import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.Progress
 import app.lectrice.core.model.RemovalController
@@ -44,11 +46,13 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -65,6 +69,8 @@ class LibraryViewModelTest {
     private val navigation = FakeNavigation()
     private val notices = LibraryNotices()
     private val retitled = mutableListOf<Pair<String, String>>()
+    private val sources = mutableListOf<Pair<String, AudioSource>>()
+    private val player = MutableStateFlow(PlaybackState())
     private lateinit var removal: RemovalController
 
     /** One that is older than the library's screen. */
@@ -76,12 +82,18 @@ class LibraryViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun TestScope.viewModel(): LibraryViewModel {
+    /** [seen]: what the screen could have drawn from the start on. */
+    private fun TestScope.viewModel(seen: MutableList<LibraryUiState> = mutableListOf()): LibraryViewModel {
         val playback = object : PlaybackController by unused() {
-            override val state = MutableStateFlow(PlaybackState())
-            override suspend fun stopFor(documentId: String) = Unit
+            override val state = player
+            override suspend fun stopFor(documentId: String) {
+                if (player.value.documentId == documentId) player.value = PlaybackState()
+            }
             override fun retitle(documentId: String, title: String) {
                 retitled += documentId to title
+            }
+            override fun setAudioSource(documentId: String, source: AudioSource) {
+                sources += documentId to source
             }
         }
         val voice = object : VoiceAvailability {
@@ -93,9 +105,232 @@ class LibraryViewModelTest {
             library, playback, imports ?: ImportQueue(library, backgroundScope), removal, settings, voice,
             navigation, FakeAudiobooks, incoming, notices, exports, now = { 0L },
         )
+        backgroundScope.launch { model.uiState.collect(seen::add) }
         advanceUntilIdle()
         return model
     }
+
+    // ---- The book in the small player ---------------------------------------------------------------------------
+
+    private fun played(id: String, status: PlaybackStatus = PlaybackStatus.Playing, sentenceId: Int = 49) = PlaybackState(documentId = id, currentSentenceId = sentenceId, status = status, wasPlayed = true)
+
+    private fun LibraryViewModel.rows() = uiState.value.recent.map { it.documentId }
+
+    private fun LibraryViewModel.marked() = uiState.value.recent.filter { it.inPlayer != null }.map { it.documentId to it.inPlayer }
+
+    /** What the screen could have drawn from now on. */
+    private fun TestScope.seen(model: LibraryViewModel) = mutableListOf<LibraryUiState>().also { seen -> backgroundScope.launch { model.uiState.collect(seen::add) } }
+
+    @Test
+    fun `the book in the small player is the first row, and there is no card`() = runTest(dispatcher) {
+        library.lastSentenceId = 3
+        library.others = listOf("b", "c", "d").map(::invented)
+        val model = viewModel()
+        assertEquals(BOOK to listOf("b", "c", "d"), model.uiState.value.continueCard?.documentId to model.rows())
+
+        player.value = played("c")
+        advanceUntilIdle()
+        assertNull(model.uiState.value.continueCard)
+        assertEquals(listOf("c", BOOK, "b", "d"), model.rows())
+        assertEquals(listOf("c" to InPlayer.Sounds), model.marked())
+        assertEquals("where the reading is now", 50, model.uiState.value.recent.first().percent)
+
+        player.value = played("b")
+        advanceUntilIdle()
+        assertEquals("another one took over", listOf("b", BOOK, "c", "d"), model.rows())
+
+        player.value = PlaybackState()
+        advanceUntilIdle()
+        assertEquals("the small player is gone", BOOK to listOf("b", "c", "d"), model.uiState.value.continueCard?.documentId to model.rows())
+        assertEquals(emptyList<Any>(), model.marked())
+    }
+
+    @Test
+    fun `its bars move only while the voice is heard`() = runTest(dispatcher) {
+        val model = viewModel()
+        val silent = listOf(PlaybackStatus.Paused, PlaybackStatus.Preparing, PlaybackStatus.CatchingUp, PlaybackStatus.Finished, PlaybackStatus.VoiceMissing, PlaybackStatus.VoiceFailed).map { played(BOOK, it) } +
+            listOf(played(BOOK).copy(isInterrupted = true), played(BOOK, PlaybackStatus.Paused).copy(isWaiting = true), played(BOOK).copy(audiobookMissing = true))
+        for (state in silent) {
+            player.value = state
+            advanceUntilIdle()
+            assertEquals("$state", listOf(BOOK to InPlayer.Silent), model.marked())
+        }
+        player.value = played(BOOK)
+        advanceUntilIdle()
+        assertEquals(listOf(BOOK to InPlayer.Sounds), model.marked())
+    }
+
+    @Test
+    fun `a book that was only opened changes nothing`() = runTest(dispatcher) {
+        library.lastSentenceId = 3
+        library.others = listOf("b", "c").map(::invented)
+        val model = viewModel()
+        val before = model.uiState.value
+        player.value = played("c", PlaybackStatus.Paused).copy(wasPlayed = false)
+        advanceUntilIdle()
+        assertEquals(before, model.uiState.value)
+    }
+
+    @Test
+    fun `it is the first row also when it isn't among the loaded ones, and no book is there twice`() = runTest(dispatcher) {
+        library.others = List(44) { invented("book-${it + 2}") }
+        val model = viewModel()
+        assertEquals(20, model.rows().size)
+        player.value = played("book-30")
+        advanceUntilIdle()
+        assertEquals("book-30", model.rows().first())
+        assertEquals(21, model.rows().size)
+
+        model.loadMore()
+        advanceUntilIdle()
+        model.loadMore()
+        advanceUntilIdle()
+        assertEquals(listOf("book-30") + library.all().map { it.id }.filter { it != "book-30" }, model.rows())
+
+        val seen = seen(model)
+        library.others = library.others.map { it.copy(title = "Anew ${it.id}") }
+        model.reload()
+        advanceUntilIdle()
+        assertEquals("book-30", model.rows().first())
+        assertEquals("Anew book-30", model.uiState.value.recent.first().title)
+        assertTrue("never without it meanwhile", seen.all { it.recent.firstOrNull()?.documentId == "book-30" && it.continueCard == null })
+    }
+
+    @Test
+    fun `the reading goes on while the list is read - what is seen stays until it is there`() = runTest(dispatcher) {
+        library.others = listOf(invented("b"))
+        library.listing = CompletableDeferred()
+        val model = viewModel()
+        player.value = played("b")
+        advanceUntilIdle()
+        assertEquals(true to emptyList<String>(), model.uiState.value.loading to model.rows())
+        library.listing!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf("b", BOOK), model.rows())
+
+        library.listing = CompletableDeferred()
+        model.reload()
+        player.value = played("b", sentenceId = 50)
+        advanceUntilIdle()
+        assertEquals(listOf("b", BOOK), model.rows())
+        library.listing!!.completeExceptionally(LectriceError(ErrorName.StorageFailed))
+        player.value = played("b", sentenceId = 51)
+        advanceUntilIdle()
+        assertEquals("the list couldn't be read, and that stays said", true to listOf("b", BOOK), model.uiState.value.listFailed to model.rows())
+    }
+
+    /** The restart of the app brings it back while the list is loaded. */
+    @Test
+    fun `it is there from the first list on`() = runTest(dispatcher) {
+        library.lastSentenceId = 3
+        library.others = List(30) { invented("book-${it + 2}") }
+        player.value = played("book-30", PlaybackStatus.Paused)
+        val seen = mutableListOf<LibraryUiState>()
+        viewModel(seen)
+        assertTrue(seen.all { it.continueCard == null })
+        assertEquals(listOf("book-30"), seen.filter { !it.loading }.map { it.recent.firstOrNull()?.documentId }.distinct())
+    }
+
+    @Test
+    fun `it can be renamed and removed from there, too`() = runTest(dispatcher) {
+        library.others = List(30) { invented("book-${it + 2}") }
+        player.value = played("book-30", PlaybackStatus.Paused)
+        val model = viewModel()
+        model.openBookSheet("book-30")
+        assertEquals("Invented book-30", model.uiState.value.bookSheet?.title)
+        model.askRename("book-30")
+        model.rename("Paper Boats")
+        advanceUntilIdle()
+        assertEquals("Paper Boats", model.uiState.value.recent.first().title)
+
+        model.askRemove("book-30")
+        advanceUntilIdle()
+        assertEquals("Paper Boats", model.uiState.value.removeConfirm?.title)
+    }
+
+    @Test
+    fun `it is removed - it goes at once and for good, and Undo brings the book without its voice`() = runTest(dispatcher) {
+        library.lastSentenceId = 3
+        library.others = listOf(invented("b").copy(lastSentenceId = 5))
+        player.value = played(BOOK)
+        val model = viewModel()
+        val seen = seen(model)
+        library.removal = CompletableDeferred()
+        model.askRemove(BOOK)
+        advanceUntilIdle()
+        model.confirmRemove(deleteExports = false)
+        advanceUntilIdle()
+        assertEquals("b" to emptyList<String>(), model.uiState.value.continueCard?.documentId to model.rows())
+        library.removal!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("b" to emptyList<String>(), model.uiState.value.continueCard?.documentId to model.rows())
+        val gone = seen.dropWhile { it.recent.any { row -> row.documentId == BOOK } }
+        assertTrue(gone.isNotEmpty() && gone.none { it.continueCard?.documentId == BOOK || it.recent.any { row -> row.documentId == BOOK } })
+
+        model.undoRemove()
+        advanceUntilIdle()
+        assertEquals(BOOK to listOf("b"), model.uiState.value.continueCard?.documentId to model.rows())
+        assertEquals(PlaybackState(), player.value)
+    }
+
+    @Test
+    fun `a removal that fails leaves the book in the list`() = runTest(dispatcher) {
+        library.lastSentenceId = 3
+        val model = viewModel()
+        library.removal = CompletableDeferred<Unit>().apply { completeExceptionally(LectriceError(ErrorName.StorageFailed)) }
+        model.askRemove(BOOK)
+        advanceUntilIdle()
+        model.confirmRemove(deleteExports = false)
+        advanceUntilIdle()
+        assertEquals(LibrarySnackbar.Error(ErrorName.StorageFailed) to BOOK, model.uiState.value.snackbar to model.uiState.value.continueCard?.documentId)
+    }
+
+    @Test
+    fun `the question knows whose voice a removal stops, also when that changes while it is open`() = runTest(dispatcher) {
+        library.others = listOf(invented("b"))
+        val model = viewModel()
+        model.askRemove(BOOK)
+        advanceUntilIdle()
+        val cases = listOf(
+            played(BOOK) to BOOK,
+            played(BOOK, PlaybackStatus.Preparing) to BOOK,
+            played(BOOK).copy(isInterrupted = true) to BOOK,
+            played(BOOK, PlaybackStatus.Paused) to null,
+            played(BOOK, PlaybackStatus.Paused).copy(isWaiting = true) to BOOK,
+            played(BOOK, PlaybackStatus.Finished) to null,
+            played(BOOK, PlaybackStatus.VoiceFailed) to null,
+            // What waits for "Go back" is silent, and the voice is the other book's.
+            played("b") to "b",
+            PlaybackState() to null,
+        )
+        for ((state, listenedTo) in cases) {
+            player.value = state
+            advanceUntilIdle()
+            assertEquals("$state", listenedTo, model.uiState.value.listenedToId)
+        }
+        assertEquals(BOOK, model.uiState.value.removeConfirm?.documentId)
+    }
+
+    @Test
+    fun `what is pressed here is only told, whatever is heard`() = runTest(dispatcher) {
+        val model = viewModel()
+        for (state in listOf(PlaybackState(), played(BOOK), played(BOOK, PlaybackStatus.Paused).copy(wasPlayed = false), played("b"))) {
+            player.value = state
+            navigation.opened.clear()
+            navigation.listenedTo.clear()
+            sources.clear()
+            model.openBook(BOOK)
+            assertEquals("$state", listOf(BOOK) to emptyList<String>(), navigation.opened to navigation.listenedTo)
+            model.listenTo(BOOK)
+            assertEquals("$state", listOf(BOOK), navigation.listenedTo)
+            assertEquals(emptyList<Any>(), sources)
+            model.listenToLinked(BOOK)
+            assertEquals("$state: from its audiobook", listOf(BOOK to AudioSource.Audiobook), sources)
+            assertEquals("$state", listOf(BOOK, BOOK), navigation.listenedTo)
+        }
+    }
+
+    // ---- Removing -----------------------------------------------------------------------------------------------
 
     @Test
     fun `the question before a removal names the finished exports still in Lectrice`() = runTest(dispatcher) {
@@ -432,26 +667,48 @@ private class FakeLibrary : LibraryRepository by unused() {
     val names = mutableListOf<String?>()
     var renameFails: ErrorName? = null
 
-    private fun book(title: String = "Copper Lamps") = DocumentSummary(BOOK, title, "lamps.pdf", 1, 100, 0, 0, lastSentenceId, pdfTitle = "Copper Lamps")
+    private fun book() = DocumentSummary(BOOK, "Copper Lamps", "lamps.pdf", 1, 100, 0, 0, lastSentenceId, pdfTitle = "Copper Lamps")
     override suspend fun rename(documentId: String, title: String?): DocumentSummary {
         renameFails?.let { throw LectriceError(it) }
         names += title
-        return book(title ?: "Copper Lamps")
+        if (title == null) newNames -= documentId else newNames[documentId] = title
+        return all().first { it.id == documentId }
     }
     /** An import runs until it completes; without it, no picked file can be read. */
     var importEnds: CompletableDeferred<ImportResult>? = null
     val described = mutableListOf<PdfSource>()
 
     override suspend fun importPdf(source: PdfSource, info: PdfInfo): ImportResult = importEnds!!.await()
+
+    /** After the first book. */
+    var others = emptyList<DocumentSummary>()
+    private val newNames = mutableMapOf<String, String>()
+    private val removed = mutableSetOf<String>()
+
+    /** A removal lasts until it completes. */
+    var removal: CompletableDeferred<Unit>? = null
+
+    /** Reading the list lasts until it completes. */
+    var listing: CompletableDeferred<Unit>? = null
+
+    fun all() = (listOf(book()) + others).filter { it.id !in removed }.map { it.copy(title = newNames[it.id] ?: it.title) }
+
     override suspend fun listRecent(limit: Int, offset: Int): SummaryPage {
         listed++
-        return SummaryPage(listOf(book()), 1, limit, offset)
+        listing?.await()
+        return SummaryPage(all().drop(offset).take(limit), all().size, limit, offset)
     }
-    override suspend fun overview(documentId: String) = DocumentOverview(book(), isOutdated)
+    override suspend fun overview(documentId: String) = DocumentOverview(all().first { it.id == documentId }, isOutdated)
     override suspend fun listDamaged() = damaged
     override suspend fun countWaiting() = waiting
-    override suspend fun removeDocument(documentId: String) = Unit
-    override suspend fun restoreDocument(documentId: String) = book().also { restored += documentId }
+    override suspend fun removeDocument(documentId: String) {
+        removal?.await()
+        removed += documentId
+    }
+    override suspend fun restoreDocument(documentId: String): DocumentSummary {
+        removed -= documentId
+        return book().also { restored += documentId }
+    }
     override suspend fun purgeRemoved(deleteExportsFor: List<String>) {
         purges++
     }
@@ -473,11 +730,18 @@ private object FakeAudiobooks : AudiobookRepository by unused() {
     override suspend fun import(uri: String, fromAnotherApp: Boolean): AudiobookImport = AudiobookImport.BookMissing
 }
 
+private fun invented(id: String) = DocumentSummary(id, "Invented $id", "$id.pdf", 1, 100, 0, 0, null)
+
 private class FakeNavigation : LibraryNavigation by unused() {
     val opened = mutableListOf<String>()
+    val listenedTo = mutableListOf<String>()
 
-    override fun openReader(documentId: String, play: Boolean) {
+    override fun openBook(documentId: String) {
         opened += documentId
+    }
+
+    override fun listenTo(documentId: String) {
+        listenedTo += documentId
     }
 }
 

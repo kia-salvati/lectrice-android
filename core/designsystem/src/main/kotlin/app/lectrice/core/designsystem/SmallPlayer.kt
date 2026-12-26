@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -150,9 +149,7 @@ private fun PlayerWords(words: SmallPlayerWords, parts: Set<PlayerPart>, givenUp
         horizontalArrangement = Arrangement.spacedBy(MARK_GAP),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (PlayerPart.Bars in parts) {
-            CompositionLocalProvider(LocalReducedMotion provides (LocalReducedMotion.current || words == SmallPlayerWords.InCall)) { Equalizer() }
-        }
+        if (PlayerPart.Bars in parts) Equalizer(still = words == SmallPlayerWords.InCall)
         if (PlayerPart.Moon in parts) LectriceIcon(LectriceIcons.Bedtime, null, size = MOON_SIZE)
         StatusLine(statusParts(words, parts, title, pageLabel), style = LectriceTheme.type.label, color = LectriceTheme.colors.fg)
     }

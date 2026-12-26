@@ -612,11 +612,10 @@ fun Spinner(modifier: Modifier = Modifier, size: Dp = 16.dp, stroke: Dp = 2.dp, 
     }
 }
 
-/** "Playing" mark: three rounded bars bouncing between 4 and 14 dp with offset phases; static 8/14/10 under reduced motion. */
+/** "Playing" mark: three rounded bars bouncing between 4 and 14 dp with offset phases; static 8/14/10 while it is [still] and under reduced motion. */
 @Composable
-fun Equalizer(modifier: Modifier = Modifier, tint: Color = LectriceTheme.colors.fg) {
-    val reduced = LocalReducedMotion.current
-    val heights: List<Dp> = if (reduced) {
+fun Equalizer(modifier: Modifier = Modifier, tint: Color = LectriceTheme.colors.fg, still: Boolean = false) {
+    val heights: List<Dp> = if (still || LocalReducedMotion.current) {
         EQ_STATIC_HEIGHTS
     } else {
         val transition = rememberInfiniteTransition(label = "equalizer")

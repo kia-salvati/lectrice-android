@@ -4,7 +4,10 @@ import app.lectrice.core.model.DamagedBook
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.StatusPart
 
-/** The Continue card (file 02 §3.1–3.2). [location] and [timeLeft] fill in once the book's document has loaded. */
+/**
+ * The Continue card (file 02 §3.1–3.2), only while there is no small player. [location] and [timeLeft] fill in once the book's document has
+ * loaded.
+ */
 data class ContinueCard(
     val documentId: String,
     val title: String,
@@ -13,8 +16,6 @@ data class ContinueCard(
     /** "4 h 12 min left" */
     val timeLeft: String?,
     val finished: Boolean,
-    /** The card's book is the one playing: its button pauses. */
-    val playing: Boolean,
     val playLabel: CardPlayLabel,
 )
 
@@ -45,7 +46,12 @@ data class RecentRow(
     val percent: Int?,
     /** Read to the end: "Finished · listen again" instead of "Continue · 100 %". */
     val finished: Boolean,
+    /** Set for the book in the small player: a mark takes the place of the words. */
+    val inPlayer: InPlayer? = null,
 )
+
+/** The mark's bars move only while the voice is heard. */
+enum class InPlayer { Sounds, Silent }
 
 /** An import row: running ("Reading… cleaning text") or queued ("Waiting…"). */
 data class ImportRow(val key: Long, val displayName: String, val running: Boolean)
@@ -89,7 +95,6 @@ data class RemoveConfirm(
     val documentId: String,
     val title: String,
     val freesBytes: Long?,
-    val isPlaying: Boolean,
     val hasRunningExport: Boolean,
     /** Finished exports of this book in Lectrice: count and bytes; 0 = no checkbox. */
     val exportCount: Int,
@@ -155,6 +160,7 @@ data class LibraryUiState(
     /** True until the first page answers (the screen waits 150 ms before showing placeholders). */
     val loading: Boolean = true,
     val continueCard: ContinueCard? = null,
+    /** The book in the small player is the first one. */
     val recent: List<RecentRow> = emptyList(),
     val imports: List<ImportRow> = emptyList(),
     val banner: LibraryBanner? = null,
@@ -168,6 +174,8 @@ data class LibraryUiState(
     val bookSheet: BookSheet? = null,
     val rename: RenameBook? = null,
     val removeConfirm: RemoveConfirm? = null,
+    /** The voice stops when this book is removed. */
+    val listenedToId: String? = null,
     val snackbar: LibrarySnackbar? = null,
     /** File 23 S4 sheet; non-null while shown. */
     val audiobookBookMissing: AudiobookBookMissing? = null,
@@ -179,8 +187,8 @@ data class LibraryUiState(
 
 /** What the screen can ask for. */
 interface LibraryActions {
-    fun openBook(documentId: String, play: Boolean)
-    fun togglePlayOnCard()
+    fun openBook(documentId: String)
+    fun listenTo(documentId: String)
     fun loadMore()
     fun retryList()
     fun pickedPdf(uri: String)
