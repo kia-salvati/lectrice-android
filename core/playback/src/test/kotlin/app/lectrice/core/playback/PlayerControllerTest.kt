@@ -1,59 +1,13 @@
 package app.lectrice.core.playback
 
-import android.content.Context
-import android.os.Looper
 import app.lectrice.core.model.AudioSource
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 
-/** The controller with Android's own player. The books play from their audiobooks, which needs no voice. */
-@RunWith(RobolectricTestRunner::class)
-class PlayerControllerTest {
-    private val context: Context = RuntimeEnvironment.getApplication()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val settings = FakeSettings().apply { sources += mapOf("a" to AudioSource.Audiobook, "b" to AudioSource.Audiobook) }
-    private val audiobooks = FakeAudiobooks("a", "b")
-
-    /** One for each audiobook that was loaded, in that order. */
-    private val slicers = mutableListOf<FakeSlicer>()
-    private val controller = testController(context, scope, settings, audiobooks) { FakeSlicer().also(slicers::add) }
-
-    /** What the lock screen, a headset and a car talk to. */
-    private val session by lazy { SentencePlayer(controller.player, controller::prepareToPlay, controller::onPausePressed, controller::previous) }
-    private val sentence get() = controller.state.value.currentSentenceId
-
-    @After
-    fun end() {
-        controller.player.release()
-        scope.cancel()
-    }
-
-    private fun until(what: String, isDone: () -> Boolean) {
-        val deadline = System.nanoTime() + WAIT_NS
-        while (!isDone()) {
-            check(System.nanoTime() < deadline) { "no $what" }
-            shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(5)
-        }
-    }
-
-    private fun open(id: String, sentenceId: Int) {
-        controller.open(book(id), sentenceId, play = false)
-        until("book $id") { controller.state.value.documentId == id }
-    }
-
+internal class PlayerControllerTest : PlayerTest() {
     /** In the middle of the sentence. */
     private fun halfWay() = controller.player.seekTo(controller.player.currentMediaItemIndex, SENTENCE_MS / 2)
 
@@ -114,11 +68,6 @@ class PlayerControllerTest {
     }
 
     private fun lookUpSlowly(id: String) = CompletableDeferred<Unit>().also { audiobooks.slow[id] = it }
-
-    private fun settle() = repeat(SETTLE_TURNS) {
-        shadowOf(Looper.getMainLooper()).idle()
-        Thread.sleep(5)
-    }
 
     @Test
     fun `a book that takes long to load doesn't come after the one that was opened last`() {
@@ -184,10 +133,5 @@ class PlayerControllerTest {
             controller.goOnAfterSample()
             assertFalse(controller.player.playWhenReady)
         }
-    }
-
-    private companion object {
-        const val WAIT_NS = 5_000_000_000L
-        const val SETTLE_TURNS = 60
     }
 }

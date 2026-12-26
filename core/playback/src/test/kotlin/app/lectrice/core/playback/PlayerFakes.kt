@@ -1,9 +1,11 @@
 package app.lectrice.core.playback
 
 import android.content.Context
+import android.content.ContextWrapper
 import app.lectrice.core.data.CoreEngine
 import app.lectrice.core.data.EngineFactory
 import app.lectrice.core.data.EngineHost
+import app.lectrice.core.data.ModelSpec
 import app.lectrice.core.data.ModelStore
 import app.lectrice.core.data.RustCore
 import app.lectrice.core.model.AppSettings
@@ -16,6 +18,8 @@ import app.lectrice.core.model.AudiobookTimeline
 import app.lectrice.core.model.Block
 import app.lectrice.core.model.BlockKind
 import app.lectrice.core.model.Document
+import app.lectrice.core.model.ErrorName
+import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.LibraryRepository
 import app.lectrice.core.model.PositionSaver
 import app.lectrice.core.model.ReadAloud
@@ -27,8 +31,13 @@ import app.lectrice.core.model.VoiceRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import uniffi.lectrice_ffi.EngineConfig
+import uniffi.lectrice_ffi.EngineStatus
 import java.io.File
 import java.lang.reflect.Proxy
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.CopyOnWriteArrayList
 
 /** For the members a test never reaches. */
 internal inline fun <reified T : Any> notUsed(): T =
@@ -37,6 +46,7 @@ internal inline fun <reified T : Any> notUsed(): T =
 internal const val SENTENCES = 200
 internal const val SENTENCE_MS = 2_000L
 
+/** Every sentence is a paragraph of its own. */
 internal fun book(id: String) = Document(
     id = id,
     title = "Invented $id",
@@ -44,7 +54,7 @@ internal fun book(id: String) = Document(
     cleanerVersion = 1,
     pages = emptyList(),
     toc = emptyList(),
-    blocks = listOf(Block(0, BlockKind.Paragraph, null, 0, spoken = true, text = null, sentences = List(SENTENCES) { Sentence(it, "Sentence $it.", 0) }, cue = null)),
+    blocks = List(SENTENCES) { Block(it, BlockKind.Paragraph, null, 0, spoken = true, text = null, sentences = listOf(Sentence(it, "Sentence $it.", 0)), cue = null) },
     lastSentenceId = null,
 )
 
@@ -63,13 +73,35 @@ internal class FakeSettings : SettingsStore {
     override fun forgetBook(documentId: String) = Unit
 }
 
-private object FakeLibrary : LibraryRepository by notUsed() {
-    override suspend fun playbackOrder(documentId: String, readAloud: ReadAloud) = (0 until SENTENCES).toList()
-    override suspend fun savePosition(documentId: String, sentenceId: Int, listened: Boolean) = Unit
+internal class FakeLibrary : LibraryRepository by notUsed() {
+    /** The books whose order takes time, until it is completed. */
+    val slow = mutableMapOf<String, CompletableDeferred<Unit>>()
+
+    /** Read aloud only with the footnotes. */
+    val footnotes = mutableMapOf<String, Set<Int>>()
+
+    /** The places that were written, in that order. */
+    val saved = CopyOnWriteArrayList<Pair<String, Int>>()
+
+    override suspend fun playbackOrder(documentId: String, readAloud: ReadAloud): List<Int> {
+        slow[documentId]?.await()
+        return (0 until SENTENCES).filter { readAloud.footnotes || it !in footnotes[documentId].orEmpty() }
+    }
+
+    override suspend fun savePosition(documentId: String, sentenceId: Int, listened: Boolean) {
+        saved += documentId to sentenceId
+    }
 }
 
-private object NoVoices : VoiceRepository {
-    override suspend fun listVoices() = emptyList<Voice>()
+/** No voice is known. */
+internal class FakeVoices : VoiceRepository {
+    /** Until it is completed. */
+    @Volatile var slow: CompletableDeferred<Unit>? = null
+
+    override suspend fun listVoices(): List<Voice> {
+        slow?.await()
+        return emptyList()
+    }
 }
 
 /** Every book has an audiobook of [SENTENCES] sentences. */
@@ -77,11 +109,25 @@ internal class FakeAudiobooks(vararg documentIds: String) : AudiobookRepository 
     /** The books whose audiobook takes time to look up, until it is completed. */
     val slow = mutableMapOf<String, CompletableDeferred<Unit>>()
 
+    /** The books whose audiobook can't be read. */
+    val missing = mutableSetOf<String>()
+
     override val links = MutableStateFlow(documentIds.associateWith { AudiobookLink(it, "file:///$it.m4b", AudiobookKind.OwnExport, AudiobookMode.Sentences, false, 100, 100, SENTENCES * SENTENCE_MS, null, "$it.m4b", 1, 0, 0) })
-    override suspend fun timeline(documentId: String): AudiobookTimeline {
+    override suspend fun timeline(documentId: String): AudiobookTimeline? {
         slow[documentId]?.await()
+        if (documentId in missing) return null
         return AudiobookTimeline(AudiobookMode.Sentences, 100, SENTENCES * SENTENCE_MS, List(SENTENCES) { TimedSentence(it, it * SENTENCE_MS, (it + 1) * SENTENCE_MS) })
     }
+}
+
+/** [SENTENCE_MS] of silence as a WAV clip. */
+private val silence: ByteArray = run {
+    val sampleRate = 8_000
+    val dataBytes = (sampleRate * 2 * SENTENCE_MS / 1_000).toInt()
+    val clip = ByteBuffer.allocate(44 + dataBytes).order(ByteOrder.LITTLE_ENDIAN)
+    clip.put("RIFF".toByteArray()).putInt(36 + dataBytes).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1)
+    clip.putInt(sampleRate).putInt(sampleRate * 2).putShort(2).putShort(16).put("data".toByteArray()).putInt(dataBytes)
+    clip.array()
 }
 
 /** Remembers which file is open. */
@@ -91,9 +137,13 @@ internal class FakeSlicer : SliceReader {
     @Volatile var isEnded = false
         private set
 
+    /** What happens while a sentence is cut out. */
+    @Volatile var onSlice: () -> Unit = {}
+
     override fun slice(uri: String, startMs: Long, endMs: Long): ByteArray {
         openUri = uri
-        return ByteArray(0)
+        onSlice()
+        return silence
     }
 
     override fun close() {
@@ -106,10 +156,46 @@ internal class FakeSlicer : SliceReader {
     }
 }
 
-/** The real player and controller, with nothing of the core: [settings] says which of the books of [audiobooks] play from them. */
-internal fun testController(context: Context, scope: CoroutineScope, settings: FakeSettings, audiobooks: FakeAudiobooks, slicers: () -> SliceReader): Media3PlaybackController {
+/** A voice that can be installed and loads at once. Everything it is asked to say fails: there is no core. */
+internal class FakeSpeech(context: Context) : CoreEngine {
     val models = ModelStore(File(context.filesDir, "models"))
-    val core = RustCore(context, debug = false)
-    val engine = EngineHost(notUsed<CoreEngine>(), models, EngineFactory(models), settings, scope) { null }
-    return Media3PlaybackController(context, core, engine, FakeLibrary, NoVoices, settings, PositionSaver(FakeLibrary, scope), scope, PlaybackService::class.java, audiobooks, slicers)
+
+    /** What the core answers to everything. */
+    @Volatile var error = ErrorName.Internal
+
+    @Volatile var isLoaded = false
+        private set
+
+    /** Without a folder for its data it fails before it looks for its library. */
+    val core = RustCore(object : ContextWrapper(context) { override fun getFilesDir(): File = throw LectriceError(error) }, debug = false)
+
+    fun install() {
+        models.dir(ModelSpec.Fast).mkdirs()
+        models.markInstalled(ModelSpec.Fast)
+    }
+
+    override fun reload(config: EngineConfig): EngineStatus {
+        isLoaded = true
+        return EngineStatus.Ready("fake", loadMs = 1uL)
+    }
+
+    override fun unload() {
+        isLoaded = false
+    }
 }
+
+internal fun testEngine(scope: CoroutineScope, settings: SettingsStore, speech: FakeSpeech) =
+    EngineHost(speech, speech.models, EngineFactory(speech.models), settings, scope) { null }
+
+/** The real player and controller, with nothing of the core: [settings] says which of the books of [audiobooks] play from them. */
+internal fun testController(
+    context: Context,
+    scope: CoroutineScope,
+    settings: FakeSettings,
+    library: FakeLibrary,
+    audiobooks: FakeAudiobooks,
+    voices: FakeVoices,
+    speech: FakeSpeech,
+    engine: EngineHost,
+    slicers: () -> SliceReader,
+) = Media3PlaybackController(context, speech.core, engine, library, voices, settings, PositionSaver(library, scope), scope, PlaybackService::class.java, audiobooks, slicers)
