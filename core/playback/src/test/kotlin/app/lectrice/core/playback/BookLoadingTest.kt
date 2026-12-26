@@ -30,13 +30,11 @@ internal class BookLoadingTest : PlayerTest() {
     fun `another book is opened - the one before stops, and its place is kept`() {
         open("a", 10)
         controller.play()
-        controller.setSleepTimer(SleepTimer.Minutes(5, 300_000))
         controller.next()
         open("b", 20)
         assertHeard("b", 20)
         assertFalse(player.playWhenReady)
         assertEquals(PlaybackStatus.Paused, state.status)
-        assertEquals(SleepTimer.Off, state.sleep)
         until("place of a") { library.saved.lastOrNull() == "a" to 11 }
         settle()
         assertTrue("nobody listened to b", library.saved.none { it.first == "b" })
@@ -239,6 +237,9 @@ internal class BookLoadingTest : PlayerTest() {
         controller.setAudioSource(AudioSource.Generated)
         until("speech") { state.source == AudioSource.Generated }
         assertEquals(false to PlaybackStatus.VoiceMissing, player.playWhenReady to state.status)
+        controller.setAudioSource(AudioSource.Audiobook)
+        until("audiobook") { state.source == AudioSource.Audiobook }
+        assertEquals("a file needs no voice", PlaybackStatus.Paused, state.status)
     }
 
     @Test

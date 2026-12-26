@@ -1,5 +1,6 @@
 package app.lectrice.core.model
 
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -88,16 +89,71 @@ data class PlaybackState(
     val jumps: JumpHistory = JumpHistory(),
     /** A phone call has the sound for now. [status] says what goes on by itself after it. */
     val isInterrupted: Boolean = false,
+    val title: String? = null,
+    /** The printed label of the current sentence's page ("265", "xiii"). */
+    val pageLabel: String? = null,
+    /** It was begun to be played since the app started, not only opened. */
+    val wasPlayed: Boolean = false,
+    /** For a note that is written, a voice sample or another voice model. It goes on by itself after that. */
+    val isWaiting: Boolean = false,
+    /** What will be here in a moment, also while its text is still loaded. */
+    val onItsWay: OnItsWay? = null,
 ) {
     val isPlaying: Boolean get() = status == PlaybackStatus.Playing || status == PlaybackStatus.Preparing || status == PlaybackStatus.CatchingUp
+
+    /** It plays, or goes on by itself: nobody who only looks at another book ends that ([HeardBookRules]). */
+    val isListenedTo: Boolean get() = isPlaying || isWaiting
+}
+
+/** A book on its way into the player. Not [plays]: it comes only if nobody listens to another one by then. */
+data class OnItsWay(val documentId: String, val plays: Boolean)
+
+/** The book that had to give way to the heard one. [pageLabel]: of the page it waits at. */
+data class BookThatWaits(val documentId: String, val title: String, val pageLabel: String)
+
+/** What happened to the reading by itself, for a word about it on any screen. */
+sealed interface PlaybackNotice {
+    /** Its audio failed twice. */
+    data object SentenceLeftOut : PlaybackNotice
+
+    /** The sleep timer waited for the end of a chapter; the book that is heard now has none, so it is off. */
+    data object NoChapters : PlaybackNotice
+
+    /** Somebody wanted to listen to this book, and the one before is still there. */
+    data class NotOpened(val title: String) : PlaybackNotice
 }
 
 /** What the UI may ask of playback. The Media3 adapter (M3) and the fake (M2) implement it. */
 interface PlaybackController {
     val state: StateFlow<PlaybackState>
 
+    /** There is a way back to it until it is taken or forgotten. */
+    val waiting: StateFlow<BookThatWaits?>
+
+    val notices: SharedFlow<PlaybackNotice>
+
     /** Makes [document] the current book at [sentenceId] (paused unless [play]). */
     fun open(document: Document, sentenceId: Int?, play: Boolean)
+
+    /**
+     * A book is opened. True: it is the heard one now, paused at its place. False: somebody listens to another one, so this one is only shown, and
+     * its text isn't asked for. [document] is the caller's own loading of it. A caller who is cancelled takes the wish back.
+     */
+    suspend fun look(documentId: String, document: suspend () -> Document): Boolean
+
+    /**
+     * The book takes over and plays, from [sentenceId] or its own place; the heard one just plays. The one before reads on until this one is
+     * ready, and is kept in [waiting]. The wish outlives the caller, unless [document] ends with it.
+     */
+    fun listenTo(documentId: String, sentenceId: Int? = null, document: suspend () -> Document)
+
+    /** The book of [waiting] is heard again at its place, and plays if it did when it gave way. */
+    fun goBackToWaiting()
+
+    fun forgetWaiting()
+
+    /** The app's window is gone for good. A book that is still on its way doesn't come any more, unless somebody listens. */
+    fun closed()
 
     fun play()
 

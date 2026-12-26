@@ -34,7 +34,7 @@ You need JDK 21, the Android SDK with the versions in `gradle/libs.versions.toml
 ./gradlew testDebugUnitTest
 ```
 
-The tests of `core:model` read `shared-cases/` from a checkout of the main repo at `../lectrice`. To build against that checkout instead of the pinned tag, copy
+The tests of `core:model` and `core:playback` read `shared-cases/` from a checkout of the main repo at `../lectrice`. To build against that checkout instead of the pinned tag, copy
 `.cargo/config.toml.example` to `.cargo/config.toml`. A release build needs a key of your own in `keystore.properties`.
 
 `scripts/check-model-links.sh` checks that every voice model in the app's list can still be downloaded and is the expected file. GitHub runs it every day.

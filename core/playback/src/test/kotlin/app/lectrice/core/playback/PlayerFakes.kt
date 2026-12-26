@@ -17,15 +17,20 @@ import app.lectrice.core.model.AudiobookRepository
 import app.lectrice.core.model.AudiobookTimeline
 import app.lectrice.core.model.Block
 import app.lectrice.core.model.BlockKind
+import app.lectrice.core.model.BookPlace
 import app.lectrice.core.model.Document
+import app.lectrice.core.model.DocumentOverview
+import app.lectrice.core.model.DocumentSummary
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.LibraryRepository
+import app.lectrice.core.model.PageLabel
 import app.lectrice.core.model.PositionSaver
 import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.Sentence
 import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.TimedSentence
+import app.lectrice.core.model.TocEntry
 import app.lectrice.core.model.Voice
 import app.lectrice.core.model.VoiceRepository
 import kotlinx.coroutines.CompletableDeferred
@@ -37,6 +42,7 @@ import java.io.File
 import java.lang.reflect.Proxy
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** For the members a test never reaches. */
@@ -46,15 +52,15 @@ internal inline fun <reified T : Any> notUsed(): T =
 internal const val SENTENCES = 200
 internal const val SENTENCE_MS = 2_000L
 
-/** Every sentence is a paragraph of its own. */
-internal fun book(id: String) = Document(
+/** Every sentence is a paragraph of its own, and there are ten on a page: sentence 25 is on the page with the number 102. */
+internal fun book(id: String, vararg chaptersAt: Int) = Document(
     id = id,
     title = "Invented $id",
-    pageCount = 1,
+    pageCount = SENTENCES / 10,
     cleanerVersion = 1,
-    pages = emptyList(),
-    toc = emptyList(),
-    blocks = List(SENTENCES) { Block(it, BlockKind.Paragraph, null, 0, spoken = true, text = null, sentences = listOf(Sentence(it, "Sentence $it.", 0)), cue = null) },
+    pages = List(SENTENCES / 10) { PageLabel(it, "${it + 100}") },
+    toc = chaptersAt.mapIndexed { index, sentenceId -> TocEntry(index, "Chapter ${index + 1}", 1, sentenceId, sentenceId / 10) },
+    blocks = List(SENTENCES) { Block(it, BlockKind.Paragraph, null, it / 10, spoken = true, text = null, sentences = listOf(Sentence(it, "Sentence $it.", it / 10)), cue = null) },
     lastSentenceId = null,
 )
 
@@ -83,6 +89,9 @@ internal class FakeLibrary : LibraryRepository by notUsed() {
     /** The places that were written, in that order. */
     val saved = CopyOnWriteArrayList<Pair<String, Int>>()
 
+    /** Where the books were left. */
+    val places = ConcurrentHashMap<String, BookPlace>()
+
     override suspend fun playbackOrder(documentId: String, readAloud: ReadAloud): List<Int> {
         slow[documentId]?.await()
         return (0 until SENTENCES).filter { readAloud.footnotes || it !in footnotes[documentId].orEmpty() }
@@ -90,6 +99,12 @@ internal class FakeLibrary : LibraryRepository by notUsed() {
 
     override suspend fun savePosition(documentId: String, sentenceId: Int, listened: Boolean) {
         saved += documentId to sentenceId
+        places[documentId] = BookPlace(sentenceId, if (listened) System.currentTimeMillis() else null)
+    }
+
+    override suspend fun overview(documentId: String): DocumentOverview {
+        val place = places[documentId]
+        return DocumentOverview(DocumentSummary(documentId, "Invented $documentId", "$documentId.pdf", 1, SENTENCES, 0, 0, place?.sentenceId, listenedAtMs = place?.heardAtMs), isOutdated = false)
     }
 }
 

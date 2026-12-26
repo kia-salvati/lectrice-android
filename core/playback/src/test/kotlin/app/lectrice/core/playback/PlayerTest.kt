@@ -2,16 +2,23 @@ package app.lectrice.core.playback
 
 import android.app.Application
 import android.content.ComponentName
+import android.content.Intent
 import android.media.AudioManager
 import android.os.Looper
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import app.lectrice.core.model.AudioSource
+import app.lectrice.core.model.Document
+import app.lectrice.core.model.ErrorName
+import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.PlaybackState
+import app.lectrice.core.model.PlaybackStatus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -19,9 +26,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** The controller with Android's own player. The books "a" and "b" play from their audiobooks, which needs no voice, until a test chooses otherwise. */
+/** The controller with Android's own player. The books "a", "b" and "c" play from their audiobooks, which needs no voice, until a test chooses otherwise. */
 @RunWith(RobolectricTestRunner::class)
 internal abstract class PlayerTest {
     private val context: Application = RuntimeEnvironment.getApplication().also {
@@ -29,9 +38,9 @@ internal abstract class PlayerTest {
         shadowOf(it).declareComponentUnbindable(ComponentName(it, PlaybackService::class.java))
     }
     protected val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    protected val settings = FakeSettings().apply { sources += mapOf("a" to AudioSource.Audiobook, "b" to AudioSource.Audiobook) }
+    protected val settings = FakeSettings().apply { sources += listOf("a", "b", "c").associateWith { AudioSource.Audiobook } }
     protected val library = FakeLibrary()
-    protected val audiobooks = FakeAudiobooks("a", "b")
+    protected val audiobooks = FakeAudiobooks("a", "b", "c")
     protected val voices = FakeVoices()
     protected val speech = FakeSpeech(context)
 
@@ -70,6 +79,14 @@ internal abstract class PlayerTest {
     /** For what takes time: it goes on when this is completed. */
     protected fun gate() = CompletableDeferred<Unit>()
 
+    /** The book isn't loaded before the gate opens. */
+    protected fun slow(id: String) = gate().also {
+        library.slow[id] = it
+        audiobooks.slow[id] = it
+    }
+
+    protected fun failToLoad(id: String) = slow(id).completeExceptionally(LectriceError(ErrorName.StorageFailed))
+
     /** The speech of these books is made, by a voice that is installed. */
     protected fun useVoice(vararg ids: String) {
         speech.install()
@@ -88,31 +105,69 @@ internal abstract class PlayerTest {
         assertEquals(setOf<CharSequence?>("Invented $id"), itemsInPlayer.map { it.mediaMetadata.albumTitle }.toSet())
     }
 
-    /** Every change of the player's wish to play from now on, as Android's player tells it. */
+    /** Every change of the player's wish to play from now on, as Android's player tells it. Another reason for the same wish is no change. */
     protected fun recordPlays() = mutableListOf<Boolean>().also { plays ->
+        var last = player.playWhenReady
         player.addListener(object : Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                plays += playWhenReady
+                if (playWhenReady != last) plays += playWhenReady
+                last = playWhenReady
             }
         })
     }
 
-    /** A call begins while a book plays; what is given back ends it. Asked for the sound meanwhile, Android answers "later", which the player takes for a yes. */
-    protected fun beginCall(): () -> Unit {
-        val sound = shadowOf(context.getSystemService(AudioManager::class.java))
+    private val sound = shadowOf(context.getSystemService(AudioManager::class.java))
+
+    /** Tells the player, which has the sound, what becomes of it. */
+    private fun tellAboutSound(change: Int) {
         until("sound") { sound.lastAudioFocusRequest != null }
-        val request = sound.lastAudioFocusRequest
-        fun tell(change: Int) {
-            request.listener.onAudioFocusChange(change)
-            settle()
-        }
-        tell(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
-        sound.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_DELAYED)
-        return { tell(AudioManager.AUDIOFOCUS_GAIN) }
+        sound.lastAudioFocusRequest.listener.onAudioFocusChange(change)
+        settle()
     }
 
+    /** A call begins while a book plays; what is given back ends it. Asked for the sound meanwhile, Android answers "later", which the player takes for a yes. */
+    protected fun beginCall(): () -> Unit {
+        tellAboutSound(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        val request = sound.lastAudioFocusRequest
+        sound.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_DELAYED)
+        return {
+            request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+            settle()
+        }
+    }
+
+    /** Another app has it for good. */
+    protected fun loseSound() = tellAboutSound(AudioManager.AUDIOFOCUS_LOSS)
+
+    protected fun pullOutHeadset() {
+        context.sendBroadcast(Intent(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+        settle()
+    }
+
+    /** The clock goes on for everybody, so that the player really reads. */
+    protected fun passTime(ms: Long) = repeat((ms / TICK_MS).toInt()) {
+        ShadowSystemClock.advanceBy(Duration.ofMillis(TICK_MS))
+        Thread.sleep(1)
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    /** The clock goes on until then. How long that is differs with how busy the computer is. */
+    protected fun passTimeUntil(status: PlaybackStatus) = until("$status") {
+        passTime(TICK_MS)
+        state.status == status
+    }
+
+    /** As a reader does it, who has a scope of its own. */
+    protected fun look(id: String, document: suspend () -> Document = { book(id) }): Deferred<Boolean> = scope.async(Dispatchers.Main) { controller.look(id, document) }
+
+    protected fun listenTo(id: String, sentenceId: Int? = null, document: suspend () -> Document = { book(id) }) = controller.listenTo(id, sentenceId, document)
+
+    /** Nothing is on its way any more. */
+    protected fun arrive() = until("arrival") { state.onItsWay == null }
+
     private companion object {
-        const val WAIT_NS = 5_000_000_000L
+        const val WAIT_NS = 15_000_000_000L
         const val SETTLE_TURNS = 60
+        const val TICK_MS = 20L
     }
 }

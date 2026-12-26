@@ -12,6 +12,7 @@ import app.lectrice.core.model.AudiobookRepository
 import app.lectrice.core.model.AudiobookTimeline
 import app.lectrice.core.model.Block
 import app.lectrice.core.model.BlockKind
+import app.lectrice.core.model.BookThatWaits
 import app.lectrice.core.model.CopyNotSaved
 import app.lectrice.core.model.Document
 import app.lectrice.core.model.DownloadInfo
@@ -26,6 +27,7 @@ import app.lectrice.core.model.ModelImport
 import app.lectrice.core.model.ModelInstallState
 import app.lectrice.core.model.ModelStatus
 import app.lectrice.core.model.PlaybackController
+import app.lectrice.core.model.PlaybackNotice
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackState
 import app.lectrice.core.model.ReadAloud
@@ -40,6 +42,7 @@ import app.lectrice.core.model.VoiceModelInfo
 import app.lectrice.core.model.VoiceModelRepository
 import app.lectrice.core.model.VoiceRepository
 import app.lectrice.core.model.VoiceSampleState
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -113,7 +116,14 @@ internal class FakeVoices : VoiceRepository {
 
 internal class FakePlayback : PlaybackController {
     override val state = MutableStateFlow(PlaybackState())
+    override val waiting = MutableStateFlow<BookThatWaits?>(null)
+    override val notices = MutableSharedFlow<PlaybackNotice>()
     override fun open(document: Document, sentenceId: Int?, play: Boolean) = Unit
+    override suspend fun look(documentId: String, document: suspend () -> Document) = false
+    override fun listenTo(documentId: String, sentenceId: Int?, document: suspend () -> Document) = Unit
+    override fun goBackToWaiting() = Unit
+    override fun forgetWaiting() = Unit
+    override fun closed() = Unit
     override fun play() = Unit
     override fun pause() = Unit
     override fun waitForNote() = Unit

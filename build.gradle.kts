@@ -43,3 +43,20 @@ subprojects {
 class AndroidForTests(@get:Classpath val jar: FileCollection) : CommandLineArgumentProvider {
     override fun asArguments() = listOf("-Drobolectric.offline=true", "-Drobolectric.dependency.dir=${jar.singleFile.parent}", "-Drobolectric.graphicsMode=NATIVE", "-Drobolectric.enabledSdks=36")
 }
+
+/**
+ * Cases that both apps run (the speed grid, which book is heard) live in the core's repo, `shared-cases/`: in the checkout that
+ * `.cargo/config.toml` points at, else in ../lectrice. Without them the tests fail; they are never skipped.
+ */
+val coreCheckout: Provider<String> = providers.fileContents(layout.projectDirectory.file(".cargo/config.toml")).asText
+    .map { Regex("""lectrice-domain\s*=\s*\{\s*path\s*=\s*"(.+?)/backend/""").find(it)?.groupValues?.get(1).orEmpty() }
+    .filter(String::isNotEmpty)
+val sharedCases: File = file(coreCheckout.getOrElse("../lectrice")).resolve("shared-cases")
+val runSharedCases = setOf(":core:model", ":core:playback")
+subprojects {
+    if (path !in runSharedCases) return@subprojects
+    tasks.withType<Test>().configureEach {
+        inputs.dir(sharedCases).withPropertyName("sharedCases").withPathSensitivity(PathSensitivity.RELATIVE)
+        systemProperty("lectrice.sharedCases", sharedCases.path)
+    }
+}

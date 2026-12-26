@@ -2,7 +2,7 @@ package app.lectrice.core.model
 
 import java.io.File
 
-/** A file of `shared-cases/` in the core's repo, run by both apps (`core/model/build.gradle.kts` finds the folder). */
+/** A file of `shared-cases/` in the core's repo, run by both apps (the root `build.gradle.kts` finds the folder). */
 internal fun sharedCases(name: String): Map<String, Any?> {
     val folder = checkNotNull(System.getProperty("lectrice.sharedCases")) { "run through Gradle, which knows where the core's shared-cases are" }
     @Suppress("UNCHECKED_CAST")
