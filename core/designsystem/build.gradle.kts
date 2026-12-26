@@ -13,4 +13,9 @@ dependencies {
     api(libs.compose.ui)
     implementation(project(":core:model"))
     testImplementation(libs.junit)
+    // As in the app: the rule for screens alone brings a very old one.
+    testImplementation(libs.activity.compose)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    testImplementation(libs.compose.ui.test.manifest)
 }

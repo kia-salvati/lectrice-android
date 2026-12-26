@@ -41,4 +41,43 @@
     <string name="look_quiet">Quiet the other paragraphs</string>
     <string name="look_screen_on">Keep the screen on</string>
     <string name="look_screen_on_sub">While it reads and the page follows</string>
+    <!-- the small player -->
+    <string name="player_group">Player</string>
+    <string name="player_previous">Previous sentence</string>
+    <string name="player_next">Next sentence</string>
+    <string name="player_play">Play</string>
+    <string name="player_pause">Pause</string>
+    <string name="player_page">p. %1$s</string>
+    <string name="player_playing">Playing</string>
+    <string name="player_paused">Paused</string>
+    <string name="player_preparing">Preparing audio…</string>
+    <string name="player_preparing_short">Preparing…</string>
+    <string name="player_finished">Finished</string>
+    <string name="player_stopped">The voice stopped</string>
+    <string name="player_start_again">Start again</string>
+    <string name="player_library">Library</string>
+    <string name="player_back_a11y">Back to %1$s, page %2$s</string>
+    <string name="player_back_with_timer_a11y">%1$s, sleep timer on</string>
+    <!-- a book that is only looked at -->
+    <string name="listen_to">Listen to %1$s</string>
+    <string name="listen_chapters_and_find">Chapters and find</string>
+    <!-- messages on any screen -->
+    <string name="message_waits">%1$s waits at p.\u00A0%2$s</string>
+    <string name="message_waits_a11y">%1$s waits at page %2$s</string>
+    <string name="message_go_back">Go back</string>
+    <string name="message_go_back_a11y">Go back to %1$s</string>
+    <string name="message_added">%1$s was added</string>
+    <string name="message_already_there">Already in your library</string>
+    <plurals name="message_several_added">
+        <item quantity="one">%1$d PDF was added</item>
+        <item quantity="other">%1$d PDFs were added</item>
+    </plurals>
+    <string name="message_open">Open</string>
+    <string name="message_open_a11y">Open %1$s</string>
+    <string name="message_sentence_left_out">One sentence couldn’t be read. It was left out.</string>
+    <string name="message_computer_lost">Your computer isn’t reachable. The phone carries on by itself.</string>
+    <string name="message_place_storage_full">Your place isn’t being saved: your phone is out of space. Free some space, and Lectrice saves it again.</string>
+    <string name="message_place_not_saved">Your place isn’t being saved. Lectrice couldn’t write to the phone’s storage. It keeps trying.</string>
+    <string name="message_no_chapters">The sleep timer is off: this book has no chapters.</string>
+    <string name="message_not_opened">%1$s couldn’t be opened</string>
 </resources>
