@@ -11,6 +11,11 @@
     <string name="work_export_paused">Export paused · %1$s</string>
     <string name="work_voice_ready">The voice is ready</string>
     <string name="work_importing">Adding a PDF</string>
+    <plurals name="work_import_failed">
+        <item quantity="one">A PDF couldn’t be added</item>
+        <item quantity="other">%1$d PDFs couldn’t be added</item>
+    </plurals>
+    <string name="work_import_failed_hint">Add it again in Lectrice to see why.</string>
     <string name="work_preparing">Getting ready…</string>
     <string name="work_pause">Pause</string>
     <string name="work_cancel">Cancel</string>

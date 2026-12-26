@@ -271,6 +271,7 @@ private fun LibraryRoute(navigator: Navigator, container: AppContainer) {
         container.unsavedNotes.retry()
     }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(state.importErrors) { if (state.importErrors.isNotEmpty()) container.work.onImportFailureShown() }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { viewModel.pickedPdf(it.toString()) } }
     val audiobookPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { viewModel.pickedAudiobook(it.toString()) } }
     LibraryScreen(state, viewModel, onPickPdf = { picker.launch(arrayOf(PDF_MIME)) }, onPickAudiobook = { audiobookPicker.launch(arrayOf(AUDIO_MIME)) })

@@ -138,6 +138,7 @@ class AppContainer(context: Context, debug: Boolean) {
     fun onAppInFront(isInFront: Boolean) {
         // The book goes on at once, so a swipe right after this finds it reading and leaves it alone.
         if (!isInFront) voiceSamples.stop()
+        work.onAppInFront(isInFront)
         media3.readAhead.onAppInFront(isInFront)
         computerHelper.onAppInFront(isInFront)
     }

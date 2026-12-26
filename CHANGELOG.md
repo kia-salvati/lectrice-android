@@ -18,7 +18,8 @@ minor version can change saved data. The cleaning of PDFs is made in the shared 
 - On a phone on its side and on a tablet, the lines ran over the whole width. They are 640 dp long at most now, in the middle.
 - "Previous" on the lock screen, on a headset and in a car goes back one sentence. It started the same sentence again.
 - A voice sample ends when you leave the list, the screen or the app, and the book always goes on after it.
-- Adding a large PDF goes on when you swipe the app away. A notification says so, without the file's name.
+- Adding a large PDF goes on when you swipe the app away. A notification says so, without the file's name, and another one if the PDF couldn't be added.
+- When you open one book right after another, the last one is always the one that is played.
 - Importing a voice from a file no longer takes the buttons away from another voice whose download is paused.
 - The file of an audiobook is closed when you open another book or go back to the phone's own voice.
 

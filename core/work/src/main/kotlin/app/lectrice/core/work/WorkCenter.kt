@@ -12,6 +12,7 @@ import app.lectrice.core.data.ModelSpec
 import app.lectrice.core.model.DownloadNetwork
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.ExportStatus
+import app.lectrice.core.model.ImportOutcome
 import app.lectrice.core.model.ImportQueue
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.ModelInstallState
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -49,6 +51,8 @@ class WorkCenter(
     private val scope: CoroutineScope,
 ) {
     private var downloadJob: Job? = null
+    @Volatile private var isAppInFront = false
+    private val importFailure = ImportFailureNotice(context)
 
     init {
         prepare.onWork = {
@@ -61,6 +65,7 @@ class WorkCenter(
         scope.launch { engine.voiceChanges.drop(1).collect { goOnWithVoice() } }
         // The app is in front when a file is picked, so the service may start. It outlives a swipe; the app alone doesn't.
         scope.launch { imports.jobs.map { it.isNotEmpty() }.distinctUntilChanged().filter { it }.collect { startService() } }
+        scope.launch { imports.results.filterIsInstance<ImportOutcome.Failed>().collect(::onImportFailed) }
     }
     private val downloadError = MutableStateFlow<ErrorName?>(null)
     val lastDownloadError: StateFlow<ErrorName?> = downloadError.asStateFlow()
@@ -118,6 +123,19 @@ class WorkCenter(
     fun hasRunnableExport(): Boolean = exports.exports.value.any { it.status == ExportStatus.Queued || it.status == ExportStatus.Running }
 
     fun hasWork(): Boolean = isDownloading || isImporting || hasRunnableExport() || prepare.hasWork()
+
+    /** While the app is on screen the library says it, with the reason. A swipe ends the library, but not the import. */
+    private fun onImportFailed(failure: ImportOutcome.Failed) {
+        Log.w(SCOPE, "import failed ${failure.error.name} inFront=$isAppInFront")
+        if (!isAppInFront) importFailure.show()
+    }
+
+    /** The library shows what went wrong: the notification has nothing left to say. */
+    fun onImportFailureShown() = importFailure.withdraw()
+
+    fun onAppInFront(isInFront: Boolean) {
+        isAppInFront = isInFront
+    }
 
     /** After a start, a resume, or when the app comes to the foreground (the 6-hour budget resets then). */
     fun onExportsChanged() {
