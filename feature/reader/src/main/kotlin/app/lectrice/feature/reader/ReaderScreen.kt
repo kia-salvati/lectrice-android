@@ -101,6 +101,7 @@ import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.LinearProgress
 import app.lectrice.core.designsystem.LocalReducedMotion
 import app.lectrice.core.designsystem.MenuEntry
+import app.lectrice.core.designsystem.PillSizes
 import app.lectrice.core.designsystem.ProgressLine
 import app.lectrice.core.designsystem.Spinner
 import app.lectrice.core.designsystem.StatusBarScrim
@@ -192,8 +193,7 @@ fun ReaderScreen(
             onSeePage = ui::seePage,
         )
     }
-    val tall = density.fontScale >= TALL_FONT_SCALE
-    val band = if (tall) BAND_TALL else BAND
+    val band = if (density.fontScale >= TALL_FONT_SCALE) BAND_TALL else BAND
     val keyguard = remember(context) { context.getSystemService(KeyguardManager::class.java) }
 
     val overLockScreen = rememberUpdatedState(listenOverLockScreen)
@@ -358,8 +358,7 @@ fun ReaderScreen(
         val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val cutout = WindowInsets.displayCutout.asPaddingValues()
         val layoutDirection = LocalLayoutDirection.current
-        val pillHeight = if (tall) PILL_HEIGHT_TALL else PILL_HEIGHT
-        val abovePill = navInset + PILL_BOTTOM + pillHeight + 12.dp
+        val abovePill = navInset + PillSizes.BOTTOM + PillSizes.height() + 12.dp
 
         // Everything the open Listen view or a viewer covers stays out of the accessibility tree.
         val covered = (state.listen != null && ui.listenFullyOpen) || ui.isViewerOpen || state.note != null
@@ -418,7 +417,6 @@ fun ReaderScreen(
                 playsWhenLoaded = state.playsWhenLoaded,
                 collapsed = ui.collapsed,
                 screenWidth = screenWidth,
-                tall = tall,
                 scrubber = scrubber,
                 onPlayPause = actions::playPause,
                 onPrevious = actions::previous,
@@ -433,7 +431,7 @@ fun ReaderScreen(
                 onGoBack = goBack,
                 onGestureUsed = actions::pillHintDone,
                 onBounds = { pill, _ -> ui.pillBounds = pill },
-                modifier = Modifier.align(Alignment.BottomStart).padding(bottom = navInset + PILL_BOTTOM),
+                modifier = Modifier.align(Alignment.BottomStart).padding(bottom = navInset + PillSizes.BOTTOM),
             )
         }
 
