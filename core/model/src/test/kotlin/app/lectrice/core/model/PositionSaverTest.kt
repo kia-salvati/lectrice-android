@@ -14,6 +14,13 @@ class PositionSaverTest {
         val saves = mutableListOf<Pair<String, Int>>()
         val listened = mutableListOf<Boolean>()
         var refusal: ErrorName? = null
+        var onDisk: BookPlace? = null
+        var isReadable = true
+
+        override suspend fun overview(documentId: String): DocumentOverview {
+            if (!isReadable) throw LectriceError(ErrorName.StorageFailed)
+            return DocumentOverview(DocumentSummary(documentId, "Paper boats", "boats.pdf", 1, 1, 0, 0, onDisk?.sentenceId, listenedAtMs = onDisk?.heardAtMs), isOutdated = false)
+        }
 
         override suspend fun savePosition(documentId: String, sentenceId: Int, listened: Boolean) {
             delay(writeMs)
@@ -135,6 +142,75 @@ class PositionSaverTest {
         saver.saveNow("d", 5, heardAtMs = null)
         runCurrent()
         assertEquals("moved away and back in silence", listOf(true, false), library.listened)
+    }
+
+    /** Read when the book was opened, and as old as that. */
+    private val document = Document("d", "Paper boats", 1, 1, emptyList(), emptyList(), emptyList(), lastSentenceId = 3, listenedAtMs = 300)
+
+    @Test
+    fun theNewestPlaceIsTheOneThatIsStillBeingWritten() = runTest {
+        val library = RecordingLibrary(writeMs = 3_000).apply { onDisk = BookPlace(4, 400) }
+        val saver = PositionSaver(library, backgroundScope)
+        assertEquals(BookPlace(4, 400), saver.newest(document))
+        saver.saveNow("d", 8, heardAtMs = 800)
+        assertEquals("not begun", BookPlace(8, 800), saver.newest(document))
+        advanceTimeBy(1_000)
+        assertEquals("on its way", BookPlace(8, 800), saver.newest(document))
+        saver.saveNow("d", 8, heardAtMs = 800)
+        advanceTimeBy(3_000)
+        assertEquals("written, and nothing was left to write", listOf("d" to 8), library.saves)
+    }
+
+    @Test
+    fun aPlaceThatWasMovedSinceItWasWrittenCounts() = runTest {
+        val library = RecordingLibrary()
+        val saver = PositionSaver(library, backgroundScope)
+        saver.saveNow("d", 8, heardAtMs = 800)
+        runCurrent()
+        library.onDisk = BookPlace(30, 3_000)
+        assertEquals("by a backup", BookPlace(30, 3_000), saver.newest(document))
+        library.onDisk = null
+        assertEquals("the book was removed for good, and its PDF was added again", null, saver.newest(document))
+    }
+
+    @Test
+    fun aPlaceThatThePhoneHadNoRoomForIsStillKnownAndTriedAgain() = runTest {
+        val library = RecordingLibrary().apply { refusal = ErrorName.StorageFull }
+        val saver = PositionSaver(library, backgroundScope)
+        saver.saveNow("d", 8, heardAtMs = 800)
+        runCurrent()
+        assertEquals(BookPlace(8, 800), saver.newest(document))
+        saver.opened("d", 8, heardAtMs = 800)
+        library.refusal = null
+        saver.saveNow("d", 8, heardAtMs = 800)
+        runCurrent()
+        assertEquals(listOf("d" to 8), library.saves)
+    }
+
+    @Test
+    fun aPlaceOfABookThatIsGoneIsForgotten() = runTest {
+        val library = RecordingLibrary().apply { refusal = ErrorName.DocumentNotFound }
+        val saver = PositionSaver(library, backgroundScope)
+        saver.saveNow("d", 8, heardAtMs = 800)
+        runCurrent()
+        assertEquals(null, saver.newest(document))
+    }
+
+    @Test
+    fun withoutAnAnswerTheDocumentKnowsThePlace() = runTest {
+        val library = RecordingLibrary().apply { isReadable = false }
+        assertEquals(BookPlace(3, 300), PositionSaver(library, backgroundScope).newest(document))
+    }
+
+    @Test
+    fun aBookThatIsOpenedAgainWhileItsPlaceIsWrittenKeepsIt() = runTest {
+        val library = RecordingLibrary(writeMs = 3_000)
+        val saver = PositionSaver(library, backgroundScope)
+        saver.saveNow("other", 1, HEARD_AT)
+        saver.saveNow("d", 8, heardAtMs = 800)
+        saver.opened("d", 8, heardAtMs = 800)
+        advanceTimeBy(10_000)
+        assertEquals(listOf("other" to 1, "d" to 8), library.saves)
     }
 }
 
