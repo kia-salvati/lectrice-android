@@ -1,0 +1,249 @@
+package app.lectrice
+
+import android.graphics.Bitmap
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.test.platform.app.InstrumentationRegistry
+import app.lectrice.core.designsystem.LectriceTheme
+import app.lectrice.core.designsystem.LocalBottomRoom
+import app.lectrice.core.model.AppSettings
+import app.lectrice.core.model.BlockKind
+import app.lectrice.core.model.FoundComputer
+import app.lectrice.core.model.HelperLink
+import app.lectrice.core.model.HelperState
+import app.lectrice.core.model.ModelInstallState
+import app.lectrice.core.model.PairedComputer
+import app.lectrice.core.model.Paper
+import app.lectrice.feature.library.ContinueCard
+import app.lectrice.feature.library.CardPlayLabel
+import app.lectrice.feature.library.LibraryActions
+import app.lectrice.feature.library.LibraryScreen
+import app.lectrice.feature.library.LibraryUiState
+import app.lectrice.feature.library.RecentRow
+import app.lectrice.feature.reader.LookAt
+import app.lectrice.feature.reader.ReaderActions
+import app.lectrice.feature.reader.ReaderBlock
+import app.lectrice.feature.reader.ReaderContent
+import app.lectrice.feature.reader.ReaderScreen
+import app.lectrice.feature.reader.ReaderSentence
+import app.lectrice.feature.reader.ReaderUiState
+import app.lectrice.feature.reader.standOf
+import app.lectrice.feature.settings.BackupActions
+import app.lectrice.feature.settings.BackupPickers
+import app.lectrice.feature.settings.BackupStep
+import app.lectrice.feature.settings.ChooseModelScreen
+import app.lectrice.feature.settings.CodePhase
+import app.lectrice.feature.settings.ComputerHelperActions
+import app.lectrice.feature.settings.ComputerHelperScreen
+import app.lectrice.feature.settings.ComputerHelperUiState
+import app.lectrice.feature.settings.DownloadScreen
+import app.lectrice.feature.settings.DownloadUi
+import app.lectrice.feature.settings.LicensesScreen
+import app.lectrice.feature.settings.ModelCard
+import app.lectrice.feature.settings.ModelPageScreen
+import app.lectrice.feature.settings.ModelSetupActions
+import app.lectrice.feature.settings.ModelSetupUiState
+import app.lectrice.feature.settings.PairStep
+import app.lectrice.feature.settings.SettingsActions
+import app.lectrice.feature.settings.SettingsScreen
+import app.lectrice.feature.settings.SettingsUiState
+import app.lectrice.feature.settings.StorageActions
+import app.lectrice.feature.settings.StorageBookRow
+import app.lectrice.feature.settings.StorageScreen
+import app.lectrice.feature.settings.StorageUiState
+import app.lectrice.feature.settings.WelcomeScreen
+import kotlinx.coroutines.flow.emptyFlow
+import org.robolectric.Robolectric
+import org.robolectric.RuntimeEnvironment
+import java.io.File
+import java.lang.reflect.Proxy
+
+/** The app's frame with the real screens in it. What they show is invented, and the player is [PlayerWithOneBook]. */
+internal class AppForTests(val player: PlayerWithOneBook = PlayerWithOneBook()) {
+    val screens = OpenScreens(saved = null, start = { Screen.Library }, player, removed = emptyFlow())
+    val navigator: Navigator get() = screens.navigator
+
+    /** What the player does when a book is opened. */
+    var onOpened: (documentId: String) -> Unit = {}
+
+    /** What each screen was told last. */
+    val rooms = mutableMapOf<Screen, Dp>()
+    var fontScale by mutableStateOf(1f)
+
+    /** What a keyboard's Tab moves. */
+    lateinit var focus: FocusManager
+        private set
+    var paper by mutableStateOf(Paper.Light)
+
+    var library by mutableStateOf(LibraryUiState())
+    var storage by mutableStateOf(StorageUiState())
+    var models by mutableStateOf(ModelSetupUiState())
+    var helper by mutableStateOf(ComputerHelperUiState())
+
+    init {
+        fillPages()
+    }
+
+    /** Every page with enough on it to scroll, and nothing open on it. */
+    fun fillPages() {
+        library = LibraryUiState(loading = false, continueCard = card, recent = List(14, ::row))
+        storage = StorageUiState(loading = false, totalLine = "1.2 GB used", freeLine = "23.4 GB free", booksHeader = "14 books", books = List(14, ::book), cacheLine = "120 MB", cacheFraction = 0.3f)
+        models = ModelSetupUiState(cards = listOf(model("fast", "Fast"), model("full", "Full quality"), model("small", "Small")), selectedId = "fast", freeLine = "Free space: 23.4 GB")
+        helper = ComputerHelperUiState(HelperState(enabled = true, computers = listOf(laptop), active = laptop, link = HelperLink.Connected, onWifi = true))
+    }
+
+    private val libraryActions = unused<LibraryActions>()
+    private val readerActions = unused<ReaderActions>()
+    private val settingsActions = unused<SettingsActions>()
+    private val backupActions = unused<BackupActions>()
+    private val modelActions = unused<ModelSetupActions>()
+    private val storageActions = unused<StorageActions>()
+    private val helperActions = unused<ComputerHelperActions>()
+
+    @Composable
+    fun Content() = CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+        focus = LocalFocusManager.current
+        LectriceTheme(paper) {
+            AppFrame(screens, player) { screen, isPlayerBelow ->
+                rooms[screen] = LocalBottomRoom.current
+                when (screen) {
+                    Screen.Library -> LibraryScreen(library, libraryActions, onPickPdf = {})
+                    is Screen.Reader -> {
+                        screens.HandWish(screen.documentId) { onOpened(screen.documentId) }
+                        val state by player.state.collectAsState()
+                        ReaderScreen(shownBook.copy(stand = state.standOf(screen.documentId, isDecided = true)), readerActions, onBack = {}, listenOverLockScreen = false, onOnlyListening = {}, exportPage = {}, isPlayerBelow = isPlayerBelow)
+                    }
+                    Screen.Settings -> SettingsScreen(SettingsUiState(AppSettings(), storageSummary = "1.2 GB used"), settingsActions, onBack = {}, BackupStep.Idle, hasOlderBackup = false, waitingBooks = 0, backupActions, BackupPickers({}, {}, {}))
+                    Screen.Welcome -> WelcomeScreen({}, {})
+                    Screen.ChooseModel -> ChooseModelScreen(models, modelActions, onImportFile = {}, onBack = {})
+                    Screen.Download -> DownloadScreen(models, modelActions, onOpenPdf = {}, onLibrary = {})
+                    Screen.ModelPage -> ModelPageScreen(models, modelActions, onImportFile = {}, onBack = {})
+                    is Screen.Storage -> StorageScreen(storage, storageActions, onBack = {}, closeInsteadOfBack = false)
+                    Screen.Licenses -> LicensesScreen(onBack = {})
+                    Screen.ComputerHelper -> ComputerHelperScreen(helper, helperActions, onBack = {}, onRequestPermission = {}, onOpenAppSettings = {})
+                }
+            }
+        }
+    }
+
+    companion object {
+        val laptop = PairedComputer("1", "Sam's laptop", label = null, lastAddress = "192.0.2.7:8080", pairedAtMs = 0, lastSeenAtMs = null)
+        val downloading = DownloadUi(
+            "fast", "Fast · Kokoro 82M v1.0", "42 MB of 111 MB · 38 %", 38, "2.1 MB/s · about 1 min left", paused = false, waitingForNetwork = true, waitingForWifi = false, retryingSoon = false,
+            installing = false, done = false, error = null, neededBytes = null,
+        )
+        val pairing = mapOf(
+            "list" to PairStep.List(searchedLong = true),
+            "address" to PairStep.Address("192.0.2.7", invalid = true),
+            "code" to PairStep.Code("Sam's laptop", "192.0.2.7:8080", CodePhase.NoCode),
+            "done" to PairStep.Done(laptop),
+        )
+        val found = listOf(FoundComputer("2", "Mia's desktop", "192.0.2.9:8080", paired = false))
+
+        private val card = ContinueCard("a", "The Invented Book", 38, location = null, timeLeft = "4 h 12 min left", finished = false, playing = false, CardPlayLabel.Book("The Invented Book"))
+
+        private fun row(index: Int) = RecentRow("row-$index", "Invented Book ${index + 1}", "IB", index % 6, "18 pages · opened 2 hours ago", percent = 34, finished = false)
+
+        private fun book(index: Int) = StorageBookRow("row-$index", "Invented Book ${index + 1}", "IB", index % 6, 4_000_000, 60_000_000, "4 MB · 60 MB of audio", exportCount = 0)
+
+        private fun model(id: String, name: String) = ModelCard(
+            id, name, "$name · Kokoro 82M v1.0", "Kokoro 82M v1.0 · made for phones", "The same voice, made faster for phones.", "Download 111 MB · 140 MB on the phone", "Fast enough for 1× on this phone", recommended = id == "fast",
+            if (id == "fast") ModelInstallState.Installed else ModelInstallState.NotInstalled, progressLine = null, inUse = id == "fast", downloadBytes = 111_000_000, installedBytes = 140_000_000,
+        )
+
+        private const val WORDS = "with quite a few calm words in a row, one line after the other, so that it needs more than one of them also on a wide screen."
+        private val shownBook = ReaderUiState(
+            ReaderContent.Ready(
+                "Another Invented Book",
+                List(12) { ReaderBlock(it, it, BlockKind.Paragraph, level = 0, listOf(ReaderSentence(it, "Paragraph $it $WORDS")), boxText = null, cue = null, chipBeforeBlock = null, chipsBeforeSentence = emptyMap()) },
+                outline = emptyList(), pageCount = 30, pageLabels = emptyMap(),
+            ),
+            startAt = LookAt(0, 0),
+        )
+    }
+}
+
+/** Opens [app] on a screen of this size; Android's own bars take [bars]. */
+internal class TestWindow(app: AppForTests, compose: ComposeTestRule, qualifiers: String, private val bars: Insets = Insets.of(0, 24, 0, 24)) : AutoCloseable {
+    private val activity = RuntimeEnvironment.setQualifiers(qualifiers).run {
+        // Buttons take the focus of a keyboard only then.
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        Robolectric.buildActivity(ComponentActivity::class.java).setup()
+    }
+
+    init {
+        activity.get().setContent { app.Content() }
+        // Only what is composed hears of the bars.
+        compose.waitForIdle()
+        keyboard(0)
+        compose.waitForIdle()
+    }
+
+    /** [height] in dp; 0 puts it away. */
+    fun keyboard(height: Int) {
+        val density = activity.get().resources.displayMetrics.density
+        fun px(dp: Insets) = Insets.of((dp.left * density).toInt(), (dp.top * density).toInt(), (dp.right * density).toInt(), (dp.bottom * density).toInt())
+        val insets = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.statusBars(), px(Insets.of(0, bars.top, 0, 0)))
+            .setInsets(WindowInsetsCompat.Type.navigationBars(), px(Insets.of(bars.left, 0, bars.right, bars.bottom)))
+            .setInsets(WindowInsetsCompat.Type.ime(), px(Insets.of(0, 0, 0, height)))
+            .setVisible(WindowInsetsCompat.Type.ime(), height > 0)
+            .build()
+        ViewCompat.dispatchApplyWindowInsets(activity.get().window.decorView, insets)
+    }
+
+    override fun close() {
+        activity.close()
+    }
+}
+
+/** Nobody does anything on these screens; what they ask for isn't there. */
+private inline fun <reified T : Any> unused(): T = Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { self, call, arguments ->
+    when (call.name) {
+        "equals" -> self === arguments[0]
+        "hashCode" -> System.identityHashCode(self)
+        else -> null
+    }
+} as T
+
+/** Whatever scrolls on the screen is scrolled to its end. */
+internal fun ComposeTestRule.scrollToEnd() {
+    onAllNodes(hasScrollAction()).fetchSemanticsNodes().forEach { node ->
+        val range = node.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) ?: return@forEach
+        // A list knows its end only when it gets there.
+        repeat(MAX_SCROLLS) {
+            if (range.value() < range.maxValue()) runOnUiThread { node.config[SemanticsActions.ScrollBy].action!!(0f, SCROLL_PX) }
+            waitForIdle()
+        }
+    }
+}
+
+private const val MAX_SCROLLS = 8
+private const val SCROLL_PX = 4_000f
+
+/** Left in `build/screens/`, to be looked at after a run. */
+internal fun SemanticsNodeInteraction.picture(name: String) = captureToImage().asAndroidBitmap().let { bitmap ->
+    File("build/screens").apply { mkdirs() }.resolve("$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+}

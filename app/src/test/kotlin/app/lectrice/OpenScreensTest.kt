@@ -295,6 +295,19 @@ class PlayerWithOneBook : PlaybackController by (Proxy.newProxyInstance(Playback
         private set
     var closed = 0
         private set
+    val pressed = mutableListOf<String>()
+
+    override fun togglePlayPause() {
+        pressed += "play or pause"
+    }
+
+    override fun previous() {
+        pressed += "previous"
+    }
+
+    override fun next() {
+        pressed += "next"
+    }
 
     override suspend fun bringBack(): Boolean {
         askedToBringBack++
