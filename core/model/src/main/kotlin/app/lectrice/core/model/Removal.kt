@@ -14,12 +14,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** A removed book still inside its undo window (file 21 §3.2). */
-data class PendingRemoval(val documentId: String, val title: String, val deleteExports: Boolean)
+/** A removed book that isn't deleted yet (file 21 §3.2). [canComeBack]: it is still inside its undo window. */
+data class PendingRemoval(val documentId: String, val title: String, val deleteExports: Boolean, val canComeBack: Boolean = true)
 
 /**
- * "Remove from library" with undo (file 21): soft remove at once, purge when the undo window ends or when the app goes to the
- * background. Another removal gives all the books in the window the full time again. App-scoped, so the Library and the Storage
+ * "Remove from library" (file 21): soft remove at once, purge when the undo window ends or when the app goes to the background.
+ * Another removal with undo gives all the books in the window the full time again. App-scoped, so the Library and the Storage
  * screen share it.
  */
 class RemovalController(
@@ -34,26 +34,35 @@ class RemovalController(
     /** A purge deletes everything that is removed, so none may run while a book is being removed. */
     private val lane = Mutex()
 
-    /** The books that can still be brought back, in the order they were removed. */
+    /** In the order they were removed. */
     val pending: StateFlow<List<PendingRemoval>> = pendingState.asStateFlow()
 
-    /** Throws [LectriceError] if the soft remove fails (the row stays). */
+    /** With undo. Throws [LectriceError] if the soft remove fails (the row stays). */
     suspend fun remove(documentId: String, title: String, deleteExports: Boolean) = once {
         timer?.cancel()
         try {
-            playback.stopFor(documentId)
-            library.removeDocument(documentId)
-            pendingState.update { it.without(documentId) + PendingRemoval(documentId, title, deleteExports) }
-            // It can have come back while the core was busy: a headset's button brings the book that was played last.
-            playback.stopFor(documentId)
+            hide(PendingRemoval(documentId, title, deleteExports))
         } finally {
             if (pendingState.value.isNotEmpty()) startTimer()
         }
     }
 
-    /** Brings all of them back. Throws the first [LectriceError]; the others are back all the same. */
+    /**
+     * Without undo; its exported audiobooks stay. Throws as [remove]. It is deleted at once, but the core deletes all removed books together: as long
+     * as another one can come back, it waits with that one.
+     */
+    suspend fun removeForGood(documentId: String, title: String) = once {
+        hide(PendingRemoval(documentId, title, deleteExports = false, canComeBack = false))
+        purgeUnlessOneCanComeBack()
+    }
+
+    /** Brings back all that can come back. Throws the first [LectriceError]; the others are back all the same. */
     suspend fun undo() = once {
-        val failures = takePending().mapNotNull { removal -> suspendRunCatching { library.restoreDocument(removal.documentId) }.exceptionOrNull() }
+        val (back, gone) = pendingState.value.partition { it.canComeBack }
+        timer?.cancel()
+        pendingState.value = gone
+        val failures = back.mapNotNull { removal -> suspendRunCatching { library.restoreDocument(removal.documentId) }.exceptionOrNull() }
+        purgeUnlessOneCanComeBack()
         failures.firstOrNull()?.let { throw it }
     }
 
@@ -64,9 +73,24 @@ class RemovalController(
         scope.launch { purgeNow() }
     }
 
-    suspend fun purgeNow() = once {
-        val removals = takePending()
-        if (removals.isEmpty()) return@once
+    suspend fun purgeNow() = once { purge() }
+
+    private suspend fun hide(removal: PendingRemoval) {
+        playback.stopFor(removal.documentId)
+        library.removeDocument(removal.documentId)
+        pendingState.update { it.without(removal.documentId) + removal }
+        // It can have come back while the core was busy: a headset's button brings the book that was played last.
+        playback.stopFor(removal.documentId)
+    }
+
+    private suspend fun purgeUnlessOneCanComeBack() {
+        if (pendingState.value.none { it.canComeBack }) purge()
+    }
+
+    private suspend fun purge() {
+        timer?.cancel()
+        val removals = pendingState.getAndUpdate { emptyList() }
+        if (removals.isEmpty()) return
         suspendRunCatching { library.purgeRemoved(removals.filter { it.deleteExports }.map { it.documentId }) }
         removals.forEach { removal ->
             settings.forgetBook(removal.documentId)
@@ -81,14 +105,9 @@ class RemovalController(
     private fun startTimer() {
         timer = scope.launch {
             delay(UNDO_WINDOW_MS)
-            // Not in the timer's own job, which taking the books cancels.
+            // Not in the timer's own job, which the purge cancels.
             purgeSoon()
         }
-    }
-
-    private fun takePending(): List<PendingRemoval> {
-        timer?.cancel()
-        return pendingState.getAndUpdate { emptyList() }
     }
 
     private fun List<PendingRemoval>.without(documentId: String) = filter { it.documentId != documentId }

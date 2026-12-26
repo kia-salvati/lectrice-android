@@ -172,6 +172,7 @@ fun StorageScreen(state: StorageUiState, actions: StorageActions, onBack: () -> 
                 body = stringResource(R.string.storage_remove_body, Sizes.format(book.libraryBytes + book.audioBytes)),
                 onDismiss = { removeBookId = null },
                 extra = {
+                    if (book.hasRunningExport) Text(stringResource(R.string.storage_remove_export_cancelled), Modifier.padding(top = LectriceTheme.space.s), style = LectriceTheme.type.body)
                     if (stopsVoice) Text(stringResource(R.string.storage_remove_voice_stops), Modifier.padding(top = LectriceTheme.space.s), style = LectriceTheme.type.body)
                     if (book.exportCount > 0) Text(stringResource(if (book.exportCount == 1) R.string.storage_remove_exports_stay_one else R.string.storage_remove_exports_stay_many), Modifier.padding(top = LectriceTheme.space.s), style = LectriceTheme.type.body)
                 },

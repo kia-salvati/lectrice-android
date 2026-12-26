@@ -645,6 +645,18 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun `Undo names only the books that can come back, not one that was removed in Storage`() = runTest(dispatcher) {
+        val model = viewModel()
+        model.askRemove(BOOK)
+        advanceUntilIdle()
+        model.confirmRemove(deleteExports = false)
+        runCurrent()
+        removal.removeForGood("lamp", "The Lamp")
+        runCurrent()
+        assertEquals(LibrarySnackbar.Removed(listOf("Copper Lamps")), model.uiState.value.snackbar)
+    }
+
+    @Test
     fun `the library knows how many books of a backup wait for their PDF`() = runTest(dispatcher) {
         library.waiting = 3
         assertEquals(3, viewModel().uiState.value.waitingBooks)

@@ -57,6 +57,8 @@ data class StorageBookRow(
     val meta: String,
     /** Finished exports still in Lectrice: removing the book here keeps them. */
     val exportCount: Int,
+    /** It ends with the book. */
+    val hasRunningExport: Boolean = false,
 )
 
 data class StorageExportRow(val id: String, val title: String, val meta: String, val inAudiobooks: Boolean, val unfinished: Boolean, val export: AudioExport)
@@ -140,8 +142,12 @@ class StorageViewModel(
             val modelBytes = models.statuses.value.filter { it.state == ModelInstallState.Installed }.sumOf { it.model.installedBytes }
             val books = usage?.documents.orEmpty().mapNotNull { book ->
                 val title = titles[book.documentId] ?: return@mapNotNull null
-                val exportCount = exports.exports.value.count { it.documentId == book.documentId && it.status == ExportStatus.Done && it.sharedUri == null }
-                StorageBookRow(book.documentId, title, Covers.initials(title), Covers.hue(title), book.libraryBytes, book.cacheBytes, "PDF and text ${Sizes.format(book.libraryBytes)} · audio ${Sizes.format(book.cacheBytes)}", exportCount)
+                val ofBook = exports.exports.value.filter { it.documentId == book.documentId }
+                StorageBookRow(
+                    book.documentId, title, Covers.initials(title), Covers.hue(title), book.libraryBytes, book.cacheBytes, "PDF and text ${Sizes.format(book.libraryBytes)} · audio ${Sizes.format(book.cacheBytes)}",
+                    exportCount = ofBook.count { it.status == ExportStatus.Done && it.sharedUri == null },
+                    hasRunningExport = ofBook.any { it.isUnfinished },
+                )
             }
             val exportRows = exports.exports.value.filter { it.status == ExportStatus.Done || it.isUnfinished }.map { exportRow(it) }
             val total = suspendRunCatching { platform.totalBytes() }.getOrDefault(0)
@@ -203,8 +209,7 @@ class StorageViewModel(
         val book = state.value.books.firstOrNull { it.documentId == documentId } ?: return
         viewModelScope.launch {
             try {
-                removal.remove(documentId, book.title, deleteExports = false)
-                removal.purgeNow()
+                removal.removeForGood(documentId, book.title)
             } catch (error: LectriceError) {
                 state.update { it.copy(message = "Something went wrong.") }
             }
