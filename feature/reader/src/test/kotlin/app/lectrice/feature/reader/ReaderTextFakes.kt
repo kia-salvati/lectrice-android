@@ -3,7 +3,6 @@ package app.lectrice.feature.reader
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.runtime.rememberUpdatedState
@@ -35,6 +34,7 @@ internal fun TestReaderText(
     current: ReaderSentence? = null,
     quietOthers: Boolean = false,
     marks: Map<Int, Map<Int, BookmarkState>> = emptyMap(),
+    held: ReaderSentence? = null,
     blocks: List<ReaderBlock> = testBlocks,
 ) = ReaderText(
     blocks = blocks,
@@ -49,7 +49,7 @@ internal fun TestReaderText(
     scrollConnection = remember { object : NestedScrollConnection {} },
     handlers = handlers,
     marks = rememberUpdatedState(marks),
-    held = remember { mutableStateOf(null) },
+    held = rememberUpdatedState(held?.id),
     foldedQuery = "",
     pictures = remember { FigurePictures({ null }) },
     modifier = modifier,

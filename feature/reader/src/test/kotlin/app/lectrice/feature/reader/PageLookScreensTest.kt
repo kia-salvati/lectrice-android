@@ -9,9 +9,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -19,6 +22,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
+import app.lectrice.core.designsystem.LectriceDialog
 import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.model.BlockKind
 import app.lectrice.core.model.BookmarkState
@@ -107,6 +111,37 @@ class PageLookScreensTest {
         val before = picture("not-read")
         quiet = true
         assertEquals(true, before.sameAs(picture("not-read-quiet")))
+    }
+
+    /** The quiet colour can't be read well enough on the colour of holding. */
+    @Test
+    fun `the paragraph of a held sentence isn't quiet while its menu is open`() {
+        var quiet by mutableStateOf(false)
+        compose.setContent {
+            LectriceTheme(Paper.Light) { TestReaderText(list, current = mixedBlocks[1].sentences[1], quietOthers = quiet, held = mixedBlocks[2].sentences[0], blocks = mixedBlocks) }
+        }
+        fun lookOf(words: String) = compose.onNodeWithText(words, substring = true).captureToImage().asAndroidBitmap()
+        val held = lookOf("choose a paper")
+        val other = lookOf("try the letters")
+        quiet = true
+        assertEquals(true to false, held.sameAs(lookOf("choose a paper")) to other.sameAs(lookOf("try the letters")))
+    }
+
+    /** There a box has the page's own colour, and black doesn't get darker behind a dialog. */
+    @Test
+    fun `on strong paper a dialog and a box of code have a line around them`() {
+        compose.setContent {
+            LectriceTheme(Paper.StrongDark) {
+                Box(Modifier.fillMaxSize().background(LectriceTheme.colors.bg)) {
+                    TestReaderText(list, blocks = mixedBlocks)
+                    if (isSheetOpen) LectriceDialog("A question", "What it is about.", onDismiss = {}) {}
+                }
+            }
+        }
+        fun leftEdgeOf(description: String) = compose.onNodeWithContentDescription(description).captureToImage().asAndroidBitmap().let { Color(it.getPixel(0, it.height / 2)) }
+        val code = leftEdgeOf("Code example")
+        isSheetOpen = true
+        assertEquals(Color.White to Color.White, code to leftEdgeOf("A question"))
     }
 
     @Test

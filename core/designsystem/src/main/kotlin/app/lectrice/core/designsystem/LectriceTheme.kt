@@ -53,7 +53,7 @@ data class TokenSet(
     val tiles: List<Long>,
     val onTiles: List<Long>,
     val isDark: Boolean,
-    /** Around sheets and banners on papers where they have the page's own colour; else nothing. */
+    /** Around sheets, dialogs, banners and boxes of code on papers where they have the page's own colour; else nothing. */
     val edge: Long = 0x00000000,
     /** Figures: the paper under a picture and the viewer's backdrop, text and Close button. The same in every theme. */
     val figurePaper: Long = 0xFFFFFFFF,
@@ -129,8 +129,8 @@ object Tokens {
     /** The text/background pairs the design brief §9.2 measured; every one must stay ≥ 4.5:1. */
     fun textPairs(set: TokenSet): List<Pair<Long, Long>> = listOf(
         set.fg to set.bg, set.fg to set.bg2, set.fg2 to set.bg, set.fg2 to set.bg2, set.quiet to set.bg, set.quiet to set.bg2,
-        // The held sentence.
-        set.fg to set.accentContainer,
+        // The held sentence, also of a footnote or a caption. It is never quiet.
+        set.fg to set.accentContainer, set.fg2 to set.accentContainer,
         set.accent to set.bg, set.accent to set.bg2, set.onAccent to set.accent,
         set.hlFg to set.hl, set.errFg to set.errBg, set.errFg to set.bg, set.errFg to set.bg2,
         set.onAccentContainer to set.accentContainer, set.warnFg to set.warnBg, set.okFg to set.bg, set.okFg to set.bg2,

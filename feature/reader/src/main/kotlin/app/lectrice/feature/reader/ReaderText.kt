@@ -209,7 +209,10 @@ internal fun ReaderText(
                     derivedStateOf { if (currentBlock.value == block.index) currentSentence.value else null }
                 }
                 val marked by remember(block.index) { derivedStateOf { marks.value[block.index].orEmpty() } }
-                val isPaler by remember(block.index, quietOthers) { derivedStateOf { quietOthers && currentBlock.value.let { it != null && it != block.index } } }
+                // The quiet colour is too pale for the background of a held sentence.
+                val isPaler by remember(block, quietOthers) {
+                    derivedStateOf { quietOthers && currentBlock.value.let { it != null && it != block.index } && block.sentences.none { it.id == held.value } }
+                }
                 when (block.kind) {
                     BlockKind.Code, BlockKind.Table -> BoxBlock(block, styles, isPaler, readSkipped, highlighted, marked, foldedQuery, layouts, handlers)
                     BlockKind.Figure -> FigureBlock(block, styles.side, pictures, handlers.onOpenFigure, handlers.onSeePage)
@@ -595,6 +598,7 @@ private fun BoxBlock(block: ReaderBlock, styles: ReaderStyles, isPaler: Boolean,
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var pressedAt by remember { mutableStateOf(Offset.Zero) }
     val signHeight = with(LocalDensity.current) { SIGN_BOX_LINE.toPx() }
+    val shape = RoundedCornerShape(8.dp)
     Column(Modifier.fillMaxWidth().padding(horizontal = styles.side)) {
         block.chipBeforeBlock?.let { chip ->
             PageChipButton(chip, handlers.onSeePage)
@@ -606,8 +610,9 @@ private fun BoxBlock(block: ReaderBlock, styles: ReaderStyles, isPaler: Boolean,
                 .bookmarkSigns(marked, styles.side) { listOf(SignLine(0f, signHeight, BookmarkState.Noted in marked.values)) }
                 .onGloballyPositioned { coordinates = it }
                 .pointerInput(Unit) { awaitEachGesture { pressedAt = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position } }
-                .clip(RoundedCornerShape(8.dp))
+                .clip(shape)
                 .background(c.bg2)
+                .border(1.dp, c.edge, shape)
                 .combinedClickable(
                     onLongClick = spokenId?.let { id -> { coordinates.attachedOrNull()?.let { handlers.onHoldSentence(id, it.localToWindow(pressedAt)) } } },
                     onClick = { handlers.onTapBlock(block.index) },

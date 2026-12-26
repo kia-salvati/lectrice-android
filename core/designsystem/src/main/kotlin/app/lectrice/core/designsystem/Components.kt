@@ -708,6 +708,7 @@ fun LectriceDialog(
     actions: @Composable RowScope.() -> Unit,
 ) {
     val c = LectriceTheme.colors
+    val shape = RoundedCornerShape(28.dp)
     Box(
         modifier
             .fillMaxWidth()
@@ -721,8 +722,9 @@ fun LectriceDialog(
             Modifier
                 .padding(horizontal = 24.dp, vertical = 8.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
+                .clip(shape)
                 .background(c.bg2)
+                .border(1.dp, c.edge, shape)
                 .clickable(interactionSource = null, indication = null, onClick = {})
                 .semantics { this.contentDescription = title }
                 .padding(24.dp),
