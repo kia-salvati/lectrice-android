@@ -374,7 +374,7 @@ private fun RecentRow.spoken(): String {
 }
 
 /** Where room is short the date goes first, and then the rest stands in two lines. Without a time the date stays. */
-internal fun factLines(pages: String, time: String?, opened: String): List<String> =
+private fun factLines(pages: String, time: String?, opened: String): List<String> =
     if (time == null) listOf("$pages · $opened", "$pages\n$opened") else listOf("$pages · $time · $opened", "$pages · $time", "$pages\n$time")
 
 /** What holding a book offers, for TalkBack. */

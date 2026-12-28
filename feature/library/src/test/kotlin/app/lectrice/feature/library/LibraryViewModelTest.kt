@@ -553,6 +553,43 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun `a book that is brought back at its end is finished, also without its text`() = runTest(dispatcher) {
+        library.sentenceCount = 12
+        library.lastSentenceId = 9
+        library.reading = reading(MINUTE, isFinished = true)
+        player.value = played(BOOK, PlaybackStatus.Paused, sentenceId = 9)
+        val model = viewModel()
+        assertEquals(BookProgress.Finished to null, model.said(BOOK))
+        player.value = played(BOOK, sentenceId = 9)
+        advanceUntilIdle()
+        assertEquals("Play was pressed", started(83) to "under a minute left", model.said(BOOK))
+    }
+
+    @Test
+    fun `a heard book whose text can't be read isn't asked for again and again while it goes on`() = runTest(dispatcher) {
+        library.others = List(30) { invented("book-${it + 2}") }
+        library.movesOn = true
+        player.value = played("book-30")
+        val model = viewModel()
+        model.rowsSeen(setOf("book-30"))
+        advanceUntilIdle()
+        assertEquals("book-30", model.rows().first())
+        assertEquals("for the row, and for the text", listOf("book-30", "book-30") to 1, library.overviews to library.opened)
+    }
+
+    /** As with code read aloud, and a listing at the end of the book. */
+    @Test
+    fun `the card's book is finished when nothing that is read comes after its place`() = runTest(dispatcher) {
+        library.sentenceCount = 20
+        library.lastSentenceId = 9
+        library.reading = reading(MINUTE)
+        library.document = tenSentences()
+        val card = viewModel().uiState.value.continueCard!!
+        assertEquals(BookProgress.Finished to null, card.progress to card.timeLeft)
+        assertEquals(CardPlayLabel.Again("Copper Lamps"), card.playLabel)
+    }
+
+    @Test
     fun `the card's place and time come from its text, which is read once, and again when it is another one`() = runTest(dispatcher) {
         library.sentenceCount = 10
         library.lastSentenceId = 4
@@ -981,6 +1018,9 @@ private class FakeLibrary : LibraryRepository by unused() {
     var counting: CompletableDeferred<Unit>? = null
     var overviewFails = emptySet<String>()
 
+    /** Each time that somebody asks for a book its reading has gone on by a sentence. */
+    var movesOn = false
+
     /** The books that were asked for. */
     val overviews = mutableListOf<String>()
     private val kept = mutableSetOf<String>()
@@ -998,7 +1038,8 @@ private class FakeLibrary : LibraryRepository by unused() {
         counting?.await()
         if (documentId in overviewFails) throw LectriceError(ErrorName.DocumentNotFound)
         kept += documentId
-        return DocumentOverview(all().first { it.id == documentId }, isOutdated)
+        val book = all().first { it.id == documentId }
+        return DocumentOverview(if (movesOn) book.copy(lastSentenceId = overviews.size) else book, isOutdated)
     }
     override suspend fun listDamaged() = damaged
     override suspend fun countWaiting() = waiting
