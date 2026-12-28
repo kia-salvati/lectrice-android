@@ -28,9 +28,34 @@ class BackupSettingsTest {
     }
 
     @Test
-    fun `a backup of an older version changes only the paper of the page`() {
-        val here = AppSettings(look = PageLook(Paper.Cream, Letters.Clear))
-        assertEquals(PageLook(Paper.Black, Letters.Clear), BackupSettings(theme = "black").applyTo(here).look)
+    fun `a value that this version doesn't know costs only itself`() {
+        val here = AppSettings(look = PageLook(Paper.Dark, Letters.Clear, Lines.Wide), keepScreenOn = true, pauses = PauseStyle.Long)
+        val page = BackupPage(paper = "sepia", letters = "dyslexic", lines = "widest", spacing = "wide", width = "narrow", quiet = true, screenOn = false)
+        val look = PageLook(Paper.Light, Letters.Dyslexic, Lines.Wide, Spacing.Wide, ColumnWidth.Narrow, quietOthers = true)
+        assertEquals("the paper by its nearest one", here.copy(look = look, keepScreenOn = false), BackupSettings(theme = "light", page = page).applyTo(here))
+    }
+
+    @Test
+    fun `a backup of version 0_2 changes only the paper of the page, and no pauses`() {
+        val here = AppSettings(look = PageLook(Paper.Cream, Letters.Clear), keepScreenOn = true, pauses = PauseStyle.Long)
+        assertEquals(here.copy(look = PageLook(Paper.Black, Letters.Clear), stepBack = false), BackupSettings(theme = "black", stepBack = false).applyTo(here))
+    }
+
+    @Test
+    fun `a computer has no screen that is kept on, so the phone's own switch stays`() {
+        val fromComputer = BackupSettings(theme = "light", page = BackupPage("cream", "usual", "wide", "usual", "usual", quiet = false), pauses = PauseStyle.Short)
+        for (isOn in listOf(true, false)) {
+            val phone = fromComputer.applyTo(AppSettings(keepScreenOn = isOn))
+            assertEquals(AppSettings(look = PageLook(Paper.Cream, lines = Lines.Wide), keepScreenOn = isOn, pauses = PauseStyle.Short), phone)
+            assertEquals("and goes into its own backup", isOn, BackupSettings.of(phone).page?.screenOn)
+        }
+    }
+
+    @Test
+    fun `older versions read the nearest theme of each paper`() {
+        val themes = Paper.entries.associate { it.id to BackupSettings.of(AppSettings(look = PageLook(it))).theme }
+        val nearest = mapOf("system" to "system", "light" to "light", "cream" to "light", "dark" to "dark", "black" to "black", "strong" to "light", "strongDark" to "dark")
+        assertEquals(nearest, themes)
     }
 
     @Test

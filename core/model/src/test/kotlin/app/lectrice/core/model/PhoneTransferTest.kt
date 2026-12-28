@@ -51,6 +51,21 @@ class PhoneTransferTest {
     }
 
     @Test
+    fun `the look of the page and the pauses go to the new phone`() = runTest {
+        val old = AppSettings(look = PageLook(Paper.Strong, Letters.Clear, Lines.Wider, Spacing.Wider, ColumnWidth.Wide, quietOthers = true), keepScreenOn = true, pauses = PauseStyle.Long)
+        settings.settings.value = old
+        val transfer = started()
+        transfer.onBackground()
+        advanceTimeBy(5_000)
+
+        files.arrives = checkNotNull(files.written)
+        files.arrived = true
+        settings.settings.value = AppSettings()
+        started()
+        assertEquals(old, settings.settings.value)
+    }
+
+    @Test
     fun `a phone in use keeps everything, whatever arrives`() = runTest {
         for (use in listOf<(FakeLibrary) -> Unit>({ it.books = 1 }, { it.waiting = 1 }, { it.damaged = 1 })) {
             files.arrived = true
@@ -155,6 +170,7 @@ private class FakeFiles : TransferRepository {
     var arrived = false
     var failure: ErrorName? = null
     var written: BackupSettings? = null
+    var arrives = BackupSettings(voiceId = "of a model that isn't here", speedPercent = 150)
     val calls = mutableListOf<String>()
 
     override val hasArrived get() = arrived
@@ -162,7 +178,7 @@ private class FakeFiles : TransferRepository {
 
     override suspend fun restore(): BackupSettings {
         work("restore")
-        return BackupSettings(voiceId = "of a model that isn't here", speedPercent = 150)
+        return arrives
     }
 
     override suspend fun settle() {
