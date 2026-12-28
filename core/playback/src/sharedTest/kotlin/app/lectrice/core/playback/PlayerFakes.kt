@@ -38,6 +38,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import uniffi.lectrice_ffi.CoreErrorInfo
 import uniffi.lectrice_ffi.EngineConfig
 import uniffi.lectrice_ffi.EngineStatus
@@ -82,9 +83,9 @@ internal fun madeAnew(id: String, from: Int, added: Int = 5): Document {
 internal class FakeSettings : SettingsStore {
     val sources = mutableMapOf<String, AudioSource>()
     override val settings = MutableStateFlow(AppSettings())
-    override fun update(change: (AppSettings) -> AppSettings) {
-        settings.value = change(settings.value)
-    }
+
+    /** The engine and the player change them on threads of their own. */
+    override fun update(change: (AppSettings) -> AppSettings) = settings.update(change)
     override fun audioSource(documentId: String) = sources[documentId] ?: AudioSource.Generated
     override fun setAudioSource(documentId: String, source: AudioSource) {
         sources[documentId] = source
