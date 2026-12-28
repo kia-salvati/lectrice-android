@@ -9,6 +9,7 @@ import app.lectrice.core.model.BackupSummary
 import app.lectrice.core.model.DocumentOverview
 import app.lectrice.core.model.DocumentSummary
 import app.lectrice.core.model.ErrorName
+import app.lectrice.core.model.FakeCorrections
 import app.lectrice.core.model.ImportOutcome
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.LibraryRepository
@@ -47,11 +48,12 @@ class BackupWorkTest {
             waiting = 0
         }
     }
+    private val corrections = FakeCorrections()
     private var waiting = 0
     private var shown = emptySet<String>()
     private val imports = MutableSharedFlow<ImportOutcome>()
 
-    private fun TestScope.viewModel(work: CoroutineScope = backgroundScope) = BackupWork(backups, settings, library, player, { shown }, imports, work)
+    private fun TestScope.viewModel(work: CoroutineScope = backgroundScope) = BackupWork(backups, settings, library, corrections, player, { shown }, imports, work)
 
     @Test
     fun `saving takes the settings along and tells what is in it`() = runTest {
@@ -112,6 +114,23 @@ class BackupWorkTest {
         advanceTimeBy(1_000)
         assertEquals(listOf(false to emptySet<String>()), backups.restored)
         assertEquals(before, settings.settings.value)
+        assertEquals("nor are words read differently", 0L, corrections.changes.value)
+    }
+
+    /** The core has switched them by itself, also if the rest of the restore failed. */
+    @Test
+    fun `whoever reads the corrections hears of the ones that came with the settings`() = runTest {
+        val model = viewModel()
+        model.open("content://drive/1")
+        advanceTimeBy(1_000)
+        backups.failure = ErrorName.StorageFull
+        model.restore(withSettings = true)
+        advanceTimeBy(1_000)
+        assertEquals(1L, corrections.changes.value)
+        backups.failure = null
+        model.restore(withSettings = true)
+        advanceTimeBy(1_000)
+        assertEquals(2L, corrections.changes.value)
     }
 
     @Test

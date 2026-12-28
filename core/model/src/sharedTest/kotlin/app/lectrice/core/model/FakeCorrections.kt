@@ -1,6 +1,8 @@
 package app.lectrice.core.model
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 
 /** Two invented entries, one of each kind, both on. */
 class FakeCorrections : CorrectionRepository {
@@ -15,6 +17,8 @@ class FakeCorrections : CorrectionRepository {
     /** Set: a switch waits for it. */
     var answers: CompletableDeferred<Unit>? = null
 
+    override val changes = MutableStateFlow(0L)
+
     override suspend fun corrections(): List<Correction> {
         failure?.let { throw LectriceError(it) }
         return entries
@@ -25,6 +29,9 @@ class FakeCorrections : CorrectionRepository {
         failure?.let { throw LectriceError(it) }
         val switched = entries.firstOrNull { it.id == id }?.copy(isOn = isOn) ?: throw LectriceError(ErrorName.CorrectionNotFound)
         entries = entries.map { if (it.id == id) switched else it }
+        changes.update { it + 1 }
         return switched
     }
+
+    override fun onRestored() = changes.update { it + 1 }
 }

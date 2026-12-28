@@ -34,6 +34,7 @@ import app.lectrice.core.model.DocumentOverview
 import app.lectrice.core.model.DocumentSummary
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.ExportRepository
+import app.lectrice.core.model.FakeCorrections
 import app.lectrice.core.model.HelperNotice
 import app.lectrice.core.model.HelperState
 import app.lectrice.core.model.ImportQueue
@@ -46,6 +47,7 @@ import app.lectrice.core.model.ModelStatus
 import app.lectrice.core.model.OpenedBackup
 import app.lectrice.core.model.PageRepository
 import app.lectrice.core.model.Paper
+import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.PdfInfo
 import app.lectrice.core.model.PdfSource
 import app.lectrice.core.model.PlaybackController
@@ -107,6 +109,7 @@ internal class WalkingPhone(context: Application) {
     val library = WalkingLibrary()
     val audiobooks = FakeAudiobooks(*WalkingLibrary.ALL_BOOKS.toTypedArray())
     val sound = PhoneSound(context)
+    val corrections = FakeCorrections()
     val unsavedNotes = object : UnsavedNotesFile {
         @Volatile private var kept: List<UnsavedNote> = emptyList()
         override fun read() = kept
@@ -283,7 +286,7 @@ private class WalkingBackups(private val library: WalkingLibrary) : BackupReposi
             }
             library.rename(documentId, "Invented $documentId ${number % 5}")
         }
-        val settings = BackupSettings(voiceId = WalkingVoices.ids.random(kotlin.random.Random(number)), speedPercent = 100 + number % 100, readFootnotes = number % 2 == 0)
+        val settings = BackupSettings(voiceId = WalkingVoices.ids.random(kotlin.random.Random(number)), speedPercent = 100 + number % 100, readFootnotes = number % 2 == 0, pauses = PauseStyle.entries.random(kotlin.random.Random(number)))
         return RestoreReport(3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, openBookKeptPlace = openBookIds.isNotEmpty(), settings.takeIf { withSettings })
     }
 }
@@ -323,7 +326,7 @@ internal class WalkingProcess(private val context: WalkingApplication, private v
     val speech = FakeSpeech(context)
     val engine = testEngine(scope, phone.settings, speech)
     private val positions = PositionSaver(library, scope)
-    val player = testController(context, scope, phone.settings, library, phone.audiobooks, WalkingVoices, speech, engine, positions) { FakeSlicer().also(slicers::add) }
+    val player = testController(context, scope, phone.settings, library, phone.audiobooks, WalkingVoices, speech, engine, phone.corrections.changes, positions) { FakeSlicer().also(slicers::add) }
     val sample = WalkingSample()
     val samples = VoiceSamples({ byteArrayOf(1) }, sample, player, scope)
     val messages = MessageCenter(player, MutableSharedFlow<HelperNotice>(), positions.problem, main)
@@ -331,7 +334,7 @@ internal class WalkingProcess(private val context: WalkingApplication, private v
     val incoming = IncomingFiles()
     val removal = RemovalController(library, player, phone.settings, scope)
     val imported = ImportedBooks(imports, incoming, removal, player, messages, main)
-    val backup = BackupWork(WalkingBackups(library), phone.settings, library, player, { imported.shownBooks }, imports.results, scope)
+    val backup = BackupWork(WalkingBackups(library), phone.settings, library, phone.corrections, player, { imported.shownBooks }, imports.results, scope)
     private val unsavedNotes = UnsavedNotes(library, phone.unsavedNotes, scope, Dispatchers.IO) {}
 
     private val helper = object : ComputerHelperRepository by notUsed() {

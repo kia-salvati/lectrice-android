@@ -4,6 +4,7 @@ import app.lectrice.core.model.BackupNotSaved
 import app.lectrice.core.model.BackupRepository
 import app.lectrice.core.model.BackupSettings
 import app.lectrice.core.model.BackupSummary
+import app.lectrice.core.model.CorrectionRepository
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.ImportOutcome
 import app.lectrice.core.model.LectriceError
@@ -82,6 +83,7 @@ class BackupWork(
     private val backups: BackupRepository,
     private val settings: SettingsStore,
     private val library: LibraryRepository,
+    private val corrections: CorrectionRepository,
     private val playback: PlaybackController,
     /** On the main thread. */
     private val shownBooks: () -> Set<String>,
@@ -178,17 +180,19 @@ class BackupWork(
         if (asked.isRestoring) return
         state.value = asked.copy(isRestoring = true, problem = null)
         val shown = shownBooks()
+        val takesSettings = withSettings && backup.summary.hasSettings
         work.launch {
             state.value = try {
                 val heard = playback.state.value.documentId
-                val report = backups.restore(backup, withSettings && backup.summary.hasSettings, shown + setOfNotNull(heard))
+                val report = backups.restore(backup, takesSettings, shown + setOfNotNull(heard))
                 report.settings?.let(::use)
                 heard?.let { showName(it) }
                 BackupStep.Restored(report)
             } catch (error: LectriceError) {
                 asked.copy(isRestoring = false, problem = error.name)
             }
-            // A restore that failed half-way can have left some, too.
+            // A restore that failed half-way can have changed them, too.
+            if (takesSettings) corrections.onRestored()
             refreshWaiting()
         }
     }

@@ -20,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -50,8 +51,11 @@ internal abstract class PlayerTest {
 
     /** One for each audiobook that was loaded, in that order. */
     protected val slicers = CopyOnWriteArrayList<FakeSlicer>()
+
+    /** Somebody switches how words are read: another number. */
+    protected val wordChanges = MutableStateFlow(0L)
     protected val engine = testEngine(scope, settings, speech)
-    protected val controller = testController(context, scope, settings, library, audiobooks, voices, speech, engine) { FakeSlicer().also(slicers::add) }
+    protected val controller = testController(context, scope, settings, library, audiobooks, voices, speech, engine, wordChanges) { FakeSlicer().also(slicers::add) }
 
     /** What the lock screen, a headset and a car talk to. */
     protected val session by lazy { SentencePlayer(controller.player, controller::prepareToPlay, controller::onPausePressed, controller::previous) }

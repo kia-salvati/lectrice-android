@@ -98,7 +98,7 @@ class AppContainer(context: Context, debug: Boolean) {
     val libraryNotices = LibraryNotices()
     private val unsavedNotesFile = ReservedNotesFile(appContext.noBackupFilesDir)
     val unsavedNotes = UnsavedNotes(bookmarks, unsavedNotesFile, scope, Dispatchers.IO) { libraryNotices.post(LibraryNotice.NoteNotSaved) }
-    val media3 = Media3PlaybackController(appContext, core, engine, library, voices, settings, positions, scope, PlaybackService::class.java, audiobooks)
+    val media3 = Media3PlaybackController(appContext, core, engine, library, voices, settings, positions, scope, PlaybackService::class.java, audiobooks, corrections.changes)
     val playback: PlaybackController = media3
     val voiceSamples: VoiceSamplePlayer = VoiceSamples(CoreSampleClips(core, engine), ExoSampleSound(appContext), media3, scope)
     private val conditions = DeviceConditions(appContext)
@@ -112,7 +112,7 @@ class AppContainer(context: Context, debug: Boolean) {
         prepare.cancel(documentId)
         scope.launch { audiobooks.unlink(documentId) }
     }
-    val backup by lazy { BackupWork(AndroidBackupRepository(appContext, core, BuildConfig.VERSION_NAME), settings, library, playback, { imported.shownBooks }, imports.results, scope) }
+    val backup by lazy { BackupWork(AndroidBackupRepository(appContext, core, BuildConfig.VERSION_NAME), settings, library, corrections, playback, { imported.shownBooks }, imports.results, scope) }
     val transfer = PhoneTransfer(AndroidTransferRepository(appContext, core, BuildConfig.VERSION_NAME), library, settings, playback.state.map { it.status }, scope)
     val computerHelper = ComputerHelperHub(appContext, core, engine, media3.state, { settings.settings.value.readAhead.minutes }, scope)
     val messages = MessageCenter(playback, computerHelper.notices, positions.problem, mainScope)

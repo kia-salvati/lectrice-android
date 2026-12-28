@@ -93,6 +93,8 @@ class Media3PlaybackController(
     private val scope: CoroutineScope,
     private val serviceClass: Class<*>,
     audiobooks: AudiobookRepository,
+    /** Another number each time that sentences may be read with other words from now on. */
+    wordChanges: StateFlow<Long>,
     /** A new one for each audiobook that is played. */
     slicers: () -> SliceReader = { AudiobookSlicer(context) },
     private val speech: SentenceSpeech = CoreSentenceSpeech(core),
@@ -159,6 +161,9 @@ class Media3PlaybackController(
         }
         scope.launch(Dispatchers.Main) {
             settings.settings.map { it.pauses }.distinctUntilChanged().drop(1).collect(::usePauses)
+        }
+        scope.launch(Dispatchers.Main) {
+            wordChanges.drop(1).collect { useNewSpeech() }
         }
         scope.launch {
             engine.givenUp.collect { mutableNotices.tryEmit(PlaybackNotice.ModelNotLoaded(it.wanted.info.name, it.used.info.name, it.lowMemory)) }

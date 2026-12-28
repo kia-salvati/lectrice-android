@@ -37,6 +37,7 @@ import app.lectrice.core.model.Voices
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import uniffi.lectrice_ffi.CoreErrorInfo
 import uniffi.lectrice_ffi.EngineConfig
 import uniffi.lectrice_ffi.EngineStatus
@@ -372,6 +373,7 @@ internal fun testController(
     voices: VoiceRepository,
     speech: FakeSpeech,
     engine: EngineHost,
+    wordChanges: StateFlow<Long> = MutableStateFlow(0L),
     positions: PositionSaver = PositionSaver(library, scope),
     slicers: () -> SliceReader,
-) = Media3PlaybackController(context, speech.core, engine, library, voices, settings, positions, scope, PlaybackService::class.java, audiobooks, slicers, speech)
+) = Media3PlaybackController(context, speech.core, engine, library, voices, settings, positions, scope, PlaybackService::class.java, audiobooks, wordChanges, slicers, speech)
