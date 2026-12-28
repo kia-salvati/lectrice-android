@@ -6,6 +6,7 @@ import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.OnItsWay
 import app.lectrice.core.model.PlaybackNotice
+import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackState
 import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.ReadAloud
@@ -17,6 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -219,6 +221,16 @@ internal class BooksChangeTest : PlayerTest() {
         settle()
         assertHeard("a", 10)
         assertTrue(player.playWhenReady)
+    }
+
+    @Test
+    fun `the state has the times of the file for as long as the book plays from it`() {
+        useVoice()
+        open("a", 190)
+        assertEquals(10 * SENTENCE_MS / 1_000.0, state.fileTimes!!.secondsBetween(190, null, PlaybackSpeed.X1), 0.0)
+        controller.setAudioSource("a", AudioSource.Generated)
+        until("source") { state.source == AudioSource.Generated }
+        assertNull(state.fileTimes)
     }
 
     @Test

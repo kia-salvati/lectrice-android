@@ -2,20 +2,23 @@ package app.lectrice.feature.library
 
 import app.lectrice.core.model.AppSettings
 import app.lectrice.core.model.AudioExport
-import app.lectrice.core.model.AudiobookImport
-import app.lectrice.core.model.AudiobookRepository
 import app.lectrice.core.model.AudioSource
+import app.lectrice.core.model.AudiobookImport
+import app.lectrice.core.model.AudiobookMode
+import app.lectrice.core.model.AudiobookRepository
+import app.lectrice.core.model.AudiobookTimeline
 import app.lectrice.core.model.Block
 import app.lectrice.core.model.BlockKind
 import app.lectrice.core.model.BookProgress
-import app.lectrice.core.model.Document
 import app.lectrice.core.model.DamagedBook
+import app.lectrice.core.model.Document
 import app.lectrice.core.model.DocumentOverview
 import app.lectrice.core.model.DocumentSummary
 import app.lectrice.core.model.DocumentUsage
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.ExportRepository
 import app.lectrice.core.model.ExportStatus
+import app.lectrice.core.model.FileTimes
 import app.lectrice.core.model.ImportQueue
 import app.lectrice.core.model.ImportResult
 import app.lectrice.core.model.IncomingFiles
@@ -24,10 +27,10 @@ import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.LibraryNotice
 import app.lectrice.core.model.LibraryNotices
 import app.lectrice.core.model.LibraryRepository
+import app.lectrice.core.model.OnItsWay
 import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.PdfInfo
 import app.lectrice.core.model.PdfSource
-import app.lectrice.core.model.OnItsWay
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackState
@@ -41,6 +44,7 @@ import app.lectrice.core.model.Sentence
 import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.StorageUsage
 import app.lectrice.core.model.SummaryPage
+import app.lectrice.core.model.TimedSentence
 import app.lectrice.core.model.UncountedBooks
 import app.lectrice.core.model.VoiceAvailability
 import app.lectrice.core.model.VoiceState
@@ -49,11 +53,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -532,6 +536,26 @@ class LibraryViewModelTest {
         advanceUntilIdle()
         assertEquals("the card says the same", BookProgress.Finished to null, model.uiState.value.continueCard!!.let { it.progress to it.timeLeft })
         assertEquals(1, library.opened)
+    }
+
+    /** Made with other pauses, or by another voice: each sentence takes a minute and a half in it. */
+    @Test
+    fun `the row of a book that is heard from its audiobook goes by the file, with its text or without`() = runTest(dispatcher) {
+        library.sentenceCount = 10
+        library.document = tenSentences()
+        val file = FileTimes(AudiobookTimeline(AudiobookMode.Sentences, 100, 900_000, List(10) { TimedSentence(it, it * 90_000L, (it + 1) * 90_000L) }))
+        player.value = played(BOOK, PlaybackStatus.Preparing, sentenceId = 5).copy(source = AudioSource.Audiobook, fileTimes = file)
+        val model = viewModel()
+        model.rowsSeen(setOf(BOOK))
+        advanceUntilIdle()
+        assertEquals("without its text", "8 min left" to 0, model.said(BOOK).second to library.opened)
+
+        player.value = player.value.copy(status = PlaybackStatus.Playing)
+        advanceUntilIdle()
+        assertEquals("8 min left" to 1, model.said(BOOK).second to library.opened)
+        settings.update { it.copy(speed = PlaybackSpeed.fromPercent(200)) }
+        advanceUntilIdle()
+        assertEquals("4 min left", model.said(BOOK).second)
     }
 
     @Test

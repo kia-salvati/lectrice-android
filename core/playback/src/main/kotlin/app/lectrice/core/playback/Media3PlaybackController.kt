@@ -492,6 +492,7 @@ class Media3PlaybackController(
                 readAloud = loaded.readAloud,
                 pauses = params.pauses,
                 source = loaded.source,
+                fileTimes = loaded.fileTimes,
                 audiobookMissing = audiobookMissing,
                 jumps = memory.jumps,
             ),

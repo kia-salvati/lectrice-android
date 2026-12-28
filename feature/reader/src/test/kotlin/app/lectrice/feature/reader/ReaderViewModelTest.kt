@@ -2,12 +2,15 @@ package app.lectrice.feature.reader
 
 import androidx.lifecycle.ViewModelStore
 import app.lectrice.core.model.AudioSource
+import app.lectrice.core.model.AudiobookMode
+import app.lectrice.core.model.AudiobookTimeline
 import app.lectrice.core.model.Block
 import app.lectrice.core.model.BlockKind
 import app.lectrice.core.model.Bookmark
 import app.lectrice.core.model.BookmarkState
 import app.lectrice.core.model.Document
 import app.lectrice.core.model.ErrorName
+import app.lectrice.core.model.FileTimes
 import app.lectrice.core.model.HelperLink
 import app.lectrice.core.model.HelperState
 import app.lectrice.core.model.JumpHistory
@@ -22,10 +25,12 @@ import app.lectrice.core.model.PrepareScope
 import app.lectrice.core.model.PrepareState
 import app.lectrice.core.model.SearchMatch
 import app.lectrice.core.model.Sentence
+import app.lectrice.core.model.TimedSentence
 import app.lectrice.core.model.TocEntry
 import app.lectrice.core.model.UnsavedNotes
 import app.lectrice.core.model.VoiceState
 import app.lectrice.core.model.VoiceStop
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -45,7 +50,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import kotlin.coroutines.CoroutineContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReaderViewModelTest {
@@ -545,6 +549,12 @@ class ReaderViewModelTest {
         playback.state.value = playing.copy(speed = PlaybackSpeed.MAX)
         advanceUntilIdle()
         assertEquals(listOf("7 min left", "2 min left", "2 min left"), told())
+
+        // Its audiobook was made with other pauses, and says it itself: 300 and 900 seconds.
+        val file = FileTimes(AudiobookTimeline(AudiobookMode.Sentences, 100, 1_205_000, listOf(TimedSentence(0, 0, 2_000), TimedSentence(1, 2_000, 302_000), TimedSentence(2, 302_000, 305_000), TimedSentence(3, 305_000, 1_205_000))))
+        playback.state.value = playing.copy(source = AudioSource.Audiobook, fileTimes = file)
+        advanceUntilIdle()
+        assertEquals(listOf("21 min left", "5 min left", "5 min left"), told())
     }
 
     /** The last of the six sentences is a caption, which isn't read. */
