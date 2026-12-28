@@ -3,7 +3,6 @@ package app.lectrice
 import androidx.media3.common.util.UnstableApi
 import app.lectrice.core.data.ModelSpec
 import app.lectrice.core.model.AudioSource
-import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.SleepTimer
 import app.lectrice.feature.reader.ReaderWish
@@ -104,8 +103,9 @@ internal class LongWalkTest {
         val CHOICES = listOf(
             Step("sleep timer", 3) { setTimer(listOf(SleepTimer.Off, SleepTimer.EndOfChapter, SleepTimer.Minutes(1, 3_000)).random(random)) },
             Step("speed", 2, isQuiet = true) { app.player.setSpeed(PlaybackSpeed.ALL.random(random)) },
-            Step("pauses", 3, isQuiet = true) { choosePauses(PauseStyle.entries.random(random)) },
-            Step("a word is switched", 3, isQuiet = true) { switchWord() },
+            Step("pauses", 3, isQuiet = true) { choosePauses() },
+            Step("a sample of the pauses", 3) { hearPauses() },
+            Step("words are switched", 3, isQuiet = true) { switchWords() },
             Step("voice", 2, isQuiet = true) { app.player.setVoice(WalkingVoices.ids.random(random)) },
             Step("voice model", 2, isQuiet = true) { useModel(ModelSpec.entries.random(random), works = true) },
             Step("voice model that fails", 2, isQuiet = true) { useModel(ModelSpec.entries.random(random), works = false) },

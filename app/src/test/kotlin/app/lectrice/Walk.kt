@@ -93,6 +93,9 @@ internal class Walk(val random: Random) {
 
     /** The books that have another text or place since everything was at rest, so that a sentence can have another number. */
     private val moved: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** The switches of the words as they were pressed last. */
+    private val wantedWords = mutableMapOf<String, Boolean>()
     private var steps = 0
     private val screen: String get() = activity?.let { navigator.run { "$stack, wish ${wish?.wish} ${wish?.documentId}" } } ?: "no window"
     val path: String get() = "step $steps: ${expected.path.takeLast(18)}, $screen, in front $isInFront, view models of ${app.readers.map { it.first }}, $state"
@@ -204,6 +207,7 @@ internal class Walk(val random: Random) {
         activity = null
         openGates()
         answers.clear()
+        wantedWords.clear()
         expected.forgetAll()
         startProcess()
         if (!comesBack || saved == null) return
@@ -348,11 +352,34 @@ internal class Walk(val random: Random) {
         app.player.modelChanged()
     }
 
-    fun choosePauses(pauses: PauseStyle) = phone.settings.update { it.copy(pauses = pauses) }
+    /** In Settings. The sample of one of them ends with the sheet. */
+    fun choosePauses() = expected.endWait {
+        openPauses()
+        pressOnPage(listOf("As in earlier versions", "Like a person who reads to you", "More time to take it in").random(random))
+    }
 
-    /** The settings page can be left before the core has answered. */
-    fun switchWord() {
-        answers += app.scope.launch { phone.corrections.run { corrections().random(random).let { switch(it.id, !it.isOn) } } }
+    /** Pressed again, the speaker ends its sample. */
+    fun hearPauses() = expected.endWait {
+        openPauses()
+        val name = PauseStyle.entries.random(random).name
+        pressOnPage("Hear $name", "Making a sample of $name", "Playing a sample of $name")
+    }
+
+    private fun openPauses() {
+        navigator.push(Screen.Settings)
+        pressOnPage("Pauses")
+    }
+
+    /** Quickly one after the other. The page can be left before the core has answered. */
+    fun switchWords() {
+        if (random.nextBoolean()) phone.corrections.answers = CompletableDeferred<Unit>().also(gates::add)
+        navigator.push(Screen.Settings)
+        navigator.push(Screen.Words)
+        repeat(random.nextInt(1, 5)) {
+            pressOnPage(phone.corrections.entries.random(random).name)
+            app.words.state.value.entries?.associateTo(wantedWords) { it.id to it.isOn }
+            pass(frames = random.nextInt(3))
+        }
     }
 
     fun restoreBackup() {
@@ -363,10 +390,13 @@ internal class Walk(val random: Random) {
         backup.restore(withSettings = random.nextBoolean())
     }
 
+    /** Nobody opens the book in the same moment, before the core has kept its name. */
     fun rename() {
         val id = anyBook() ?: return
+        val name = "Invented $id ${random.nextInt(9)}"
         library.askRename(id)
-        library.rename("Invented $id ${random.nextInt(9)}")
+        library.rename(name)
+        eventually("the name is kept") { phone.library.names[id] == name }
     }
 
     /** The question about it is in the library ([LibraryViewModel.acceptIncoming]). */
@@ -404,6 +434,7 @@ internal class Walk(val random: Random) {
         phone.library.books.slow.clear()
         phone.audiobooks.slow.clear()
         phone.library.slowImport = null
+        phone.corrections.answers = null
     }
 
     fun breakSentence() {
@@ -412,10 +443,15 @@ internal class Walk(val random: Random) {
     }
 
     /** The button that TalkBack finds with these words at its beginning. Null: there is none. */
-    private fun button(words: String): (() -> Unit)? {
-        val found = nodes().firstOrNull { node -> node.descriptions.any { it.startsWith(words) } && SemanticsActions.OnClick in node.config } ?: return null
+    private fun button(words: String): (() -> Unit)? = buttonOf(nodes()) { it.startsWith(words) }
+
+    private fun buttonOf(nodes: List<SemanticsNode>, isIt: (words: String) -> Boolean): (() -> Unit)? {
+        val found = nodes.firstOrNull { node -> node.descriptions.any(isIt) && SemanticsActions.OnClick in node.config } ?: return null
         return { found.config[SemanticsActions.OnClick].action?.invoke() }
     }
+
+    /** What is called one of [names] on a page of the settings, once it is there. */
+    private fun pressOnPage(vararg names: String) = eventually("${names.first()} on the page") { buttonOf(pageNodes()) { it in names }?.invoke() != null }
 
     fun press(words: String) {
         button(words)?.invoke()
@@ -423,7 +459,17 @@ internal class Walk(val random: Random) {
 
     private val SemanticsNode.descriptions: List<String> get() = config.getOrNull(SemanticsProperties.ContentDescription) ?: config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
 
-    private fun nodes(): List<SemanticsNode> = roots(checkNotNull(activity).get().window.decorView).flatMap { below(it.semanticsOwner.rootSemanticsNode) }
+    /** Without those of the settings' pages. */
+    private fun nodes(): List<SemanticsNode> = windowNodes { !it.isSettingsPage }
+
+    private fun pageNodes(): List<SemanticsNode> = windowNodes { true }.filter { it.isSettingsPage }.flatMap { below(it) { true } }
+
+    private val SemanticsNode.isSettingsPage get() = config.getOrNull(SemanticsProperties.TestTag) == PRESSED_BY_NAME
+
+    private fun windowNodes(goesInto: (SemanticsNode) -> Boolean): List<SemanticsNode> = roots(checkNotNull(activity).get().window.decorView).flatMap { below(it.semanticsOwner.rootSemanticsNode, goesInto) }
+
+    /** Of the app's screens, or by the sheet of the pauses. */
+    private fun isCovered(): Boolean = app.isCovered || pageNodes().any { "As in earlier versions" in it.descriptions }
 
     private fun roots(view: View): List<ViewRootForTest> = when (view) {
         is ViewRootForTest -> listOf(view)
@@ -431,7 +477,8 @@ internal class Walk(val random: Random) {
         else -> emptyList()
     }
 
-    private fun below(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::below)
+    private fun below(node: SemanticsNode, goesInto: (SemanticsNode) -> Boolean): List<SemanticsNode> =
+        if (goesInto(node)) listOf(node) + node.children.flatMap { below(it, goesInto) } else emptyList()
 
     // ---- Time
 
@@ -513,6 +560,8 @@ internal class Walk(val random: Random) {
         if (expected.kind == ExpectedVoice.Kind.Voice) eventually("the voice") { state.isHeardOrOver }
         eventuallyEqual("the timer is on", { expected.timer != SleepTimer.Off }, { state.sleep != SleepTimer.Off })
         checkPlaces()
+        checkNames()
+        eventuallyEqual("the words are switched as they were pressed", { wantedWords }, { phone.corrections.entries.associate { it.id to it.isOn }.filterKeys(wantedWords::containsKey) })
         if (isInFront) checkScreens()
         eventuallyEqual("the words that are read are those of the newest text", { state.run { currentSentenceId?.let { phone.library.words(checkNotNull(documentId), it) } } }, { player.currentMediaItem?.mediaMetadata?.title?.toString() })
         checkNow()
@@ -530,13 +579,19 @@ internal class Walk(val random: Random) {
         }
     }
 
+    /** A restored backup gives other ones. */
+    private fun checkNames() {
+        state.documentId?.let { id -> eventuallyEqual("the name of the heard book", { phone.library.names[id] }, { state.title }) }
+        app.player.waiting.value?.let { book -> eventuallyEqual("the name of the book that waits", { phone.library.names[book.documentId] }, { app.player.waiting.value?.title }) }
+    }
+
     private fun near(id: String, sentenceId: Int?) = phone.library.placeNear(id, sentenceId)
 
     private fun checkScreens() {
         navigator.stack.filterIsInstance<Screen.Reader>().singleOrNull()?.let { shown -> assertFalse("a removed book is shown", app.removal.pending.value.any { it.documentId == shown.documentId }) }
         if (navigator.top is Screen.Reader) checkReader()
         checkSmallPlayer()
-        eventuallyEqual("the message about the book that waits", { app.player.waiting.value?.documentId?.takeUnless { app.isCovered } }, { (app.messages.seen.value as? AppMessage.Waits)?.documentId })
+        eventuallyEqual("the message about the book that waits", { app.player.waiting.value?.documentId?.takeUnless { isCovered() } }, { (app.messages.seen.value as? AppMessage.Waits)?.documentId })
         if (navigator.top == Screen.Library) checkLibrary()
     }
 
@@ -545,6 +600,7 @@ internal class Walk(val random: Random) {
         val id = readerId() ?: return
         val ui = { reader.uiState.value }
         eventually("the text of $id") { ui().content is ReaderContent.Ready }
+        eventuallyEqual("the name of $id", { phone.library.names[id] }, { (ui().content as? ReaderContent.Ready)?.title })
         eventuallyEqual("the stand of $id", { if (state.documentId == id) Stand.Heard else Stand.OnlyShown }, { ui().stand })
         eventuallyEqual("the newest text of $id", { phone.library.books.texts.getValue(id).blocks.size }, { (ui().content as? ReaderContent.Ready)?.blocks?.size })
         if (state.documentId == id) {
@@ -558,7 +614,7 @@ internal class Walk(val random: Random) {
 
     /** What nobody covers, and TalkBack finds. */
     private fun checkSmallPlayer() {
-        fun isWanted() = state.wasPlayed && !app.isCovered && navigator.top.let { it !is Screen.Reader || it.documentId != state.documentId }
+        fun isWanted() = state.wasPlayed && !isCovered() && navigator.top.let { it !is Screen.Reader || it.documentId != state.documentId }
         eventuallyEqual("the small players", { if (isWanted()) 1 else 0 }, { nodes().count { "Player" in it.descriptions } })
         if (isWanted()) eventually("its name and page") { nodes().any { node -> node.descriptions.any { it.startsWith("Back to") && state.title.orEmpty() in it && "page ${state.pageLabel}" in it } } }
     }
