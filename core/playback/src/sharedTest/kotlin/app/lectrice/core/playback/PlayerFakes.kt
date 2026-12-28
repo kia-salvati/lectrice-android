@@ -170,7 +170,11 @@ internal class FakeAudiobooks(vararg documentIds: String) : AudiobookRepository 
     val missing = mutableSetOf<String>()
 
     override val links = MutableStateFlow(documentIds.associateWith { AudiobookLink(it, "file:///$it.m4b", AudiobookKind.OwnExport, AudiobookMode.Sentences, false, 100, 100, SENTENCES * SENTENCE_MS, null, "$it.m4b", 1, 0, 0) })
-    override suspend fun timeline(documentId: String): AudiobookTimeline? {
+    /** The books, and the rules that had made their texts. */
+    val askedFor = CopyOnWriteArrayList<Pair<String, Int>>()
+
+    override suspend fun timeline(documentId: String, cleanerVersion: Int): AudiobookTimeline? {
+        askedFor += documentId to cleanerVersion
         slow[documentId]?.await()
         if (documentId in missing) return null
         return AudiobookTimeline(AudiobookMode.Sentences, 100, SENTENCES * SENTENCE_MS, List(SENTENCES) { TimedSentence(it, it * SENTENCE_MS, (it + 1) * SENTENCE_MS) })
@@ -199,16 +203,20 @@ internal class FakeSlicer : SliceReader {
     /** What happens while a sentence is cut out. */
     @Volatile var onSlice: () -> Unit = {}
 
+    @Synchronized
     override fun slice(uri: String, startMs: Long, endMs: Long): ByteArray {
+        if (isEnded) throw LectriceError(ErrorName.FileUnreadable)
         openUri = uri
         onSlice()
         return cutOut
     }
 
+    @Synchronized
     override fun close() {
         openUri = null
     }
 
+    @Synchronized
     override fun end() {
         isEnded = true
         close()
@@ -267,8 +275,6 @@ internal class FakeSpeech(context: Context) : CoreEngine, SentenceSpeech {
     private var loaded: Engine? = null
     private val making = mutableListOf<Engine>()
 
-    val isLoaded: Boolean get() = synchronized(making) { loaded != null }
-
     /** Without a folder for its data it fails before it looks for its library. */
     val core = RustCore(
         object : ContextWrapper(context) {
@@ -297,7 +303,18 @@ internal class FakeSpeech(context: Context) : CoreEngine, SentenceSpeech {
         return EngineStatus.Ready("fake", loadMs = 1uL)
     }
 
-    override fun unload() = synchronized(making) { loaded = null }
+    /** How often it was given up. */
+    val unloads = AtomicInteger()
+
+    override fun unload() {
+        unloads.incrementAndGet()
+        synchronized(making) { loaded = null }
+    }
+
+    /** What the core has measured. */
+    @Volatile var pace: Float? = null
+
+    override suspend fun pace(): Float? = pace
 
     override fun speak(args: SpeakArgs): SpokenAudio {
         onCall()
@@ -336,11 +353,12 @@ internal fun testEngine(scope: CoroutineScope, settings: SettingsStore, speech: 
 internal fun testController(
     context: Context,
     scope: CoroutineScope,
-    settings: FakeSettings,
-    library: FakeLibrary,
-    audiobooks: FakeAudiobooks,
-    voices: FakeVoices,
+    settings: SettingsStore,
+    library: LibraryRepository,
+    audiobooks: AudiobookRepository,
+    voices: VoiceRepository,
     speech: FakeSpeech,
     engine: EngineHost,
+    positions: PositionSaver = PositionSaver(library, scope),
     slicers: () -> SliceReader,
-) = Media3PlaybackController(context, speech.core, engine, library, voices, settings, PositionSaver(library, scope), scope, PlaybackService::class.java, audiobooks, slicers, speech)
+) = Media3PlaybackController(context, speech.core, engine, library, voices, settings, positions, scope, PlaybackService::class.java, audiobooks, slicers, speech)

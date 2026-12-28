@@ -28,6 +28,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.job
@@ -70,8 +72,8 @@ class AndroidVoiceModels(
             engine.givenUp.collect { refresh() }
         }
         scope.launch {
-            playback.state.collect { state ->
-                val rtf = state.rtf ?: return@collect
+            // Only when it is told: at the next sentence another model can be loaded, and this isn't its speed.
+            playback.state.map { it.rtf }.distinctUntilChanged().filterNotNull().collect { rtf ->
                 engine.loadedModel()?.let { prefs.edit().putFloat(RTF_PREFIX + it.info.id, rtf).apply() }
             }
         }

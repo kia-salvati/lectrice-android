@@ -36,7 +36,6 @@ import uniffi.lectrice_ffi.DocumentSummaryRecord
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.CancellationException
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * File 23 §3.6: links in `filesDir/lectrice/audiobooks.json`, timelines cached in `audiobook-maps/<doc>.json` (ids and
@@ -47,12 +46,10 @@ import java.util.concurrent.ConcurrentHashMap
 class AndroidAudiobookRepository(private val context: Context, private val core: RustCore) : AudiobookRepository {
     private val directory = File(context.filesDir, "lectrice")
     private val linksFile = File(directory, LINKS_FILE)
-    private val mapsDir = File(directory, MAPS_DIR)
+    private val maps = AudiobookMaps(File(directory, MAPS_DIR))
     private val copiesDir = File(directory, COPIES_DIR)
     private val mutex = Mutex()
     private val state = MutableStateFlow(readLinks())
-    private val timelines = ConcurrentHashMap<String, AudiobookTimeline>()
-    private val missing: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     override val links: StateFlow<Map<String, AudiobookLink>> = state.asStateFlow()
 
@@ -80,7 +77,7 @@ class AndroidAudiobookRepository(private val context: Context, private val core:
         val name = IncomingRules.displayName(rawName, DEFAULT_NAME)
         val staged = if (kind == AudiobookKind.Imported && (ownCopy || !keepPermission(uri))) copyIn(documentId, uri) else null
         val record = try {
-            withFile(staged?.path ?: uri) { path -> core.blocking("match_audiobook") { it.matchAudiobook(path, documentId) } }
+            match(staged?.path ?: uri, documentId)
                 .also { if (mustFollow && it.mode != AudiobookModeRecord.SENTENCES) throw LectriceError(ErrorName.AudiobookOtherBook) }
         } catch (error: LectriceError) {
             staged?.delete()
@@ -88,31 +85,38 @@ class AndroidAudiobookRepository(private val context: Context, private val core:
         }
         val kept = if (staged != null) withContext(Dispatchers.IO) { keepCopy(documentId, staged) } else uri
         val (_, size, modified) = withContext(Dispatchers.IO) { describe(kept) }
+        keep(documentId, FileOfLink(kept, kind, name, size, modified, linkedAt = System.currentTimeMillis()), record, cleanerVersion = null)
+    }
+
+    private class FileOfLink(val uri: String, val kind: AudiobookKind, val name: String, val size: Long, val modified: Long, val linkedAt: Long)
+
+    private suspend fun match(uri: String, documentId: String): AudiobookTimelineRecord =
+        withFile(uri) { path -> core.blocking("match_audiobook") { it.matchAudiobook(path, documentId) } }
+
+    /** [cleanerVersion]: of the text that the file was matched with; null if nobody has told. */
+    private suspend fun keep(documentId: String, file: FileOfLink, record: AudiobookTimelineRecord, cleanerVersion: Int?): AudiobookLink {
         val link = AudiobookLink(
             documentId = documentId,
-            uri = kept,
-            kind = kind,
+            uri = file.uri,
+            kind = file.kind,
             mode = mode(record.mode),
             remapped = record.remapped,
             matchedPercent = record.matchedPercent.toInt(),
             fileSpeedPercent = record.fileSpeedPercent.toInt(),
             durationMs = record.durationMs.toLong(),
             voiceId = record.voiceId,
-            displayName = name,
-            sizeBytes = size,
-            lastModified = modified,
-            linkedAt = System.currentTimeMillis(),
+            displayName = file.name,
+            sizeBytes = file.size,
+            lastModified = file.modified,
+            linkedAt = file.linkedAt,
         )
-        val timeline = timeline(record)
         withContext(Dispatchers.IO) {
-            writeTimeline(documentId, timeline)
+            maps.write(documentId, timeline(record), cleanerVersion)
             writeLinks(state.value + (documentId to link))
         }
-        timelines[documentId] = timeline
-        missing -= documentId
         state.value = state.value + (documentId to link)
-        Log.i(SCOPE, "linked doc=$documentId kind=$kind mode=${link.mode} matched=${link.matchedPercent} sentences=${timeline.sentences.size}")
-        link
+        Log.i(SCOPE, "linked doc=$documentId kind=${link.kind} mode=${link.mode} matched=${link.matchedPercent} sentences=${record.sentences.size}")
+        return link
     }
 
     override suspend fun import(uri: String, fromAnotherApp: Boolean): AudiobookImport {
@@ -141,35 +145,36 @@ class AndroidAudiobookRepository(private val context: Context, private val core:
     override suspend fun unlink(documentId: String) = mutex.withLock {
         val link = state.value[documentId] ?: return@withLock
         withContext(Dispatchers.IO) {
-            File(mapsDir, "$documentId.json").delete()
+            maps.delete(documentId)
             writeLinks(state.value - documentId)
         }
         if (link.kind == AudiobookKind.Imported) releasePermission(link.uri)
         withContext(Dispatchers.IO) { File(copiesDir, "$documentId.m4b").delete() }
-        timelines -= documentId
         state.value = state.value - documentId
         Log.i(SCOPE, "unlinked doc=$documentId")
     }
 
-    override suspend fun timeline(documentId: String): AudiobookTimeline? {
+    override suspend fun timeline(documentId: String, cleanerVersion: Int): AudiobookTimeline? {
         val link = state.value[documentId] ?: return null
         val described = withContext(Dispatchers.IO) { suspendRunCatching { describe(link.uri, ForeignLimits.SMALL_FILE.openMs) }.getOrNull() }
         if (described == null) {
-            missing += documentId
             Log.i(SCOPE, "audiobook file missing doc=$documentId")
             return null
         }
-        missing -= documentId
         val (_, size, modified) = described
-        if (size != link.sizeBytes || modified != link.lastModified) {
-            Log.i(SCOPE, "audiobook changed, matching again doc=$documentId")
-            timelines -= documentId
-            return suspendRunCatching { link(documentId, link.uri, link.kind) }.getOrNull()?.let { timelines[documentId] }
-        }
-        return timelines[documentId] ?: withContext(Dispatchers.IO) { readTimeline(documentId) }?.also { timelines[documentId] = it }
+        val isSameFile = size == link.sizeBytes && modified == link.lastModified
+        if (isSameFile) withContext(Dispatchers.IO) { maps.read(documentId, cleanerVersion) }?.let { return it }
+        Log.i(SCOPE, "audiobook or text changed, matching again doc=$documentId sameFile=$isSameFile")
+        val file = FileOfLink(link.uri, link.kind, link.displayName, size, modified, link.linkedAt)
+        return suspendRunCatching { matchAgain(documentId, file, cleanerVersion) }.getOrNull()
     }
 
-    override fun fileMissing(documentId: String): Boolean = documentId in missing
+    /** Null: the book has another file by now, or none. */
+    private suspend fun matchAgain(documentId: String, file: FileOfLink, cleanerVersion: Int): AudiobookTimeline? = mutex.withLock {
+        if (state.value[documentId]?.uri != file.uri) return@withLock null
+        keep(documentId, file, match(file.uri, documentId), cleanerVersion)
+        maps.read(documentId, cleanerVersion)
+    }
 
     override suspend fun canRead(uri: String): Boolean = withContext(Dispatchers.IO) { suspendRunCatching { describe(uri, ForeignLimits.SMALL_FILE.openMs) }.isSuccess }
 
@@ -224,7 +229,7 @@ class AndroidAudiobookRepository(private val context: Context, private val core:
     private fun keepPermission(uri: String): Boolean {
         val parsed = Uri.parse(uri)
         if (parsed.scheme != ContentResolver.SCHEME_CONTENT) return true
-        return suspendRunCatching { context.contentResolver.takePersistableUriPermission(parsed, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        return runCatching { context.contentResolver.takePersistableUriPermission(parsed, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             .onFailure { Log.i(SCOPE, "no persistable permission, copying the file into app storage") }
             .isSuccess
     }
@@ -271,10 +276,10 @@ class AndroidAudiobookRepository(private val context: Context, private val core:
     }
 
     private fun releasePermission(uri: String) {
-        suspendRunCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(uri), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        runCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(uri), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
     }
 
-    private fun readLinks(): Map<String, AudiobookLink> = suspendRunCatching {
+    private fun readLinks(): Map<String, AudiobookLink> = runCatching {
         if (!linksFile.isFile) return emptyMap()
         val array = JSONArray(linksFile.readText())
         (0 until array.length()).map { linkFrom(array.getJSONObject(it)) }.associateBy { it.documentId }
@@ -291,24 +296,6 @@ class AndroidAudiobookRepository(private val context: Context, private val core:
         partial.writeText(array.toString())
         if (!partial.renameTo(linksFile)) throw LectriceError(ErrorName.StorageFailed)
     }
-
-    private fun writeTimeline(documentId: String, timeline: AudiobookTimeline) {
-        mapsDir.mkdirs()
-        val sentences = JSONArray()
-        timeline.sentences.forEach { sentences.put(JSONArray().put(it.sentenceId).put(it.startMs).put(it.endMs)) }
-        val body = JSONObject().put("mode", timeline.mode.name).put("fileSpeedPercent", timeline.fileSpeedPercent).put("durationMs", timeline.durationMs).put("sentences", sentences)
-        File(mapsDir, "$documentId.json").writeText(body.toString())
-    }
-
-    private fun readTimeline(documentId: String): AudiobookTimeline? = suspendRunCatching {
-        val body = JSONObject(File(mapsDir, "$documentId.json").readText())
-        val array = body.getJSONArray("sentences")
-        val sentences = (0 until array.length()).map { index ->
-            val entry = array.getJSONArray(index)
-            TimedSentence(entry.getInt(0), entry.getLong(1), entry.getLong(2))
-        }
-        AudiobookTimeline(AudiobookMode.valueOf(body.getString("mode")), body.getInt("fileSpeedPercent"), body.getLong("durationMs"), sentences)
-    }.getOrNull()
 
     private fun json(link: AudiobookLink): JSONObject = JSONObject()
         .put("documentId", link.documentId).put("uri", link.uri).put("kind", link.kind.name).put("mode", link.mode.name)

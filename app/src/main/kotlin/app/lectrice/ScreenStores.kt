@@ -10,9 +10,8 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 
 /**
- * One [ViewModelStore] per screen on the back stack, so a screen's ViewModels end when it leaves the stack. Without it
- * they lived as long as the Activity: re-opening a book reused its old reader ViewModel, which never told the player
- * to switch to that book. Kept by [OpenScreens], so they don't end when the Activity is only made anew.
+ * One [ViewModelStore] per screen on the back stack, so a screen's ViewModels end when it leaves the stack, and a book
+ * that is opened again begins with a new one. Kept by [OpenScreens], so they don't end when the Activity is only made anew.
  *
  * A store is cleared only once its screen is off the stack **and** no longer composed (the outgoing screen of a
  * transition still draws, and must not create its ViewModels again in a cleared store).

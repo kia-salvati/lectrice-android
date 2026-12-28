@@ -366,7 +366,7 @@ class ComputerHelperHub(
     @SuppressLint("HardwareIds")
     private fun deviceName(): String = Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: Build.MODEL
 
-    private fun appVersion(): String = suspendRunCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "0"
+    private fun appVersion(): String = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "0"
 
     private inner class Listener : HelperListener {
         override fun onState(state: HelperStateRecord) {

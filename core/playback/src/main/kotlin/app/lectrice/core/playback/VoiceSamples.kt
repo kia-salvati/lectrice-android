@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -76,7 +77,10 @@ class VoiceSamples(
         sound.stop()
         sampleState.value = VoiceSampleState(voiceId, VoiceSampleState.Phase.Loading)
         job = scope.launch(main) {
-            val wav = clips.clip(voiceId) ?: return@launch end()
+            val wav = clips.clip(voiceId)
+            // The core can't be stopped while it makes one, so another sample can have been asked for, or none any more.
+            ensureActive()
+            if (wav == null) return@launch end()
             book.waitForSample()
             sampleState.value = VoiceSampleState(voiceId, VoiceSampleState.Phase.Playing)
             sound.play(wav, ::stop)

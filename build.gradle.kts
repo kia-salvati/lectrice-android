@@ -23,7 +23,7 @@ subprojects {
  * Modules whose JVM tests run Android's own code (Robolectric): screens that are laid out and drawn, the player, and an Activity that is made
  * anew. Android itself comes from Gradle like every other file, so its signature is checked; Robolectric would load it unchecked.
  */
-val testedOnAndroid = setOf(":app", ":core:designsystem", ":core:playback", ":core:work", ":feature:reader", ":feature:settings")
+val testedOnAndroid = setOf(":app", ":core:data", ":core:designsystem", ":core:playback", ":core:work", ":feature:reader", ":feature:settings")
 subprojects {
     if (path !in testedOnAndroid) return@subprojects
     val catalog = rootProject.extensions.getByType<VersionCatalogsExtension>().named("libs")

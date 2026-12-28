@@ -226,7 +226,7 @@ internal class BookLoadingTest : PlayerTest() {
         }
         assertEquals(emptyList<Boolean>(), plays)
         assertFalse(PlaybackStatus.Paused in seen)
-        assertEquals(listOf(true, false), slicers.map { it.isEnded })
+        until("the end of the file before") { slicers.map { it.isEnded } == listOf(true, false) }
     }
 
     @Test
@@ -267,6 +267,18 @@ internal class BookLoadingTest : PlayerTest() {
         assertTrue(state.audiobookMissing)
     }
 
+    /** After another cleaning its sentences have other numbers, and those of the file would be some sentences off. */
+    @Test
+    fun `an audiobook is looked up for the text that is read`() {
+        library.texts["a"] = book("a").copy(cleanerVersion = 5)
+        look("a") { book("a").copy(cleanerVersion = 5) }
+        until("book a") { state.documentId == "a" }
+        library.texts["a"] = madeAnew("a", from = 4).copy(cleanerVersion = 21)
+        val change = scope.launch(Dispatchers.Main) { controller.readAgain("a") }
+        until("the new text") { change.isCompleted }
+        assertEquals(listOf("a" to 5, "a" to 21), audiobooks.askedFor.distinct())
+    }
+
     @Test
     fun `a change that can't be loaded leaves the book as it was`() {
         open("a", 10)
@@ -280,15 +292,19 @@ internal class BookLoadingTest : PlayerTest() {
         assertFalse(slicers.single().isEnded)
     }
 
-    /** [EngineHost.unload] leaves it to the one who holds it. */
+    /**
+     * [EngineHost.unload] leaves it to the one who holds it. Whether it is loaded afterwards says nothing: the player also asks for the next sentences
+     * while it is paused, and has it loaded again.
+     */
     @Test
     fun `the voice is held exactly while it reads`() {
         fun isHeld(): Boolean {
+            val before = speech.unloads.get()
             runBlocking {
                 engine.ensureLoaded()
                 engine.unload("test")
             }
-            return speech.isLoaded
+            return speech.unloads.get() == before
         }
         useVoice("b")
         open("a", 10)

@@ -14,6 +14,7 @@ import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.TimedSentence
+import app.lectrice.core.model.suspendRunCatching
 import uniffi.lectrice_ffi.SpeakArgs
 import uniffi.lectrice_ffi.SpokenAudio
 import java.io.IOException
@@ -70,13 +71,18 @@ sealed interface SentenceAudioSource {
     fun end() = Unit
 }
 
-/** One sentence as speech: made on the phone or by the computer helper, now or before. Blocks; throws [LectriceError]. */
-fun interface SentenceSpeech {
+interface SentenceSpeech {
+    /** One sentence as speech: made on the phone or by the computer helper, now or before. Blocks; throws [LectriceError]. */
     fun speak(args: SpeakArgs): SpokenAudio
+
+    /** Seconds of work for a second of speech, with the engine that is loaded; null until enough of it was made. */
+    suspend fun pace(): Float?
 }
 
 class CoreSentenceSpeech(private val core: RustCore) : SentenceSpeech {
     override fun speak(args: SpeakArgs): SpokenAudio = core.blocking("speak_sentence") { it.speakSentence(args) }
+
+    override suspend fun pace(): Float? = suspendRunCatching { core.call("speech_stats") { it.speechStats() } }.getOrNull()?.rtfMedian
 }
 
 /** The speech of the voice that is chosen now. */

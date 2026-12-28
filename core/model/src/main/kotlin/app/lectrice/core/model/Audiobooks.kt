@@ -68,12 +68,12 @@ interface AudiobookRepository {
 
     suspend fun unlink(documentId: String)
 
-    /** The book's timeline in sentence mode, or null (no link, another mode, or the file is gone: see [fileMissing]). */
-    suspend fun timeline(documentId: String): AudiobookTimeline?
+    /**
+     * Where the sentences of the book are in its file, for the text that the rules of [cleanerVersion] have made ([Document.cleanerVersion]): the core
+     * matches them again when the text or the file is another one. Null: no link, or the file can't be read.
+     */
+    suspend fun timeline(documentId: String, cleanerVersion: Int): AudiobookTimeline?
 
     /** False for a file that was deleted or moved, or that this app may not read any more. */
     suspend fun canRead(uri: String): Boolean
-
-    /** The linked file can't be read any more (moved, deleted, permission lost). */
-    fun fileMissing(documentId: String): Boolean
 }

@@ -25,6 +25,7 @@ import app.lectrice.core.model.LibraryNotices
 import app.lectrice.core.model.LibraryRepository
 import app.lectrice.core.model.PdfInfo
 import app.lectrice.core.model.PdfSource
+import app.lectrice.core.model.OnItsWay
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackState
@@ -232,6 +233,20 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun `there is no card for a moment while the restart still brings it back, and one if it doesn't come`() = runTest(dispatcher) {
+        library.lastSentenceId = 3
+        library.others = listOf(invented("b"))
+        for (comes in listOf(true, false)) {
+            player.value = PlaybackState(onItsWay = OnItsWay("b", plays = false, isBroughtBack = true))
+            val model = viewModel()
+            assertEquals(null to listOf(BOOK, "b"), model.uiState.value.continueCard to model.rows())
+            player.value = if (comes) played("b", PlaybackStatus.Paused) else PlaybackState()
+            advanceUntilIdle()
+            assertEquals(if (comes) null to listOf("b", BOOK) else BOOK to listOf("b"), model.uiState.value.continueCard?.documentId to model.rows())
+        }
+    }
+
+    @Test
     fun `it can be renamed and removed from there, too`() = runTest(dispatcher) {
         library.others = List(30) { invented("book-${it + 2}") }
         player.value = played("book-30", PlaybackStatus.Paused)
@@ -281,6 +296,24 @@ class LibraryViewModelTest {
         advanceUntilIdle()
         assertEquals(BOOK to listOf("b"), model.uiState.value.continueCard?.documentId to model.rows())
         assertEquals(PlaybackState(), player.value)
+    }
+
+    @Test
+    fun `a book that is removed on another page isn't in the list, also when that was read before`() = runTest(dispatcher) {
+        library.others = listOf(invented("b"), invented("c"))
+        val model = viewModel()
+        assertEquals(listOf(BOOK, "b", "c"), model.rows())
+        removal.remove("b", "B", deleteExports = false)
+        advanceUntilIdle()
+        assertEquals(listOf(BOOK, "c"), model.rows())
+
+        library.listing = CompletableDeferred()
+        model.reload()
+        advanceUntilIdle()
+        removal.remove("c", "C", deleteExports = false)
+        library.listing!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(BOOK), model.rows())
     }
 
     @Test
@@ -717,8 +750,9 @@ private class FakeLibrary : LibraryRepository by unused() {
 
     override suspend fun listRecent(limit: Int, offset: Int): SummaryPage {
         listed++
+        val page = SummaryPage(all().drop(offset).take(limit), all().size, limit, offset)
         listing?.await()
-        return SummaryPage(all().drop(offset).take(limit), all().size, limit, offset)
+        return page
     }
     override suspend fun overview(documentId: String) = DocumentOverview(all().first { it.id == documentId }, isOutdated)
     override suspend fun listDamaged() = damaged

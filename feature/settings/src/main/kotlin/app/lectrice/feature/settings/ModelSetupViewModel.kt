@@ -109,8 +109,6 @@ data class ModelSetupUiState(
 }
 
 interface ModelSetupActions {
-    /** S1 "Not now, just read". */
-    fun skip()
     fun select(modelId: String)
     fun download(modelId: String)
     fun confirmMobileData(network: DownloadNetwork)
@@ -131,12 +129,10 @@ interface ModelSetupActions {
 }
 
 interface ModelSetupNavigation {
-    fun toLibrary()
     fun toDownload()
 
     /** A model was imported from a file. */
     fun imported()
-    fun pickPdf()
 }
 
 /** S1–S4 (file 01) and the model page T2 (file 11 §3.2). */
@@ -220,11 +216,6 @@ class ModelSetupViewModel(
         val (done, total) = Sizes.format(doneBytes) to Sizes.format(totalBytes)
         val almost = if (doneBytes < totalBytes && done == total) "almost " else ""
         return "$almost$done of $total · ${Progress.percentDone(doneBytes, totalBytes)} %"
-    }
-
-    override fun skip() {
-        settings.update { it.copy(firstRunDone = true) }
-        navigation.toLibrary()
     }
 
     override fun select(modelId: String) = state.update { it.copy(selectedId = modelId) }

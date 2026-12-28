@@ -197,7 +197,8 @@ internal class RandomWalkTest : PlayerTest() {
         checkText("seed $seed")
         checkListening("seed $seed", walk)
         val isFromFile = state.documentId != null && state.source == AudioSource.Audiobook
-        assertTrue("seed $seed: files of other books are open", slicers.count { it.openUri != null } <= if (isFromFile) 1 else 0)
+        // They are closed on a thread of their own, and stay so: a file that was given up can't be opened again.
+        until("closed files, seed $seed") { slicers.count { it.openUri != null } <= if (isFromFile) 1 else 0 }
     }
 
     /** Whatever could not be read or loaded meanwhile, the next change brings the newest text. */

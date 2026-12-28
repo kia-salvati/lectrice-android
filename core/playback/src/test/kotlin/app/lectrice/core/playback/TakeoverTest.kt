@@ -74,6 +74,29 @@ internal class TakeoverTest : PlayerTest() {
         staysOut(order)
     }
 
+    /** The player tells of the lost sound once more, whenever it is told to pause after that. */
+    @Test
+    fun `sound that was lost earlier doesn't take it back`() {
+        play("a", 10)
+        loseSound()
+        comes(takeOver())
+        assertTrue(player.playWhenReady)
+        assertEquals("a", controller.waiting.value?.documentId)
+    }
+
+    @Test
+    fun `after that a headset still takes it back, and sound that is lost anew`() {
+        for (silence in listOf<() -> Unit>(::pullOutHeadset, ::loseSound)) {
+            play("a", 10)
+            loseSound()
+            play("a", 10)
+            if (silence == ::pullOutHeadset) loseSound()
+            val order = takeOver()
+            silence()
+            staysOut(order)
+        }
+    }
+
     @Test
     fun `a headset that is pulled out before the very first book is there`() {
         val order = takeOver()

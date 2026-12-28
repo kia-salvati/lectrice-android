@@ -41,7 +41,13 @@ class RustCore(private val context: Context, private val debug: Boolean) {
     val changes: StateFlow<Long> = changesMade.asStateFlow()
 
     /** Runs [block] on IO with the core; errors become [LectriceError]. */
-    suspend fun <T> call(name: String, block: (LectriceCore) -> T): T = withContext(Dispatchers.IO) { blocking(name, block) }
+    suspend fun <T> call(name: String, block: (LectriceCore) -> T): T = try {
+        withContext(Dispatchers.IO) { blocking(name, block) }
+    } catch (error: LectriceError) {
+        // The core works on when its caller is cancelled, and [withContext] would tell him of an error that comes long after that.
+        currentCoroutineContext().ensureActive()
+        throw error
+    }
 
     /** [call] for what [changes] counts. One that failed can have done a part of it. */
     suspend fun <T> change(name: String, block: (LectriceCore) -> T): T = try {
@@ -67,11 +73,7 @@ class RustCore(private val context: Context, private val debug: Boolean) {
                 }
             }
             try {
-                withContext(Dispatchers.IO) { blocking(name) { block(it, signal) } }
-            } catch (error: LectriceError) {
-                // The core's own "cancelled" is no failure of a coroutine that was cancelled.
-                currentCoroutineContext().ensureActive()
-                throw error
+                call(name) { block(it, signal) }
             } finally {
                 watcher.cancel()
             }

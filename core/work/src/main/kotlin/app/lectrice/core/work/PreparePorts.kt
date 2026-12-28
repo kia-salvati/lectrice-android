@@ -74,7 +74,7 @@ class PreferencesPrepareStore(context: Context) : PrepareStore {
     private val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
     override fun load(): Map<String, PrepareRequest> = prefs.all.mapNotNull { (key, value) ->
-        suspendRunCatching {
+        runCatching {
             val json = JSONObject(value as String)
             key to PrepareRequest(
                 documentId = key,

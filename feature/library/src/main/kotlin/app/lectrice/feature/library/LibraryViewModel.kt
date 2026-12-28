@@ -83,6 +83,8 @@ class LibraryViewModel(
     private var heardSummary: DocumentSummary? = null
     /** Their removal isn't done yet; for the user they are gone. */
     private val leaving = mutableSetOf<String>()
+    /** Since the list is read, which can still have them. */
+    private val removedMeanwhile = mutableSetOf<String>()
     private var loadJob: Job? = null
     /** The user had time to read the message about an earlier file ([messageSeen]). */
     private var isMessageSeen = false
@@ -113,7 +115,7 @@ class LibraryViewModel(
             }
         }
         viewModelScope.launch {
-            playback.state.map { it.heard() }.distinctUntilChanged().collect {
+            playback.state.map { it.heard() to it.isBringingBack }.distinctUntilChanged().collect {
                 // The first page brings it along.
                 state.first { list -> !list.loading }
                 loadHeard()
@@ -121,6 +123,14 @@ class LibraryViewModel(
             }
         }
         viewModelScope.launch { playback.state.map { it.listenedToId }.distinctUntilChanged().collect { id -> state.update { it.copy(listenedToId = id) } } }
+        viewModelScope.launch {
+            removal.pending.collect { removed ->
+                val ids = removed.map { it.documentId }
+                removedMeanwhile += ids
+                // On another page, for instance, after the list was read.
+                if (summaries.removeAll { it.id in ids }) publishList()
+            }
+        }
         viewModelScope.launch {
             // Not those that were removed for good, in Storage.
             removal.pending.map { books -> books.filter { it.canComeBack } }.distinctUntilChanged().collect { removed ->
@@ -158,12 +168,13 @@ class LibraryViewModel(
 
     private suspend fun loadPage(offset: Int) {
         try {
+            removedMeanwhile.clear()
             val page = library.listRecent(PAGE_SIZE, offset)
             if (offset == 0) {
                 summaries.clear()
                 heardSummary = null
             }
-            summaries += page.items
+            summaries += page.items.filterNot { it.id in removedMeanwhile }
             total = page.total
             loadHeard()
             publishList()
@@ -185,10 +196,14 @@ class LibraryViewModel(
         return Heard(id, currentSentenceId, if (SmallPlayerWords.of(this) == SmallPlayerWords.Plays) InPlayer.Sounds else InPlayer.Silent)
     }
 
+    /** After a restart: the small player will be there in a moment, so a card would only be seen to go. */
+    private val PlaybackState.isBringingBack: Boolean get() = onItsWay?.isBroughtBack == true
+
     private fun publishList() {
-        val heard = playback.state.value.heard()
+        val playing = playback.state.value
+        val heard = playing.heard()
         val books = summaries.filter { it.id !in leaving }
-        val card = if (heard == null) books.firstOrNull { it.lastSentenceId != null } else null
+        val card = if (heard == null && !playing.isBringingBack) books.firstOrNull { it.lastSentenceId != null } else null
         val first = heard?.takeIf { it.documentId !in leaving }?.let { find(it.documentId) }?.let { row(it.copy(lastSentenceId = heard.sentenceId)).copy(inPlayer = heard.mark) }
         val onTop = card?.id ?: heard?.documentId
         val previousCard = state.value.continueCard
