@@ -34,9 +34,6 @@ interface WorkHost {
     val workCenter: WorkCenter
     val engineHost: EngineHost
 
-    /** Heat or battery reasons to pause exports now (file 10 §3.7), else null. */
-    fun systemPauseCause(): SystemPauseCause?
-
     /** Opens the app (notification taps). */
     fun launchIntent(): Intent
 }
@@ -104,7 +101,7 @@ class BackgroundWorkService : Service() {
             center.prepare.tick(System.currentTimeMillis())
             if (running.isNotEmpty()) {
                 holdEngine()
-                host.systemPauseCause()?.let { cause ->
+                center.systemPauseCause()?.let { cause ->
                     Log.i(SCOPE, "exports paused for the system ($cause)")
                     center.exports.pauseAllForSystem(cause)
                 }
@@ -240,10 +237,10 @@ class BackgroundWorkService : Service() {
     }
 
     /** When the work ends: "Audiobook ready" / "The voice is ready" / paused, on the results channel. Each export has its own. */
-        val latest = if (installed == null) center.exports.exports.value.firstOrNull { it.id in exportsThisRun } ?: return else null
     private fun notifyResult() {
         val center = host.workCenter
         val installed = center.download.value?.takeIf { downloadedThisRun && it.state == ModelInstallState.Installed }?.spec
+        val latest = if (installed == null) center.exports.exports.value.firstOrNull { it.id in exportsThisRun } ?: return else null
         val (title, text) = when {
             latest != null -> exportResult(resources, latest, center.exports.systemPauseCause.value[latest.id]) ?: return
             else -> getString(R.string.work_voice_ready) to installed?.info?.title

@@ -18,6 +18,7 @@ import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.ModelInstallState
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.SettingsStore
+import app.lectrice.core.model.SystemPauseCause
 import app.lectrice.core.model.VoiceState
 import app.lectrice.core.model.suspendRunCatching
 import kotlinx.coroutines.CancellationException
@@ -45,11 +46,13 @@ class WorkCenter(
     private val engine: EngineHost,
     private val playback: PlaybackController,
     private val settings: SettingsStore,
+    /** Heat or battery reasons to pause exports now (file 10 §3.7), else null. */
+    val systemPauseCause: () -> SystemPauseCause?,
     private val scope: CoroutineScope,
 ) {
     private var downloadJob: Job? = null
     @Volatile private var isAppInFront = false
-    private val pausedExports = PausedExports(exports, exports::goOn)
+    private val pausedExports = PausedExports(exports, isPhoneCalm = { systemPauseCause() == null }, isServiceThere = ::startService, exports::goOn)
     private val importFailure = ImportFailureNotice(context)
 
     init {
@@ -123,7 +126,7 @@ class WorkCenter(
     /** Exports that still have work the service should run now. */
     fun hasRunnableExport(): Boolean = exports.exports.value.any { it.status == ExportStatus.Queued || it.status == ExportStatus.Running }
 
-    fun hasWork(): Boolean = isDownloading || isImporting || hasRunnableExport() || prepare.hasWork()
+    fun hasWork(): Boolean = isDownloading || isImporting || hasRunnableExport() || pausedExports.isUnderWay || prepare.hasWork()
 
     /** While the app is on screen the library says it, with the reason. A swipe ends the library, but not the import. */
     private fun onImportFailed(failure: ImportOutcome.Failed) {
@@ -175,13 +178,16 @@ class WorkCenter(
     /** Listening is active: playing, or paused for less than a minute (file 10 §3.6). */
     fun listeningActive(): Boolean = playback.state.value.isPlaying
 
-    /** Android 12+ refuses to start it from the background (e.g. the charger plugged in while the app is closed); the work then waits for the next app start. */
-    fun startService() {
-        try {
-            ContextCompat.startForegroundService(context, Intent(context, BackgroundWorkService::class.java))
-        } catch (error: IllegalStateException) {
-            Log.w(SCOPE, "work service not started from the background", error)
-        }
+    /**
+     * False: Android 12+ refuses to start it from the background (e.g. the charger plugged in while the app is closed); the work then waits for the
+     * next app start.
+     */
+    fun startService(): Boolean = try {
+        ContextCompat.startForegroundService(context, Intent(context, BackgroundWorkService::class.java))
+        true
+    } catch (error: IllegalStateException) {
+        Log.w(SCOPE, "work service not started from the background", error)
+        false
     }
 
     private companion object {

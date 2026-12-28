@@ -46,7 +46,6 @@ import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.UncountedBooks
 import app.lectrice.core.model.UnsavedNotes
 import app.lectrice.core.model.VoiceRepository
-import app.lectrice.core.model.SystemPauseCause
 import app.lectrice.core.model.VoiceSamplePlayer
 import app.lectrice.core.model.VoiceModelRepository
 import app.lectrice.core.work.AacEncoderSink
@@ -114,7 +113,7 @@ class AppContainer(context: Context, debug: Boolean) {
     val exports = CoreExportRepository(appContext, core, core.dataDir, engine)
     val prepare = PrepareCenter(PreferencesPrepareStore(appContext), CorePrepareJobs(core), Charger(appContext)::isCharging, engine::canLoad, scope)
     val imports = ImportQueue(library, scope)
-    val work = WorkCenter(appContext, installer, exports, prepare, imports, engine, playback, settings, scope)
+    val work = WorkCenter(appContext, installer, exports, prepare, imports, engine, playback, settings, { conditions.conditions.value.exportPauseCause() }, scope)
     val voiceModels: VoiceModelRepository = AndroidVoiceModels(appContext, models, installer, work, engine, settings, playback, { media3.modelChanged() }, scope)
     val removal = RemovalController(library, playback, settings, scope) { documentId ->
         prepare.cancel(documentId)
@@ -188,6 +187,4 @@ class AppContainer(context: Context, debug: Boolean) {
         val intent = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", appContext.packageName, null))
         appContext.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
     }
-
-    fun systemPauseCause(): SystemPauseCause? = conditions.conditions.value.exportPauseCause()
 }

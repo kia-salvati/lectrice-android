@@ -181,10 +181,9 @@ class ImportWorkTest {
             engineHost = EngineHost(notUsed<CoreEngine>(), models, EngineFactory(models), NoSettings, scope) { null }
             val exports = CoreExportRepository(this, core, core.dataDir, engineHost)
             val prepare = PrepareCenter(NoRequests, notUsed(), { false }, { false }, scope)
-            workCenter = WorkCenter(this, ModelInstaller(models, notUsed<InstallerDevice>()), exports, prepare, imports, engineHost, Silence, NoSettings, scope)
+            workCenter = WorkCenter(this, ModelInstaller(models, notUsed<InstallerDevice>()), exports, prepare, imports, engineHost, Silence, NoSettings, { null }, scope)
         }
 
-        override fun systemPauseCause() = null
         override fun launchIntent() = Intent(this as Context, App::class.java)
     }
 

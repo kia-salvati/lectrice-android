@@ -59,7 +59,7 @@ class MeasuredSpeedTest {
             override fun load() = emptyMap<String, PrepareRequest>()
             override fun save(requests: Map<String, PrepareRequest>) = Unit
         }
-        val work = WorkCenter(app, installer, CoreExportRepository(app, core, core.dataDir, engine), PrepareCenter(requests, notUsed(), { false }, { false }, scope), ImportQueue(notUsed<LibraryRepository>(), scope), engine, playback, settings, scope)
+        val work = WorkCenter(app, installer, CoreExportRepository(app, core, core.dataDir, engine), PrepareCenter(requests, notUsed(), { false }, { false }, scope), ImportQueue(notUsed<LibraryRepository>(), scope), engine, playback, settings, { null }, scope)
         return AndroidVoiceModels(app, store, installer, work, engine, settings, playback, onModelChanged = { runBlocking { engine.modelChosen() } }, scope)
     }
 

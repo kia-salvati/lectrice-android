@@ -20,12 +20,16 @@ class PausedExportsTest {
     private val causes = MutableStateFlow<Map<String, SystemPauseCause>>(emptyMap())
     private val wentOn = mutableListOf<String>()
     private var isVoiceThere = true
+    private var isPhoneCalm = true
+    private var isServiceThere = true
     private val paused = PausedExports(
         object : ExportRepository by notUsed() {
             override val exports = list
             override val systemPauseCause = causes
             override suspend fun refresh() = Unit
         },
+        { isPhoneCalm },
+        { isServiceThere },
     ) { id ->
         wentOn += id
         if (!isVoiceThere) throw LectriceError(ErrorName.SpeechEngineUnavailable)
@@ -70,6 +74,20 @@ class PausedExportsTest {
         assertEquals(listOf("not loaded", "other model", "voice gone"), after(Chance.Voice))
         oneOfEach()
         assertEquals(listOf("battery", "heat"), after(Chance.PhoneIsCalm))
+    }
+
+    @Test
+    fun `opening the app cools no phone and charges none`() = runTest {
+        isPhoneCalm = false
+        oneOfEach()
+        assertEquals(listOf("closed", "not loaded", "other model", "time limit", "voice gone"), after(Chance.AppInFront))
+    }
+
+    @Test
+    fun `none goes on without the service`() = runTest {
+        isServiceThere = false
+        oneOfEach()
+        for (chance in Chance.entries) assertEquals("$chance", emptyList<String>(), after(chance))
     }
 
     /** Two exports with two models, of which one fails: whenever the other is loaded, there is a voice again. */

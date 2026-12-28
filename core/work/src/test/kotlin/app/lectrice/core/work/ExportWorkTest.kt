@@ -3,6 +3,7 @@ package app.lectrice.core.work
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Looper
@@ -36,6 +37,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -50,6 +52,7 @@ import uniffi.lectrice_ffi.EngineConfig
 import uniffi.lectrice_ffi.EngineStatus
 import java.io.File
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
 
 /** Exports in the work service: what ends it, what is said then, and what brings an export back. */
 @RunWith(RobolectricTestRunner::class)
@@ -165,22 +168,100 @@ class ExportWorkTest {
         assertNotNull(exports.exports.value.single { it.status == ExportStatus.Running })
     }
 
+    /** A listener presses Play: he gets the engine with more threads, or another model. */
+    @Test
+    fun `an export goes on after an engine was loaded for a listener, however long that takes`() {
+        val controller = Robolectric.buildService(BackgroundWorkService::class.java, Intent()).create().startCommand(0, 1)
+        until("progress") { exports.looks > 1 }
+        val isLoaded = CountDownLatch(1)
+        app.engine.isLoaded = isLoaded
+
+        app.engineHost.retry()
+        until("load") { exports.exports.value.single().status == ExportStatus.Paused }
+        letTimePass()
+        isLoaded.countDown()
+
+        until("export") { exports.exports.value.single().status == ExportStatus.Running }
+        assertFalse("the service goes on", shadowOf(controller.get()).isStoppedBySelf)
+        assertNull(result())
+    }
+
+    @Test
+    fun `nothing says any more that an export is paused when it is made again`() {
+        work(::voiceIsGone)
+        assertNotNull(result())
+        app.engineHost.retry()
+        until("export") { exports.exports.value.single().status == ExportStatus.Running }
+
+        val looks = exports.looks
+        Robolectric.buildService(BackgroundWorkService::class.java, Intent()).create().startCommand(0, 1)
+        until("progress") { exports.looks > looks + 1 }
+        assertNull(result())
+    }
+
+    /** It would be made without anybody who looks after heat and battery, for as long as Android lets the app live. */
+    @Test
+    fun `an export stays paused while Android refuses the service, until the app is opened`() {
+        work { it.copy(status = ExportStatus.Paused, pausedBy = PauseReason.System) }
+        exports.systemPauseCause.value = mapOf("a" to SystemPauseCause.Battery)
+        shadowOf(app).clearStartedServices()
+
+        app.refusesServices = true
+        app.workCenter.onPhoneCalm()
+        letTimePass()
+        assertEquals(ExportStatus.Paused, exports.exports.value.single().status)
+
+        app.refusesServices = false
+        app.workCenter.onAppForeground()
+        until("service") { startedService() != null }
+        until("export") { exports.exports.value.single().status == ExportStatus.Running }
+    }
+
+    /** Else it would start for a moment, and be told as paused again, each time that the app is opened. */
+    @Test
+    fun `an export that waits for the charger isn't tried before it is there`() {
+        work { it.copy(status = ExportStatus.Paused, pausedBy = PauseReason.System) }
+        exports.systemPauseCause.value = mapOf("a" to SystemPauseCause.Battery)
+        app.cause = SystemPauseCause.Battery
+        shadowOf(app).clearStartedServices()
+
+        app.workCenter.onAppForeground()
+        letTimePass()
+        assertNull(startedService())
+        assertEquals(0, exports.wentOn)
+
+        app.cause = null
+        app.workCenter.onAppForeground()
+        until("service") { startedService() != null }
+        until("export") { exports.wentOn == 1 }
+    }
+
+    /** Some looks of the service. */
+    private fun letTimePass() = repeat(60) {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+        Thread.sleep(5)
+    }
+
     class App : Application(), WorkHost {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val exports = FakeExports()
+        val engine = LikeTheCore(exports)
+        var cause: SystemPauseCause? = null
+        /** Android does that while the app is closed. */
+        @Volatile var refusesServices = false
         override lateinit var engineHost: EngineHost
         override lateinit var workCenter: WorkCenter
 
         override fun onCreate() {
             super.onCreate()
             val models = ModelStore(File(filesDir, "models")).apply { ModelSpec.entries.forEach { dir(it).mkdirs(); markInstalled(it) } }
-            engineHost = EngineHost(AnyEngine, models, EngineFactory(models), Settings, scope) { null }
+            engineHost = EngineHost(engine, models, EngineFactory(models), Settings, scope) { null }
             val prepare = PrepareCenter(NoRequests, notUsed(), { false }, { false }, scope)
-            workCenter = WorkCenter(this, ModelInstaller(models, notUsed<InstallerDevice>()), exports, prepare, ImportQueue(notUsed<LibraryRepository>(), scope), engineHost, Silence, Settings, scope)
+            workCenter = WorkCenter(this, ModelInstaller(models, notUsed<InstallerDevice>()), exports, prepare, ImportQueue(notUsed<LibraryRepository>(), scope), engineHost, Silence, Settings, { cause }, scope)
         }
 
-        override fun systemPauseCause() = null
         override fun launchIntent() = Intent(this as Context, App::class.java)
+        override fun startForegroundService(service: Intent): ComponentName? = if (refusesServices) error("not from the background") else super.startForegroundService(service)
     }
 
     class FakeExports : BackgroundExports, ExportRepository by notUsed() {
@@ -206,8 +287,16 @@ class ExportWorkTest {
         }
     }
 
-    private object AnyEngine : CoreEngine {
-        override fun reload(config: EngineConfig): EngineStatus = EngineStatus.Ready("fake", loadMs = 1uL)
+    /** While it loads an engine it has no exports under way: it says that the system has paused them, and nothing else about it. */
+    class LikeTheCore(private val exports: FakeExports) : CoreEngine {
+        @Volatile var isLoaded: CountDownLatch? = null
+
+        override fun reload(config: EngineConfig): EngineStatus {
+            exports.change { if (it.status == ExportStatus.Running) it.copy(status = ExportStatus.Paused, pausedBy = PauseReason.System) else it }
+            isLoaded?.await()
+            return EngineStatus.Ready("fake", loadMs = 1uL)
+        }
+
         override fun unload() = Unit
     }
 

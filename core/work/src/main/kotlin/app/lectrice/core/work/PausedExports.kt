@@ -19,9 +19,18 @@ internal enum class Chance { AppInFront, Voice, PhoneIsCalm }
  * A voice can work for a moment and fail again, and each try costs a load of the model and the unfinished part. So an export that waits for its
  * voice is tried [VOICE_TRIES] times without a new part, and then only when the app comes to the front.
  */
-internal class PausedExports(private val exports: ExportRepository, private val goOn: suspend (exportId: String) -> Unit) {
+internal class PausedExports(
+    private val exports: ExportRepository,
+    private val isPhoneCalm: () -> Boolean,
+    /** Starts it if need be. Without the service nobody looks after heat and battery while an export is made. */
+    private val isServiceThere: () -> Boolean,
+    private val goOn: suspend (exportId: String) -> Unit,
+) {
     private val oneAtATime = Mutex()
     private val tries = mutableMapOf<String, Tries>()
+
+    /** The service is there before the first of them goes on. */
+    val isUnderWay: Boolean get() = oneAtATime.isLocked
 
     suspend fun goOnAfter(chance: Chance) = oneAtATime.withLock {
         suspendRunCatching { exports.refresh() }
@@ -31,6 +40,7 @@ internal class PausedExports(private val exports: ExportRepository, private val 
         for (export in all.sortedBy { it.id }) {
             val why = export.whyPaused(exports.systemPauseCause.value[export.id]) ?: continue
             if (!mayEnd(why, chance) || (why == WhyPaused.NoVoice && isGivenUp(export))) continue
+            if (!isServiceThere()) break
             Log.i(SCOPE, "export goes on id=${export.id} why=$why chance=$chance")
             // Without a voice the others can't go on either.
             if (suspendRunCatching { goOn(export.id) }.isFailure) break
@@ -40,7 +50,7 @@ internal class PausedExports(private val exports: ExportRepository, private val 
     private fun mayEnd(why: WhyPaused, chance: Chance): Boolean = when (why) {
         WhyPaused.ByHand, WhyPaused.Unreadable, WhyPaused.StorageFull -> false
         WhyPaused.NoVoice, WhyPaused.OtherModel -> chance != Chance.PhoneIsCalm
-        WhyPaused.Heat, WhyPaused.Battery -> chance != Chance.Voice
+        WhyPaused.Heat, WhyPaused.Battery -> chance != Chance.Voice && isPhoneCalm()
         WhyPaused.System -> chance == Chance.AppInFront
     }
 
