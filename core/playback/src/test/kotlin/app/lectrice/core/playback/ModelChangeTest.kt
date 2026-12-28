@@ -58,7 +58,7 @@ internal class ModelChangeTest : PlayerTest() {
 
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
                 val sentenceId = checkNotNull(oldPosition.mediaItem).mediaId.substringAfter(':').toInt()
-                if (hasSounded) heard += Heard(sentenceId, ModelSpec.entries.find { it.sentenceMs == oldPosition.positionMs }, began)
+                if (hasSounded) heard += Heard(sentenceId, ModelSpec.entries.find { oldPosition.positionMs - it.sentenceMs in 0 until CLOCK_MS }, began)
                 began = newPosition.positionMs
                 hasSounded = player.isPlaying
             }
@@ -444,5 +444,8 @@ internal class ModelChangeTest : PlayerTest() {
 
     private companion object {
         const val HALF = SENTENCE_MS / 2
+
+        /** At its end the player's clock can be a few milliseconds past the sentence. Two models differ by more. */
+        const val CLOCK_MS = 100
     }
 }

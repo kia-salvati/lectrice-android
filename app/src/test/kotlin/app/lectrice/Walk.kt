@@ -226,13 +226,15 @@ internal class Walk(val random: Random) {
         step.does(this)
         checkNow()
         repeat(random.nextInt(4)) { turn() }
-        // Nobody is so quick that he presses something else before the page that he has opened is drawn.
-        if (isInFront) eventually("the reader takes its wish") { navigator.wish.let { it == null || it.documentId != readerId() } }
+        if (isInFront) waitForPage()
         expected.look()
         checkNow()
         if (step.isQuiet && was.isListenedTo && was.onItsWay == null && !expected.isLeaving(was.documentId)) checkGoesOn(was)
         if (random.nextInt(REST_EVERY) == 0) rest()
     }
+
+    /** Nobody is so quick that he presses something else before the page that he has opened is drawn. */
+    private fun waitForPage() = eventually("the reader takes its wish") { navigator.wish.let { it == null || it.documentId != readerId() } }
 
     private fun isPossible(needs: Needs) = when (needs) {
         Needs.Nothing -> true
@@ -475,6 +477,9 @@ internal class Walk(val random: Random) {
 
     /** Whoever listens hears the same book, and its next sentences. */
     private fun checkGoesOn(was: PlaybackState) {
+        val opened = activity?.let { readerId() }
+        // The voice has just ended by itself, for a reason. Nobody listens any more, so the book that is opened takes the player.
+        if (expected.kind == ExpectedVoice.Kind.Silence && opened != null && opened != was.documentId && opened == state.documentId) return
         assertEquals("another book is heard", was.documentId, state.documentId)
         val sentences = checkNotNull(state.currentSentenceId) - checkNotNull(was.currentSentenceId)
         assertTrue("went back by $sentences", sentences >= 0 || was.documentId in moved)
@@ -562,6 +567,7 @@ internal class Walk(val random: Random) {
         val id = anyBook() ?: return
         phone.settings.setAudioSource(id, AudioSource.Generated)
         expected.ask { show(id, ReaderWish.Listen) }
+        waitForPage()
         rest()
         assertEquals(id, state.documentId)
         reader.goToChapter(5)
