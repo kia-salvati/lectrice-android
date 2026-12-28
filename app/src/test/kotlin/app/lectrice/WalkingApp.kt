@@ -328,7 +328,7 @@ internal class WalkingProcess(private val context: WalkingApplication, private v
     private val positions = PositionSaver(library, scope)
     val player = testController(context, scope, phone.settings, library, phone.audiobooks, WalkingVoices, speech, engine, phone.corrections.changes, positions) { FakeSlicer().also(slicers::add) }
     val sample = WalkingSample()
-    val samples = VoiceSamples({ byteArrayOf(1) }, sample, player, scope)
+    val samples = VoiceSamples({ _, _ -> byteArrayOf(1) }, sample, player, scope)
     val messages = MessageCenter(player, MutableSharedFlow<HelperNotice>(), positions.problem, main)
     val imports = ImportQueue(library, scope)
     val incoming = IncomingFiles()

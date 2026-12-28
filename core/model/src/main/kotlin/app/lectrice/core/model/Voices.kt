@@ -27,20 +27,24 @@ object Voices {
         if (available.isEmpty() || available.any { it.id == pickedId }) pickedId else DEFAULT_VOICE_ID
 }
 
-/** Plays the fixed voice sample (file 16); the book's playback pauses meanwhile and resumes after. */
+/** Plays the fixed samples (file 16); the book's playback pauses meanwhile and resumes after. */
 interface VoiceSamplePlayer {
     /** Which sample is being made or playing, for the row's spinner and equaliser (file 16). */
     val state: StateFlow<VoiceSampleState>
 
-    fun play(voiceId: String)
+    /** One sentence, to hear the voice; with [pauses] a title and three sentences, to hear those. */
+    fun play(voiceId: String, pauses: PauseStyle? = null)
 
     /** The place where it was asked for is left. Nothing when no sample is made or plays. */
     fun stop()
 }
 
-/** One voice row's sample: [Phase.Loading] while the clip is made (a spinner), [Phase.Playing] while it plays (an equaliser). */
-data class VoiceSampleState(val voiceId: String? = null, val phase: Phase = Phase.Idle) {
+/** One row's sample: [Phase.Loading] while the clip is made (a spinner), [Phase.Playing] while it plays (an equaliser). */
+data class VoiceSampleState(val voiceId: String? = null, val phase: Phase = Phase.Idle, val pauses: PauseStyle? = null) {
     enum class Phase { Idle, Loading, Playing }
 
-    fun phaseOf(voiceId: String): Phase = if (voiceId == this.voiceId) phase else Phase.Idle
+    /** Of the voice's own sample. */
+    fun phaseOf(voiceId: String): Phase = if (voiceId == this.voiceId && pauses == null) phase else Phase.Idle
+
+    fun phaseOf(pauses: PauseStyle): Phase = if (pauses == this.pauses) phase else Phase.Idle
 }

@@ -8,6 +8,7 @@ import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.ModelImport
 import app.lectrice.core.model.ModelInstallState
 import app.lectrice.core.model.ModelStatus
+import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.SpeechPace
 import app.lectrice.core.model.VoiceModelInfo
@@ -53,7 +54,7 @@ class ModelImportTest {
         }
         val samples = object : VoiceSamplePlayer {
             override val state = MutableStateFlow(VoiceSampleState())
-            override fun play(voiceId: String) = Unit
+            override fun play(voiceId: String, pauses: PauseStyle?) = Unit
             override fun stop() = Unit
         }
         return ModelSetupViewModel(models, settings, samples, navigation).also { advanceUntilIdle() }

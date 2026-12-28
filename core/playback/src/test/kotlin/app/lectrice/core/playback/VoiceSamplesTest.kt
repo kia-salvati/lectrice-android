@@ -2,11 +2,14 @@ package app.lectrice.core.playback
 
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
+import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.VoiceSampleState
 import app.lectrice.core.model.VoiceSampleState.Phase
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -26,12 +29,22 @@ class VoiceSamplesTest {
     private val sound = FakeSound()
     private val book = FakeBook()
 
-    /** The core takes a second for a clip, and can't be stopped in it. It fails with [BROKEN]. */
-    private suspend fun clip(voiceId: String): ByteArray? = try {
-        withContext(NonCancellable) {
-            delay(MAKE_MS)
-            if (voiceId == BROKEN) throw LectriceError(ErrorName.Internal) else byteArrayOf(1)
+    /** What the core was asked to say, and how many sentences it has made. */
+    private val asked = mutableListOf<Pair<String, PauseStyle?>>()
+    private var sentences = 0
+
+    /** The core takes a second for a sentence, and can only be stopped after it. It fails with [BROKEN]. */
+    private suspend fun clip(voiceId: String, pauses: PauseStyle?): ByteArray? = try {
+        asked += voiceId to pauses
+        repeat(if (pauses == null) 1 else 4) {
+            currentCoroutineContext().ensureActive()
+            withContext(NonCancellable) {
+                delay(MAKE_MS)
+                if (voiceId == BROKEN) throw LectriceError(ErrorName.Internal)
+                sentences++
+            }
         }
+        byteArrayOf(1)
     } catch (_: LectriceError) {
         null
     }
@@ -146,6 +159,43 @@ class VoiceSamplesTest {
         runCurrent()
         assertFalse(sound.isPlaying)
         assertTrue(book.isPlaying)
+    }
+
+    @Test
+    fun `with pauses it is the sample of these pauses, and not the one of its voice`() = runTest {
+        val samples = samples()
+        samples.play("af_bella", PauseStyle.Long)
+        runCurrent()
+        assertEquals(listOf("af_bella" to PauseStyle.Long), asked)
+        samples.state.value.run {
+            assertEquals(listOf(Phase.Idle, Phase.Idle, Phase.Loading), PauseStyle.entries.map(::phaseOf))
+            assertEquals(Phase.Idle, phaseOf("af_bella"))
+        }
+        repeat(4) { make() }
+        assertEquals(Phase.Playing, samples.state.value.phaseOf(PauseStyle.Long))
+        assertFalse(book.isPlaying)
+        samples.play("af_bella")
+        runCurrent()
+        samples.state.value.run { assertEquals(Phase.Loading to Phase.Idle, phaseOf("af_bella") to phaseOf(PauseStyle.Long)) }
+        make()
+        sound.end()
+        assertTrue(book.isPlaying)
+    }
+
+    @Test
+    fun `nothing more is made of a sample that nobody waits for`() = runTest {
+        val samples = samples()
+        samples.play("af_bella", PauseStyle.Natural)
+        make()
+        samples.stop()
+        repeat(4) { make() }
+        assertEquals("the sentence that was begun, and no other", 2, sentences)
+        samples.play("af_bella", PauseStyle.Natural)
+        make()
+        samples.play("af_bella", PauseStyle.Short)
+        repeat(4) { make() }
+        assertEquals("another one was asked for", 2 + 2 + 4, sentences)
+        assertTrue(sound.isPlaying)
     }
 
     private class FakeSound : SampleSound {
