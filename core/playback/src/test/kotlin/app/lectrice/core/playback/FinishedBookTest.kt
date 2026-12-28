@@ -107,6 +107,18 @@ internal class FinishedBookTest : PlayerTest() {
     }
 
     @Test
+    fun `the way back to a finished book leads to its end, and Play there to its beginning`() {
+        finish("a")
+        play("b", 0)
+        controller.goBackToWaiting()
+        until("book") { state.documentId == "a" }
+        settle()
+        assertFinished("a")
+        controller.play()
+        playsAt("a", 0)
+    }
+
+    @Test
     fun `another sound for a finished book leaves it finished`() {
         useVoice()
         finish("a")
@@ -120,6 +132,7 @@ internal class FinishedBookTest : PlayerTest() {
 
     @Test
     fun `a new book of one sentence isn't finished before it was read`() {
+        useVoice("a")
         library.texts["a"] = book("a").let { it.copy(blocks = it.blocks.take(1)) }
         look("a")
         until("book") { state.documentId == "a" }

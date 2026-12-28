@@ -20,9 +20,9 @@ import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.TimedSentence
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -134,11 +134,13 @@ class AudiobookMatchTest {
         assertTrue(copied(send()) is CancellationException)
         assertEquals(1 to emptyList<String>(), asked.get() to leftBehind())
 
-        val job = Job()
+        onAsk = {}
+        asked.set(0)
         runBlocking {
-            onAsk = {}
-            asked.set(0)
-            launch(job) { audiobooks.link("b", send(onEnd = job::cancel), AudiobookKind.Imported) }.join()
+            launch(Dispatchers.IO) {
+                val leave = coroutineContext.job::cancel
+                audiobooks.link("b", send(onEnd = { leave(null) }), AudiobookKind.Imported)
+            }.join()
         }
         assertEquals("not matched any more", 0 to emptyList<String>(), asked.get() to leftBehind())
     }
@@ -156,10 +158,11 @@ class AudiobookMatchTest {
         withTimeout(WAIT_MS) { while (asked.get() == 0) delay(1) }
         val removal = launch(Dispatchers.IO) { audiobooks.removeLeftovers() }
         delay(200)
-        assertEquals(setOf("b.m4b", "b.m4b.partial"), leftBehind().toSet())
+        val during = leftBehind().toSet()
         mayAnswer.countDown()
         matching.await()
         removal.join()
+        assertEquals(setOf("b.m4b", "b.m4b.partial"), during)
         assertEquals(listOf("b.m4b"), leftBehind())
     }
 

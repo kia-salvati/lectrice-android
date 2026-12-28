@@ -33,6 +33,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -102,6 +103,15 @@ class ExportWorkTest {
         work(::voiceIsGone)
         shadowOf(app).clearStartedServices()
         app.workCenter.onAppForeground()
+        until("service") { startedService() != null }
+        assertEquals(1, exports.wentOn)
+    }
+
+    @Test
+    fun `it goes on when another voice model is chosen`() {
+        work(::voiceIsGone)
+        shadowOf(app).clearStartedServices()
+        runBlocking { app.engineHost.modelChosen() }
         until("service") { startedService() != null }
         assertEquals(1, exports.wentOn)
     }
