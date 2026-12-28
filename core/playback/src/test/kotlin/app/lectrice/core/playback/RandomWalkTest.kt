@@ -188,11 +188,14 @@ internal class RandomWalkTest : PlayerTest() {
                 check("$where, stopped")
             }
             if (step.quiet && was.isListenedTo && was.onItsWay == null) {
+                val isStopped = false in plays
+                assertTrue("$where stopped it", !isStopped || isTimerOver(was) || isGone())
+                // Once the timer has ended the voice, the book that is looked at is the heard one.
+                if (isStopped && state.documentId != was.documentId) return@repeat
                 assertEquals("$where changed the heard book", was.documentId, state.documentId)
                 // The voice reads on meanwhile, here faster than anywhere else. In a new text the same sentence has another number.
                 val goneOn = checkNotNull(sentence) - checkNotNull(was.currentSentenceId)
                 assertTrue("$where moved it by $goneOn", goneOn in 0..20 || isTextNew)
-                assertFalse("$where stopped it", false in plays)
             }
         }
         walk.openGates()

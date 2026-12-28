@@ -57,6 +57,7 @@ import app.lectrice.core.model.VoiceStop
 import app.lectrice.core.model.Voices
 import app.lectrice.core.model.suspendRunCatching
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -845,8 +846,9 @@ class Media3PlaybackController(
      */
     fun modelChanged() = onMain {
         scope.launch(Dispatchers.Main) {
-            // First of all: a sentence that is asked for in between has the new model loaded, and that would be done again.
-            engine.modelChanged()
+            // Not waited for: a sentence that was asked for just now can be having the new model loaded, which takes seconds. Meanwhile the next ones
+            // would come in the old voice.
+            launch(start = CoroutineStart.UNDISPATCHED) { engine.modelChosen() }
             // It was measured with the old one.
             mutable.update { it.copy(rtf = null) }
             suspendRunCatching { core.call("stop_all_read_ahead") { it.stopAllReadAhead() } }

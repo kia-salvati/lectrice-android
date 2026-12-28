@@ -58,7 +58,7 @@ internal class ModelChangeTest : PlayerTest() {
 
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
                 val sentenceId = checkNotNull(oldPosition.mediaItem).mediaId.substringAfter(':').toInt()
-                if (hasSounded) heard += Heard(sentenceId, ModelSpec.entries.find { it.sentenceMs == oldPosition.positionMs }, began)
+                if (hasSounded) heard += Heard(sentenceId, ModelSpec.entries.find { oldPosition.positionMs - it.sentenceMs in 0 until CLOCK_MS }, began)
                 began = newPosition.positionMs
                 hasSounded = player.isPlaying
             }
@@ -105,6 +105,27 @@ internal class ModelChangeTest : PlayerTest() {
         assertTrue("somebody listens", state.isListenedTo)
         model.complete(Unit)
         assertReadsOnIn(Full)
+    }
+
+    /** That sentence comes from the player's own thread, a moment before the player hears of the choice. */
+    @Test
+    fun `a sentence that has the new model loaded already doesn't hold up the change`() {
+        hearHalfOfSentence10()
+        val model = gate().also { speech.slowLoad = it }
+        settings.update { it.copy(activeModelId = Full.info.id) }
+        val asked = scope.launch { engine.ensureLoaded() }
+        until("the new model") { speech.loads.lastOrNull() == Full }
+        controller.modelChanged()
+        settle()
+        until("the wait for sentence 11") {
+            passTime(20)
+            checkNotNull(sentence) > 10 && state.status != PlaybackStatus.Playing
+        }
+        assertEquals(11 to PlaybackStatus.Preparing, sentence to state.status)
+        model.complete(Unit)
+        until("an answer") { asked.isCompleted }
+        assertReadsOnIn(Full)
+        assertEquals("each model is loaded once", listOf(Fast, Full), speech.loads.toList())
     }
 
     /** The core can't stop in a sentence, and there is no memory for two models. */
@@ -387,6 +408,8 @@ internal class ModelChangeTest : PlayerTest() {
         ShadowSystemClock.advanceBy(Duration.ofSeconds(30))
         until("a measurement") { state.rtf == 1.76f }
         useModel(Full)
+        // A sentence can have it loaded before the player has heard of it.
+        settle()
         until("the new model") { speech.loads.lastOrNull() == Full }
         assertEquals(null, state.rtf)
     }
@@ -423,5 +446,8 @@ internal class ModelChangeTest : PlayerTest() {
 
     private companion object {
         const val HALF = SENTENCE_MS / 2
+
+        /** At its end the player's clock can be a few milliseconds past the sentence. Two models differ by more. */
+        const val CLOCK_MS = 100
     }
 }
