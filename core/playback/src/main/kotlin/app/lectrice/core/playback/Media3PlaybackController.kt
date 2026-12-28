@@ -1174,7 +1174,8 @@ class Media3PlaybackController(
             while (true) {
                 delay(STATS_INTERVAL_MS)
                 val pace = speech.pace()
-                mutable.update { it.copy(rtf = pace) }
+                // Up to its last sentence the core still has the model that was chosen before.
+                mutable.update { it.copy(rtf = pace.takeIf { engine.loadedModel() == engine.activeModel() }) }
             }
         }
     }

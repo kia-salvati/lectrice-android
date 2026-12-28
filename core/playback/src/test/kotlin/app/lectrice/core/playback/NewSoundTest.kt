@@ -310,6 +310,28 @@ internal class NewSoundTest : PlayerTest() {
         assertEquals(Full.sentenceMs + NATURAL_MS, player.duration)
     }
 
+    /** Whether a phone is too slow for its voice, and how long an export takes, is said by it. */
+    @Test
+    fun `while another voice model loads the player doesn't tell how fast the one before was`() {
+        speech.pace = 1.76f
+        hearSentence10()
+        // It is measured every 30 seconds.
+        ShadowSystemClock.advanceBy(Duration.ofMillis(29_000))
+        settle()
+        assertEquals("too early", null, state.rtf)
+        speech.slowLoad = gate()
+        useModel(Full)
+        until("the load") { speech.loads.lastOrNull() == Full }
+        ShadowSystemClock.advanceBy(Duration.ofMillis(1_500))
+        settle()
+        assertEquals("the core still has the old model", null, state.rtf)
+        speech.slowLoad?.complete(Unit)
+        until("the new voice") { engine.loadedModel() == Full }
+        readUntil(12)
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(31))
+        until("its own measurement") { state.rtf == 1.76f }
+    }
+
     // ---- The sleep timer ----------------------------------------------------------------------------------------
 
     /** The volume at the times of the clip, until the player pauses. */
