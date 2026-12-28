@@ -257,12 +257,36 @@ class TwoExportsTest {
     }
 
     @Test
+    fun `each one that ends in the same run is told, with one sound`() {
+        core.start("1", Fast)
+        core.start("2", Full)
+        core.start("3", Fast)
+        val service = service()
+        until("the second") { export("2").sentencesDone > 0 }
+        assertEquals("not only when the last one ends", setOf("Audiobook ready · Book 1", "Audiobook ready · Book 3"), titles(BackgroundWorkService.CHANNEL_RESULTS))
+        app.getSystemService(NotificationManager::class.java).cancelAll()
+        app.isHot = true
+        service.untilItEnds()
+        assertEquals("what was told isn't told again", setOf("Export paused · Book 2"), titles(BackgroundWorkService.CHANNEL_RESULTS))
+    }
+
+    @Test
     fun `no model is loaded for an export that a hot phone pauses`() {
         core.start("1", Full)
         app.isHot = true
         service().untilItEnds()
         assertEquals(WhyPaused.Heat, why("1"))
         assertEquals(listOf(Fast), core.loads)
+    }
+
+    @Test
+    fun `several that stop together make one sound`() {
+        for (id in listOf("1", "2", "3")) core.start(id, Fast)
+        app.isHot = true
+        service().untilItEnds()
+        val told = notifications(BackgroundWorkService.CHANNEL_RESULTS)
+        assertEquals(3, told.size)
+        assertEquals("only one of them is heard", 1, told.count { it.groupAlertBehavior == Notification.GROUP_ALERT_ALL })
     }
 
     /** Some looks of the service. */

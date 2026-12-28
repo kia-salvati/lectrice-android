@@ -52,8 +52,9 @@ class BackgroundWorkService : Service() {
     private var holdingEngine = false
     private var lastListeningMs = 0L
     private var loadTries = Tries()
-    /** What this run worked on: only those are announced when it ends (an export finished yesterday is not news). */
+    /** What this run worked on: only those are announced, once each (an export finished yesterday is not news). */
     private val exportsThisRun = mutableSetOf<String>()
+    private val toldThisRun = mutableSetOf<String>()
     private var downloadedThisRun = false
     private val host: WorkHost get() = application as WorkHost
 
@@ -82,6 +83,7 @@ class BackgroundWorkService : Service() {
     private suspend fun run() {
         val center = host.workCenter
         exportsThisRun.clear()
+        toldThisRun.clear()
         downloadedThisRun = false
         var ranBefore = emptyList<String>()
         var engineBefore = host.engineHost.assembled.value
@@ -98,6 +100,7 @@ class BackgroundWorkService : Service() {
             ranBefore = running.map { it.id }
             // What was told of it is over.
             ranBefore.filter(exportsThisRun::add).forEach { notifications.cancel(it, RESULT_NOTIFICATION_ID) }
+            tellEnded(exports.filter { it.status == ExportStatus.Done || it.status == ExportStatus.Failed })
             if (center.isDownloading) downloadedThisRun = true
             // The engine first: the core starts a prepare job only on a loaded engine (B7: SpeechEngineUnavailable).
             if (center.prepare.hasWork()) {
@@ -256,24 +259,38 @@ class BackgroundWorkService : Service() {
         return builder.build()
     }
 
-    /** When the work ends: "Audiobook ready" / "The voice is ready" / paused, on the results channel. Each export has its own. */
+    /** When the work ends: "The voice is ready", and what became of the exports that were not told of yet, also those that are paused. */
     private fun notifyResult() {
         val center = host.workCenter
         val installed = center.download.value?.takeIf { downloadedThisRun && it.state == ModelInstallState.Installed }?.spec
-        val latest = if (installed == null) center.exports.exports.value.firstOrNull { it.id in exportsThisRun } ?: return else null
-        val (title, text) = when {
-            latest != null -> exportResult(resources, latest, center.exports.systemPauseCause.value[latest.id]) ?: return
-            else -> getString(R.string.work_voice_ready) to installed?.info?.title
+        if (installed != null) notifyResult(null, getString(R.string.work_voice_ready), installed.info.title, isSilent = false)
+        tellEnded(center.exports.exports.value, isHeard = installed == null)
+    }
+
+    /** "Audiobook ready" or why it stands still, once for each export of this run. Those that come together make one sound. */
+    private fun tellEnded(exports: List<AudioExport>, isHeard: Boolean = true) {
+        var isFirst = isHeard
+        for (export in exports) {
+            if (export.id !in exportsThisRun || export.id in toldThisRun) continue
+            val (title, text) = exportResult(resources, export, host.workCenter.exports.systemPauseCause.value[export.id]) ?: continue
+            toldThisRun += export.id
+            notifyResult(export.id, title, text, isSilent = !isFirst)
+            isFirst = false
         }
+    }
+
+    /** On the results channel. Each export has its own. */
+    private fun notifyResult(exportId: String?, title: String, text: String?, isSilent: Boolean) {
         val notification = NotificationCompat.Builder(this, CHANNEL_RESULTS)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setAutoCancel(true)
+            .setSilent(isSilent)
             .setContentIntent(PendingIntent.getActivity(this, 0, host.launchIntent(), PendingIntent.FLAG_IMMUTABLE))
             .build()
-        notifications.notify(latest?.id, RESULT_NOTIFICATION_ID, notification)
+        notifications.notify(exportId, RESULT_NOTIFICATION_ID, notification)
     }
 
     private fun action(action: String, exportId: String?): PendingIntent {
