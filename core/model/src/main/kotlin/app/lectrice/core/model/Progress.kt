@@ -9,8 +9,8 @@ object Progress {
     private const val MINUTES_PER_HOUR = 60
     internal const val ALL_PERCENT = 100
 
-    /** Share read, 0–100, from a sentence id; null if never started. 100 only at the last sentence. */
-    fun percentRead(sentenceId: Int?, sentenceCount: Int): Int? {
+    /** Share read, 0–100, from a sentence id; null if never started. 100 only at the last sentence. Who shows it asks [BookProgress]. */
+    internal fun percentRead(sentenceId: Int?, sentenceCount: Int): Int? {
         if (sentenceId == null || sentenceCount <= 0) return null
         val read = sentenceId + 1
         return if (read >= sentenceCount) ALL_PERCENT else minOf(ALL_PERCENT - 1, Math.round(read.toDouble() / sentenceCount * ALL_PERCENT).toInt())
@@ -18,9 +18,6 @@ object Progress {
 
     /** Share of a download that is on the phone, 0–100: one number for the screen, the banner and the notification. */
     fun percentDone(doneBytes: Long, totalBytes: Long): Int = if (totalBytes > 0) (doneBytes * ALL_PERCENT / totalBytes).toInt() else 0
-
-    /** A finished book in the library: read to 100 % (rows know only the summary; the card also asks the playback order). */
-    fun isFinished(percent: Int?): Boolean = percent == ALL_PERCENT
 
     /** "under a minute left", "12 min left", "4 h 5 min left". */
     fun formatTimeLeft(seconds: Double): String {

@@ -42,6 +42,7 @@ import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.PositionSaver
 import app.lectrice.core.model.RemovalController
 import app.lectrice.core.model.SettingsStore
+import app.lectrice.core.model.UncountedBooks
 import app.lectrice.core.model.UnsavedNotes
 import app.lectrice.core.model.VoiceRepository
 import app.lectrice.core.model.SystemPauseCause
@@ -96,6 +97,7 @@ class AppContainer(context: Context, debug: Boolean) {
     /** Files from "Open with" / "Share", waiting for the user's yes on the library screen. */
     val incoming = IncomingFiles()
     val libraryNotices = LibraryNotices()
+    val uncounted = UncountedBooks()
     private val unsavedNotesFile = ReservedNotesFile(appContext.noBackupFilesDir)
     val unsavedNotes = UnsavedNotes(bookmarks, unsavedNotesFile, scope, Dispatchers.IO) { libraryNotices.post(LibraryNotice.NoteNotSaved) }
     val media3 = Media3PlaybackController(appContext, core, engine, library, voices, settings, positions, scope, PlaybackService::class.java, audiobooks, corrections.changes)

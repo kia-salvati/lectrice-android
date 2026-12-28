@@ -1,7 +1,9 @@
 package app.lectrice.feature.library
 
+import app.lectrice.core.model.BookProgress
 import app.lectrice.core.model.DamagedBook
 import app.lectrice.core.model.ErrorName
+import app.lectrice.core.model.RoughTime
 import app.lectrice.core.model.StatusPart
 
 /**
@@ -11,11 +13,10 @@ import app.lectrice.core.model.StatusPart
 data class ContinueCard(
     val documentId: String,
     val title: String,
-    val percent: Int,
+    val progress: BookProgress,
     val location: List<StatusPart>?,
     /** "4 h 12 min left" */
     val timeLeft: String?,
-    val finished: Boolean,
     val playLabel: CardPlayLabel,
 )
 
@@ -40,12 +41,13 @@ data class RecentRow(
     /** Cover tile initials ("DC") and hue 0–5. */
     val initials: String,
     val hue: Int,
-    /** "18 pages · opened 2 hours ago" */
-    val meta: String,
-    /** Null = never started ("Start"). */
-    val percent: Int?,
-    /** Read to the end: "Finished · listen again" instead of "Continue · 100 %". */
-    val finished: Boolean,
+    val progress: BookProgress,
+    /** Null: not known, or nothing is left. */
+    val time: RoughTime?,
+    /** "18 pages" */
+    val pages: String,
+    /** "opened 2 hours ago" */
+    val opened: String,
     /** Set for the book in the small player: a mark takes the place of the words. */
     val inPlayer: InPlayer? = null,
 )
@@ -192,6 +194,8 @@ interface LibraryActions {
     fun listenTo(documentId: String)
     fun loadMore()
     fun retryList()
+    /** The books whose rows are on the screen; none while the list moves, and once the library is left. */
+    fun rowsSeen(documentIds: Set<String>)
     fun pickedPdf(uri: String)
     /** [ImportRow.key]: running or still waiting. */
     fun cancelImport(key: Long)

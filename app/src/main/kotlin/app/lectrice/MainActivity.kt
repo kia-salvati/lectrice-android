@@ -252,7 +252,7 @@ private fun LibraryRoute(navigator: Navigator, container: AppContainer) {
         }
     }
     val viewModel: LibraryViewModel = viewModel {
-        LibraryViewModel(container.library, container.playback, container.imports, container.removal, container.settings, container.engine, navigation, container.audiobooks, container.incoming, container.libraryNotices, container.exports)
+        LibraryViewModel(container.library, container.playback, container.imports, container.removal, container.settings, container.engine, navigation, container.audiobooks, container.incoming, container.libraryNotices, container.exports, container.uncounted)
     }
     LaunchedEffect(viewModel) {
         viewModel.reload()

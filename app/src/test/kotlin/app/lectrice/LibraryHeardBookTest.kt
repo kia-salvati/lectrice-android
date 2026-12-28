@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
 import app.lectrice.core.model.AppMessage
+import app.lectrice.core.model.BookProgress
 import app.lectrice.core.model.Paper
 import app.lectrice.core.model.PlaybackState
 import app.lectrice.core.model.PlaybackStatus
@@ -51,7 +52,7 @@ class LibraryHeardBookTest {
     /** As the view model puts it, with this row in the player. */
     private fun heard(index: Int, mark: InPlayer = InPlayer.Sounds, whole: LibraryUiState = plain): LibraryUiState {
         val row = whole.recent.first { it.documentId == "row-$index" }
-        return whole.copy(continueCard = null, recent = listOf(row.copy(percent = 46, inPlayer = mark)) + whole.recent.first().copy(documentId = "a", title = "The Invented Book") + (whole.recent - row))
+        return whole.copy(continueCard = null, recent = listOf(row.copy(progress = BookProgress.Started(46), inPlayer = mark)) + whole.recent.first().copy(documentId = "a", title = "The Invented Book") + (whole.recent - row))
     }
 
     private fun open(qualifiers: String = "w412dp-h892dp-xhdpi") {
