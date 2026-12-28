@@ -3,7 +3,6 @@ package app.lectrice.feature.reader
 import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
-import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -92,9 +91,9 @@ import app.lectrice.core.designsystem.Spinner
 import app.lectrice.core.designsystem.SwitchMark
 import app.lectrice.core.designsystem.Text
 import app.lectrice.core.designsystem.UsesScreen
+import app.lectrice.core.designsystem.label
 import app.lectrice.core.designsystem.switchable
 import app.lectrice.core.model.Document
-import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.Sizes
 import kotlinx.coroutines.delay
@@ -540,13 +539,6 @@ private fun ProgressBody(page: ExportPage.Progress, actions: ExportActions) {
 @Composable
 private fun WithCancel(actions: ExportActions, button: @Composable () -> Unit) =
     BesideOrStacked(button, { LectriceTextButton(stringResource(R.string.export_cancel), actions::askCancel) }, Modifier.fillMaxWidth(), gap = LectriceTheme.space.s)
-
-private val PauseStyle.label: Int
-    @StringRes get() = when (this) {
-        PauseStyle.Short -> R.string.export_pauses_short
-        PauseStyle.Natural -> R.string.export_pauses_natural
-        PauseStyle.Long -> R.string.export_pauses_long
-    }
 
 @Composable
 private fun StateBanner(kind: BannerKind, icon: ImageVector, text: String) {

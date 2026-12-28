@@ -53,6 +53,7 @@ import app.lectrice.core.designsystem.Spinner
 import app.lectrice.core.designsystem.SwitchRow
 import app.lectrice.core.designsystem.Text
 import app.lectrice.core.designsystem.TopBar
+import app.lectrice.core.designsystem.label
 import app.lectrice.core.designsystem.rememberReadingLetters
 import app.lectrice.core.model.Lines
 import app.lectrice.core.model.PageLook
@@ -195,13 +196,6 @@ private fun PausesSheet(current: PauseStyle, sample: VoiceSampleState, onPick: (
         }
     }
 }
-
-private val PauseStyle.label: Int
-    @StringRes get() = when (this) {
-        PauseStyle.Short -> R.string.settings_pauses_short
-        PauseStyle.Natural -> R.string.settings_pauses_natural
-        PauseStyle.Long -> R.string.settings_pauses_long
-    }
 
 private val PauseStyle.meaning: Int
     @StringRes get() = when (this) {

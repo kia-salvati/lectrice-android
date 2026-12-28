@@ -153,9 +153,6 @@
     <string name="export_speed_note_1x">Normal speed. Your audiobook app can still change it.</string>
     <string name="export_speed_note">Baked into the file: it plays at %1$s everywhere, at the same pitch.</string>
     <string name="export_pauses">The pauses are those of your settings: %1$s.</string>
-    <string name="export_pauses_short">Short</string>
-    <string name="export_pauses_natural">Natural</string>
-    <string name="export_pauses_long">Long</string>
     <string name="export_keeps_pauses">This audiobook keeps the pauses it was made with.</string>
     <plurals name="export_left_out">
         <item quantity="one">%1$,d sentence could not be read.</item>

@@ -6,6 +6,9 @@
     <string name="speed_slower">Slower</string>
     <string name="speed_faster">Faster</string>
     <string name="speed_state">%1$s times</string>
+    <string name="pauses_short">Short</string>
+    <string name="pauses_natural">Natural</string>
+    <string name="pauses_long">Long</string>
     <string name="metered_title">You’re on mobile data</string>
     <string name="metered_body">This download (%1$s) is %2$s and may use your data plan. If you wait for Wi-Fi, it starts by itself when you connect.</string>
     <string name="metered_wait">Wait for Wi-Fi</string>
