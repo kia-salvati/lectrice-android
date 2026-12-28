@@ -43,7 +43,7 @@ class BookProgressTest {
 
     @Test
     fun `the heard book is finished when its last sentence has been read, or when somebody stops there`() {
-        fun at(place: Int?, status: PlaybackStatus, isLast: Boolean = false) = BookProgress.of(PlaybackState(documentId = "d", currentSentenceId = place, status = status), 1_000, isLast)
+        fun at(place: Int?, status: PlaybackStatus, isLast: Boolean? = false) = BookProgress.of(PlaybackState(documentId = "d", currentSentenceId = place, status = status), 1_000, isLast)
         assertEquals(BookProgress.Started(34), at(339, PlaybackStatus.Playing))
         assertEquals(BookProgress.Started(34), at(339, PlaybackStatus.Paused))
         for (status in listOf(PlaybackStatus.Playing, PlaybackStatus.Preparing, PlaybackStatus.CatchingUp)) {
@@ -51,7 +51,9 @@ class BookProgressTest {
             assertEquals("$status: still to be heard", BookProgress.Started(100), at(999, status, isLast = true))
         }
         for (status in listOf(PlaybackStatus.Paused, PlaybackStatus.VoiceFailed, PlaybackStatus.Finished)) assertEquals("$status", BookProgress.Finished, at(969, status, isLast = true))
-        assertEquals("the player knows best", BookProgress.Finished, at(969, PlaybackStatus.Finished))
+        assertEquals("without the text the player knows best", BookProgress.Finished, at(969, PlaybackStatus.Finished, isLast = null))
+        assertEquals(BookProgress.Started(97), at(969, PlaybackStatus.Paused, isLast = null))
+        assertEquals("the end of an audiobook that has only a part of the book", BookProgress.Started(34), at(339, PlaybackStatus.Finished))
         assertEquals("nothing in it can be read", BookProgress.New, at(null, PlaybackStatus.Paused))
     }
 

@@ -320,7 +320,7 @@ class LibraryViewModel(
         val sentence = playing.currentSentenceId
         val order = text?.takeIf { it.isOf(book) }?.order
         val saved = book.reading?.takeIf { sentence == book.lastSentenceId }
-        val isLast = order?.isFinishedAt(sentence) ?: (saved?.isFinished == true)
+        val isLast = order?.isFinishedAt(sentence) ?: saved?.isFinished
         val pace = settings.settings.value.pace.copy(file = playing.fileTimes)
         val seconds = sentence?.let { order?.secondsLeft(it, pace) ?: pace.file?.secondsBetween(it, null, pace.speed) } ?: saved?.secondsLeft(settings.settings.value)
         return row(book, BookProgress.of(playing, book.sentenceCount, isLast), seconds).copy(inPlayer = playing.heard()?.mark)

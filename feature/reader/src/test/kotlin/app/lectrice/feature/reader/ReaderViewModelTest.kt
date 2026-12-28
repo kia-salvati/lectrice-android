@@ -569,6 +569,15 @@ class ReaderViewModelTest {
         assertEquals(listOf(83, 100, 100), percent)
     }
 
+    @Test
+    fun `at the end of an audiobook with only a part of the book it stands where that part ends`() = runTest(dispatcher) {
+        val model = viewModel(library = FakeLibrary(document))
+        val file = FileTimes(AudiobookTimeline(AudiobookMode.Sentences, 100, 6_000, List(3) { TimedSentence(it, it * 2_000L, (it + 1) * 2_000L) }))
+        playback.state.value = PlaybackState(documentId = document.id, currentSentenceId = 2, status = PlaybackStatus.Finished, source = AudioSource.Audiobook, fileTimes = file)
+        advanceUntilIdle()
+        assertEquals(50, model.uiState.value.player!!.bookPercent)
+    }
+
     /** The core tells how long the sentences take that are ready, pauses included: here the second title. */
     @Test
     fun `the part of the book that is ready ends with the last ready sentence`() = runTest(dispatcher) {

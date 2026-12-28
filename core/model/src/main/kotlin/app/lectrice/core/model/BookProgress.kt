@@ -32,10 +32,11 @@ sealed interface BookProgress {
 
         /**
          * Of the heard book: where the player is, which the saved place follows. [isLast]: nothing that is read comes after its sentence. While
-         * that one is read the book isn't finished yet; paused there it is, as the core says of the same place once it is saved.
+         * that one is read the book isn't finished yet; paused there it is, as the core says of the same place once it is saved. Null: nobody knows,
+         * and the player's word counts. Else it doesn't: an audiobook can end before the book does.
          */
-        fun of(playing: PlaybackState, sentenceCount: Int, isLast: Boolean): BookProgress =
-            at(playing.currentSentenceId, sentenceCount, isFinished = playing.status == PlaybackStatus.Finished || (isLast && !playing.isPlaying))
+        fun of(playing: PlaybackState, sentenceCount: Int, isLast: Boolean?): BookProgress =
+            at(playing.currentSentenceId, sentenceCount, isFinished = !playing.isPlaying && (isLast ?: (playing.status == PlaybackStatus.Finished)))
 
         private fun at(sentenceId: Int?, sentenceCount: Int, isFinished: Boolean?): BookProgress {
             val percent = Progress.percentRead(sentenceId, sentenceCount) ?: return New
