@@ -572,7 +572,8 @@ internal class Walk(val random: Random) {
         waitForPage()
         rest()
         assertEquals(id, state.documentId)
-        reader.goToChapter(5)
+        // The book can have been read to its end meanwhile, and a mere jump starts no voice then.
+        expected.ask { reader.playFrom(5) }
         rest()
         val from = checkNotNull(state.currentSentenceId)
         eventually("the sentence after $from") { checkNotNull(state.currentSentenceId) > from }
