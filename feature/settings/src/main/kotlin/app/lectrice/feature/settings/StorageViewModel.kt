@@ -14,7 +14,9 @@ import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.RemovalController
 import app.lectrice.core.model.Sizes
 import app.lectrice.core.model.VoiceModelRepository
+import app.lectrice.core.model.WhyPaused
 import app.lectrice.core.model.suspendRunCatching
+import app.lectrice.core.model.whyPaused
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -189,11 +191,17 @@ class StorageViewModel(
             else -> "File deleted or moved"
         }
         val meta = if (export.isUnfinished) {
-            "Exporting · ${export.percent} % · ${Sizes.format(exports.partsBytes(export.id))} so far"
+            "${stand(export)} · ${export.percent} % · ${Sizes.format(exports.partsBytes(export.id))} so far"
         } else {
             "$voice · ${export.speed.label} · ${Sizes.format(export.fileBytes ?: 0)} · $place"
         }
         return StorageExportRow(export.id, export.title, meta, export.sharedUri != null, export.isUnfinished, export)
+    }
+
+    private fun stand(export: AudioExport): String = when (export.whyPaused(exports.systemPauseCause.value[export.id])) {
+        null -> if (export.isWaiting) "Waiting" else "Exporting"
+        WhyPaused.NoVoice -> "Waiting for the voice"
+        else -> "Paused"
     }
 
     override fun clearAudioCache() {

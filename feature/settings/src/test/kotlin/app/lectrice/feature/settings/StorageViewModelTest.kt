@@ -4,10 +4,12 @@ import app.lectrice.core.model.AppSettings
 import app.lectrice.core.model.AudioExport
 import app.lectrice.core.model.DocumentSummary
 import app.lectrice.core.model.DocumentUsage
+import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.ExportRepository
 import app.lectrice.core.model.ExportStatus
 import app.lectrice.core.model.LibraryRepository
 import app.lectrice.core.model.ModelStatus
+import app.lectrice.core.model.PauseReason
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackState
@@ -16,6 +18,7 @@ import app.lectrice.core.model.RemovalController
 import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.StorageUsage
 import app.lectrice.core.model.SummaryPage
+import app.lectrice.core.model.SystemPauseCause
 import app.lectrice.core.model.VoiceModelRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -65,6 +68,7 @@ class StorageViewModelTest {
     }
     private val exports = object : ExportRepository by unused() {
         override val exports = MutableStateFlow<List<AudioExport>>(emptyList())
+        override val systemPauseCause = MutableStateFlow<Map<String, SystemPauseCause>>(emptyMap())
         override suspend fun refresh() = Unit
         override fun partsBytes(exportId: String) = 0L
     }
@@ -97,6 +101,31 @@ class StorageViewModelTest {
             advanceUntilIdle()
             assertEquals("$state", listenedTo, model.uiState.value.listenedToId)
         }
+    }
+
+    @Test
+    fun `the row of an export says how it stands, as its page does`() = runTest(dispatcher) {
+        val running = export("kite", ExportStatus.Running).copy(sentencesDone = 42, sentencesTotal = 100)
+        fun paused(by: PauseReason, error: ErrorName? = null) = running.copy(status = ExportStatus.Paused, pausedBy = by, error = error)
+        val states = listOf(
+            "Exporting" to running,
+            "Waiting" to running.copy(waitingForOtherSpeech = true),
+            "Paused" to paused(PauseReason.User),
+            "Paused" to paused(PauseReason.System),
+            "Paused" to paused(PauseReason.StorageFull, ErrorName.StorageFull),
+            "Waiting for the voice" to paused(PauseReason.EngineSwitch, ErrorName.SpeechEngineUnavailable),
+        )
+        for ((words, export) in states) {
+            exports.exports.value = listOf(export)
+            val model = storage(removal())
+            runCurrent()
+            assertEquals("$words · 42 % · 0 B so far", model.uiState.value.exports.single().meta)
+        }
+        exports.exports.value = listOf(paused(PauseReason.System))
+        exports.systemPauseCause.value = mapOf(running.id to SystemPauseCause.NoVoice)
+        val model = storage(removal())
+        runCurrent()
+        assertEquals("Waiting for the voice · 42 % · 0 B so far", model.uiState.value.exports.single().meta)
     }
 
     @Test
