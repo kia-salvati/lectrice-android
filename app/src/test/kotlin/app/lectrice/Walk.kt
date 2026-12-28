@@ -81,6 +81,7 @@ internal class Walk(val random: Random) {
     /** Android's own, for what it does without a window. */
     private val android = CoroutineScope(Dispatchers.Main.immediate)
     private var endCall: (() -> Unit)? = null
+    private var hearing: Player.Listener? = null
     private val gates = mutableListOf<CompletableDeferred<Unit>>()
     private val answers = mutableListOf<Job>()
     private var backups = 0
@@ -136,13 +137,15 @@ internal class Walk(val random: Random) {
         // Some sentences are the last of a paragraph.
         app.speech.pauseMs = { if (it.sentenceId % 3u == 0u) it.pauses.ordinal * 400 else it.pauses.ordinal * 250 }
         app.main.launch(Dispatchers.Unconfined) { app.player.state.collect(::onState) }
-        player.addListener(object : Player.Listener {
-            private var plays = false
-            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                if (playWhenReady != plays) expected.onPlays(playWhenReady, reason)
-                plays = playWhenReady
-            }
-        })
+        player.addListener(Hearing().also { hearing = it })
+    }
+
+    private inner class Hearing : Player.Listener {
+        private var plays = false
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (playWhenReady != plays) expected.onPlays(playWhenReady, reason)
+            plays = playWhenReady
+        }
     }
 
     private fun onState(now: PlaybackState) {
@@ -220,6 +223,8 @@ internal class Walk(val random: Random) {
         state.documentId?.let { left -= it }
         endCall?.invoke()
         endCall = null
+        // What it still says while it ends reaches nobody.
+        hearing?.let(player::removeListener)
         app.kill()
         activity?.destroy()
         activity = null
@@ -415,11 +420,13 @@ internal class Walk(val random: Random) {
         backup.restore(withSettings = random.nextBoolean())
     }
 
-    /** Nobody opens the book in the same moment, before the core has kept its name. */
+    /** Nobody types so fast that the page he left is still going, or that the list has the names from before a restore. */
     fun rename() {
         val id = anyBook() ?: return
+        eventually("the page that was left is gone") { app.readers.isEmpty() }
         val name = "Invented $id ${random.nextInt(9)}"
         library.askRename(id)
+        eventually("the name in the question") { library.askRename(id).let { library.uiState.value.rename?.title == phone.library.names[id] } }
         library.rename(name)
         eventually("the name is kept") { phone.library.names[id] == name }
     }
@@ -475,8 +482,9 @@ internal class Walk(val random: Random) {
         return { found.config[SemanticsActions.OnClick].action?.invoke() }
     }
 
-    /** What is called one of [names] on a page of the settings, once it is there. */
-    private fun pressOnPage(vararg names: String) = eventually("${names.first()} on the page") { buttonOf(pageNodes()) { it in names }?.invoke() != null }
+    /** What is called one of [names] on a page of the settings, once it is there. Nothing when a PDF that was sent has opened over the page. */
+    private fun pressOnPage(vararg names: String) =
+        eventually("${names.first()} on the page") { navigator.top is Screen.Reader || buttonOf(pageNodes()) { it in names }?.invoke() != null }
 
     fun press(words: String) {
         button(words)?.invoke()

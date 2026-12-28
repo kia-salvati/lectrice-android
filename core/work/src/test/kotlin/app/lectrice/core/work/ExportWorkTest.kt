@@ -29,6 +29,7 @@ import app.lectrice.core.model.PlaybackState
 import app.lectrice.core.model.PrepareRequest
 import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.SystemPauseCause
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -243,6 +244,24 @@ class ExportWorkTest {
         Thread.sleep(5)
     }
 
+    /** Its voice is loaded first, which takes seconds. */
+    @Test
+    fun `the service stays while an export is about to go on`() {
+        work(::voiceIsGone)
+        val isLoaded = CompletableDeferred<Unit>()
+        exports.isLoaded = isLoaded
+        app.workCenter.onAppForeground()
+        until("service") { startedService() != null }
+
+        val controller = Robolectric.buildService(BackgroundWorkService::class.java, Intent()).create().startCommand(0, 1)
+        letTimePass()
+        assertFalse("before", shadowOf(controller.get()).isStoppedBySelf)
+        isLoaded.complete(Unit)
+        until("export") { exports.exports.value.single().status == ExportStatus.Running }
+        letTimePass()
+        assertFalse("after", shadowOf(controller.get()).isStoppedBySelf)
+    }
+
     /** Who allows Lectrice unrestricted battery can have the service started in the background, also when the six hours of the day are used up. */
     @Test
     fun `a service that Android starts and refuses to keep ends, and the exports wait for the app`() {
@@ -280,6 +299,7 @@ class ExportWorkTest {
         override val systemPauseCause = MutableStateFlow<Map<String, SystemPauseCause>>(emptyMap())
         @Volatile var looks = 0
         @Volatile var wentOn = 0
+        @Volatile var isLoaded: CompletableDeferred<Unit>? = null
 
         fun change(by: (AudioExport) -> AudioExport) = exports.update { it.map(by) }
 
@@ -293,6 +313,7 @@ class ExportWorkTest {
         }
 
         override suspend fun goOn(exportId: String) {
+            isLoaded?.await()
             wentOn++
             change { it.copy(status = ExportStatus.Running, pausedBy = null, error = null) }
         }
