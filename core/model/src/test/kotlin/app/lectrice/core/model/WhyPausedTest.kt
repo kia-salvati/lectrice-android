@@ -22,7 +22,19 @@ class WhyPausedTest {
     fun `a voice that is gone is the same, whoever noticed it`() {
         assertEquals(WhyPaused.NoVoice, paused.copy(pausedBy = PauseReason.EngineSwitch, error = ErrorName.SpeechEngineUnavailable).whyPaused(null))
         assertEquals(WhyPaused.NoVoice, paused.copy(pausedBy = PauseReason.System).whyPaused(SystemPauseCause.NoVoice))
-        assertEquals(WhyPaused.OtherModel, paused.copy(pausedBy = PauseReason.EngineSwitch).whyPaused(null))
+    }
+
+    @Test
+    fun `one that isn't paused waits for a listener, or for the one that is being made`() {
+        val queued = paused.copy(status = ExportStatus.Queued, pausedBy = null)
+        val other = queued.copy(id = "other", status = ExportStatus.Running)
+        assertEquals("its turn comes in a moment", null, queued.whyWaiting(listOf(queued)))
+        assertEquals(WhyWaiting.Listener, queued.copy(waitingForEngine = true).whyWaiting(listOf(queued)))
+        assertEquals(WhyWaiting.OtherExport, queued.whyWaiting(listOf(other, queued)))
+        assertEquals("nobody has to listen for that", WhyWaiting.OtherExport, queued.copy(waitingForEngine = true).whyWaiting(listOf(other, queued)))
+        assertEquals(null, other.whyWaiting(listOf(other, queued)))
+        assertEquals(WhyWaiting.Listener, other.copy(waitingForOtherSpeech = true).whyWaiting(listOf(other, queued)))
+        assertEquals(null, paused.copy(waitingForEngine = true).whyWaiting(listOf(paused, other)))
     }
 
     @Test

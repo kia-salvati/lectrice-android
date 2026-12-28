@@ -21,6 +21,7 @@ import app.lectrice.core.model.ModelInstallState
 import app.lectrice.core.model.Progress
 import app.lectrice.core.model.SystemPauseCause
 import app.lectrice.core.model.suspendRunCatching
+import app.lectrice.core.model.whyWaiting
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -233,7 +234,7 @@ class BackgroundWorkService : Service() {
                     .setProgress(PERCENT, percent, download.state is ModelInstallState.Installing)
                     .addAction(0, getString(R.string.work_pause), action(ACTION_PAUSE_DOWNLOAD, null))
             }
-            export != null && export.isWaiting -> builder.setContentTitle(getString(R.string.work_export_waiting, export.title))
+            export != null && export.whyWaiting(center.exports.exports.value) != null -> builder.setContentTitle(getString(R.string.work_export_waiting, export.title))
                 .setContentText(getString(R.string.work_export_waiting_listening))
                 .addAction(0, getString(R.string.work_cancel), action(ACTION_CANCEL_EXPORT, export.id))
             export != null -> builder.setContentTitle(getString(R.string.work_exporting, export.title, export.percent))

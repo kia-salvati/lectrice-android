@@ -10,7 +10,7 @@ enum class PauseReason {
     System,
     StorageFull,
 
-    /** The voice it is made with isn't there: another model is in use, or the voice doesn't work ([AudioExport.error] is `SpeechEngineUnavailable`). */
+    /** The voice it is made with stopped ([AudioExport.error] is `SpeechEngineUnavailable`). Another model is no reason to pause: it waits for its own. */
     EngineSwitch,
 }
 
@@ -46,9 +46,6 @@ data class AudioExport(
     /** Sentences of the finished parts that the voice couldn't read. It is right when the export is done. */
     val sentencesLeftOut: Int = 0,
 ) {
-    /** Nothing of it is made while somebody listens. It goes on by itself. */
-    val isWaiting: Boolean get() = waitingForEngine || waitingForOtherSpeech
-
     val isUnfinished: Boolean get() = status == ExportStatus.Queued || status == ExportStatus.Running || status == ExportStatus.Paused
 
     /** Where a finished one is: a path, or a URI once it was saved to Audiobooks. */
@@ -73,8 +70,6 @@ enum class WhyPaused {
     /** The voice stopped, or can't be loaded. It goes on when one works again. */
     NoVoice,
 
-    /** Another voice model is in use. */
-    OtherModel,
     Heat,
     Battery,
 
@@ -88,13 +83,31 @@ fun AudioExport.whyPaused(cause: SystemPauseCause?): WhyPaused? = when {
     // The error is older than a pause by hand of an export that waited for its voice.
     pausedBy == PauseReason.User -> if (error == ErrorName.SpeechSynthesisFailed) WhyPaused.Unreadable else WhyPaused.ByHand
     pausedBy == PauseReason.StorageFull -> WhyPaused.StorageFull
-    pausedBy == PauseReason.EngineSwitch -> if (error == ErrorName.SpeechEngineUnavailable) WhyPaused.NoVoice else WhyPaused.OtherModel
+    pausedBy == PauseReason.EngineSwitch -> WhyPaused.NoVoice
     else -> when (cause) {
         SystemPauseCause.NoVoice -> WhyPaused.NoVoice
         SystemPauseCause.Heat -> WhyPaused.Heat
         SystemPauseCause.Battery -> WhyPaused.Battery
         SystemPauseCause.TimeLimit, null -> WhyPaused.System
     }
+}
+
+/** What an export waits for that isn't paused. It goes on by itself. */
+enum class WhyWaiting {
+    /** Somebody listens: with its own voice he comes first, and with another model none of it is made. */
+    Listener,
+
+    /** They are made one at a time, whatever their models are. */
+    OtherExport,
+}
+
+/** Null while it is being made, or will be in a moment. [all]: every export there is. */
+fun AudioExport.whyWaiting(all: List<AudioExport>): WhyWaiting? = when {
+    status == ExportStatus.Running -> if (waitingForOtherSpeech) WhyWaiting.Listener else null
+    status != ExportStatus.Queued -> null
+    all.any { it.status == ExportStatus.Running && it.id != id } -> WhyWaiting.OtherExport
+    waitingForEngine -> WhyWaiting.Listener
+    else -> null
 }
 
 /** What to export (file 10 §3.2). M4B only. */

@@ -17,6 +17,7 @@ import app.lectrice.core.model.VoiceModelRepository
 import app.lectrice.core.model.WhyPaused
 import app.lectrice.core.model.suspendRunCatching
 import app.lectrice.core.model.whyPaused
+import app.lectrice.core.model.whyWaiting
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -199,7 +200,7 @@ class StorageViewModel(
     }
 
     private fun stand(export: AudioExport): String = when (export.whyPaused(exports.systemPauseCause.value[export.id])) {
-        null -> if (export.isWaiting) "Waiting" else "Exporting"
+        null -> if (export.whyWaiting(exports.exports.value) != null) "Waiting" else "Exporting"
         WhyPaused.NoVoice -> "Waiting for the voice"
         else -> "Paused"
     }

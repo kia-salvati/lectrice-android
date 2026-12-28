@@ -110,6 +110,7 @@ class StorageViewModelTest {
         val states = listOf(
             "Exporting" to running,
             "Waiting" to running.copy(waitingForOtherSpeech = true),
+            "Waiting" to running.copy(status = ExportStatus.Queued, waitingForEngine = true),
             "Paused" to paused(PauseReason.User),
             "Paused" to paused(PauseReason.System),
             "Paused" to paused(PauseReason.StorageFull, ErrorName.StorageFull),

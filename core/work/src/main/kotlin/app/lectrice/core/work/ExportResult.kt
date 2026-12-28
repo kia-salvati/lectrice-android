@@ -29,7 +29,7 @@ private val WhyPaused.words: Int?
         WhyPaused.ByHand -> null
         WhyPaused.Unreadable -> R.string.work_export_unreadable
         WhyPaused.StorageFull -> R.string.work_export_storage_full
-        WhyPaused.NoVoice, WhyPaused.OtherModel -> R.string.work_export_no_voice
+        WhyPaused.NoVoice -> R.string.work_export_no_voice
         WhyPaused.Heat -> R.string.work_export_heat
         WhyPaused.Battery -> R.string.work_export_battery
         WhyPaused.System -> R.string.work_export_system

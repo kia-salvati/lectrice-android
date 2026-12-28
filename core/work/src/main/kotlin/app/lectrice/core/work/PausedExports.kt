@@ -49,7 +49,7 @@ internal class PausedExports(
 
     private fun mayEnd(why: WhyPaused, chance: Chance): Boolean = when (why) {
         WhyPaused.ByHand, WhyPaused.Unreadable, WhyPaused.StorageFull -> false
-        WhyPaused.NoVoice, WhyPaused.OtherModel -> chance != Chance.PhoneIsCalm
+        WhyPaused.NoVoice -> chance != Chance.PhoneIsCalm
         WhyPaused.Heat, WhyPaused.Battery -> chance != Chance.Voice && isPhoneCalm()
         WhyPaused.System -> chance == Chance.AppInFront
     }

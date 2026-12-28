@@ -86,6 +86,20 @@ class ExportViewModelTest {
         assertEquals(ProgressKind.Running, (model.uiState.value.page as ExportPage.Progress).kind)
     }
 
+    /** Nobody listens, but its model isn't loaded: the other one is made with another. */
+    @Test
+    fun `an export behind another one says that, whatever their models are`() = runTest(dispatcher) {
+        val exports = FakeExports()
+        val queued = export(document.id, ExportStatus.Queued, done = 0).copy(waitingForEngine = true)
+        val other = export("another book", ExportStatus.Running, done = 40).copy(id = "e0")
+        exports.list.value = listOf(queued, other)
+        val model = viewModel(exports)
+        assertEquals(ProgressKind.WaitingOtherExport, (model.uiState.value.page as ExportPage.Progress).kind)
+        exports.list.value = listOf(queued, other.copy(status = ExportStatus.Done))
+        advanceUntilIdle()
+        assertEquals(ProgressKind.WaitingEngine, (model.uiState.value.page as ExportPage.Progress).kind)
+    }
+
     @Test
     fun `a copy that failed says what became of the file`() = runTest(dispatcher) {
         val exports = FakeExports()
@@ -371,7 +385,6 @@ class ExportViewModelTest {
         assertEquals(ProgressKind.PausedUnreadable, kind(PauseReason.User, ErrorName.SpeechSynthesisFailed))
         assertEquals(ProgressKind.PausedNoVoice, kind(PauseReason.EngineSwitch, ErrorName.SpeechEngineUnavailable))
         assertEquals(ProgressKind.PausedNoVoice, kind(PauseReason.System, cause = SystemPauseCause.NoVoice))
-        assertEquals(ProgressKind.WaitingEngine, kind(PauseReason.EngineSwitch))
         assertEquals(ProgressKind.PausedHeat, kind(PauseReason.System, cause = SystemPauseCause.Heat))
         assertEquals(ProgressKind.PausedBattery, kind(PauseReason.System, cause = SystemPauseCause.Battery))
         assertEquals(ProgressKind.PausedTimeLimit, kind(PauseReason.System, cause = SystemPauseCause.TimeLimit))

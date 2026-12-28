@@ -33,8 +33,10 @@ import app.lectrice.core.model.VoiceRepository
 import app.lectrice.core.model.VoiceSampleState
 import app.lectrice.core.model.Voices
 import app.lectrice.core.model.WhyPaused
+import app.lectrice.core.model.WhyWaiting
 import app.lectrice.core.model.suspendRunCatching
 import app.lectrice.core.model.whyPaused
+import app.lectrice.core.model.whyWaiting
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -302,15 +304,13 @@ class ExportViewModel(
         WhyPaused.Unreadable -> ProgressKind.PausedUnreadable
         WhyPaused.StorageFull -> if (export.assembling) ProgressKind.OutOfSpaceAssemble else ProgressKind.OutOfSpaceParts
         WhyPaused.NoVoice -> ProgressKind.PausedNoVoice
-        WhyPaused.OtherModel -> ProgressKind.WaitingEngine
         WhyPaused.Heat -> ProgressKind.PausedHeat
         WhyPaused.Battery -> ProgressKind.PausedBattery
         WhyPaused.System -> ProgressKind.PausedTimeLimit
-        null -> when {
-            export.status == ExportStatus.Failed -> ProgressKind.Failed
-            export.isWaiting -> ProgressKind.WaitingEngine
-            export.status == ExportStatus.Queued && exports.exports.value.any { it.status == ExportStatus.Running && it.id != export.id } -> ProgressKind.WaitingOtherExport
-            else -> ProgressKind.Running
+        null -> when (export.whyWaiting(exports.exports.value)) {
+            WhyWaiting.Listener -> ProgressKind.WaitingEngine
+            WhyWaiting.OtherExport -> ProgressKind.WaitingOtherExport
+            null -> if (export.status == ExportStatus.Failed) ProgressKind.Failed else ProgressKind.Running
         }
     }
 

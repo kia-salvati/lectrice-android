@@ -55,7 +55,6 @@ class PausedExportsTest {
             pausedExport("unreadable", PauseReason.User, ErrorName.SpeechSynthesisFailed),
             pausedExport("no room", PauseReason.StorageFull, ErrorName.StorageFull),
             pausedExport("voice gone", PauseReason.EngineSwitch, ErrorName.SpeechEngineUnavailable),
-            pausedExport("other model", PauseReason.EngineSwitch),
             pausedExport("closed", PauseReason.System),
             pausedExport("time limit", PauseReason.System),
             pausedExport("heat", PauseReason.System),
@@ -69,9 +68,9 @@ class PausedExportsTest {
     @Test
     fun `each chance is one for those that waited for it, and none for a pause by hand`() = runTest {
         oneOfEach()
-        assertEquals(listOf("battery", "closed", "heat", "not loaded", "other model", "time limit", "voice gone"), after(Chance.AppInFront))
+        assertEquals(listOf("battery", "closed", "heat", "not loaded", "time limit", "voice gone"), after(Chance.AppInFront))
         oneOfEach()
-        assertEquals(listOf("not loaded", "other model", "voice gone"), after(Chance.Voice))
+        assertEquals(listOf("not loaded", "voice gone"), after(Chance.Voice))
         oneOfEach()
         assertEquals(listOf("battery", "heat"), after(Chance.PhoneIsCalm))
     }
@@ -80,7 +79,7 @@ class PausedExportsTest {
     fun `opening the app cools no phone and charges none`() = runTest {
         isPhoneCalm = false
         oneOfEach()
-        assertEquals(listOf("closed", "not loaded", "other model", "time limit", "voice gone"), after(Chance.AppInFront))
+        assertEquals(listOf("closed", "not loaded", "time limit", "voice gone"), after(Chance.AppInFront))
     }
 
     @Test
