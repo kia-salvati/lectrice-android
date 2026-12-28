@@ -408,6 +408,8 @@ internal class ModelChangeTest : PlayerTest() {
         ShadowSystemClock.advanceBy(Duration.ofSeconds(30))
         until("a measurement") { state.rtf == 1.76f }
         useModel(Full)
+        // A sentence can have it loaded before the player has heard of it.
+        settle()
         until("the new model") { speech.loads.lastOrNull() == Full }
         assertEquals(null, state.rtf)
     }
