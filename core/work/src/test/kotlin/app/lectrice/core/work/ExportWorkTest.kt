@@ -207,8 +207,8 @@ class ExportWorkTest {
     /** It would be made without anybody who looks after heat and battery, for as long as Android lets the app live. */
     @Test
     fun `an export stays paused while Android refuses the service, until the app is opened`() {
-        work { it.copy(status = ExportStatus.Paused, pausedBy = PauseReason.System) }
         exports.systemPauseCause.value = mapOf("a" to SystemPauseCause.Battery)
+        work { it.copy(status = ExportStatus.Paused, pausedBy = PauseReason.System) }
         shadowOf(app).clearStartedServices()
 
         app.refusesServices = true
@@ -224,8 +224,8 @@ class ExportWorkTest {
     /** Else it would start for a moment, and be told as paused again, each time that the app is opened. */
     @Test
     fun `an export that waits for the charger isn't tried before it is there`() {
-        work { it.copy(status = ExportStatus.Paused, pausedBy = PauseReason.System) }
         exports.systemPauseCause.value = mapOf("a" to SystemPauseCause.Battery)
+        work { it.copy(status = ExportStatus.Paused, pausedBy = PauseReason.System) }
         app.cause = SystemPauseCause.Battery
         shadowOf(app).clearStartedServices()
 
@@ -312,6 +312,8 @@ class ExportWorkTest {
             systemPauseCause.value = exports.value.associate { it.id to cause }
             change { it.copy(status = ExportStatus.Paused, pausedBy = PauseReason.System) }
         }
+
+        override suspend fun pauseForSystem(exportId: String, cause: SystemPauseCause) = pauseAllForSystem(cause)
 
         override suspend fun goOn(exportId: String) {
             isLoaded?.await()

@@ -19,14 +19,27 @@ class EngineRebuildTest {
     fun anExportThatRanAndWasPausedByTheSystemWithoutACauseContinues() {
         val exports = listOf(export("a", ExportStatus.Paused, PauseReason.System))
 
-        assertEquals(listOf("a"), pausedByEngineRebuild(setOf("a"), exports, emptySet()))
+        assertEquals(listOf("a"), pausedByEngineRebuild(listOf("a"), exports, emptySet()))
     }
 
     @Test
     fun heatBatteryAndTimeLimitPausesStayPaused() {
         val exports = listOf(export("a", ExportStatus.Paused, PauseReason.System))
 
-        assertEquals(emptyList<String>(), pausedByEngineRebuild(setOf("a"), exports, setOf("a")))
+        assertEquals(emptyList<String>(), pausedByEngineRebuild(listOf("a"), exports, setOf("a")))
+    }
+
+    @Test
+    fun whatIsBeingMadeStaysFirstThenTheLoadedModelThenTheOldest() {
+        val exports = listOf(
+            export("5", ExportStatus.Queued).copy(waitingForEngine = true),
+            export("4", ExportStatus.Queued),
+            export("3", ExportStatus.Running),
+            export("2", ExportStatus.Paused, PauseReason.User),
+            export("1", ExportStatus.Queued).copy(waitingForEngine = true),
+        )
+
+        assertEquals(listOf("3", "4", "1", "5"), inTurn(exports).map { it.id })
     }
 
     @Test
@@ -37,6 +50,6 @@ class EngineRebuildTest {
             export("running", ExportStatus.Running),
         )
 
-        assertEquals(emptyList<String>(), pausedByEngineRebuild(setOf("user", "running"), exports, emptySet()))
+        assertEquals(emptyList<String>(), pausedByEngineRebuild(listOf("user", "running"), exports, emptySet()))
     }
 }

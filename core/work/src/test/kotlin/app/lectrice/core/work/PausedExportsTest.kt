@@ -22,6 +22,7 @@ class PausedExportsTest {
     private var isVoiceThere = true
     private var isPhoneCalm = true
     private var isServiceThere = true
+    private var deletedModels = emptySet<String>()
     private val paused = PausedExports(
         object : ExportRepository by notUsed() {
             override val exports = list
@@ -30,6 +31,7 @@ class PausedExportsTest {
         },
         { isPhoneCalm },
         { isServiceThere },
+        { it.engineId !in deletedModels },
     ) { id ->
         wentOn += id
         if (!isVoiceThere) throw LectriceError(ErrorName.SpeechEngineUnavailable)
@@ -119,9 +121,23 @@ class PausedExportsTest {
     }
 
     @Test
-    fun `without a voice one try is enough for all`() = runTest {
+    fun `without a voice one try is enough for all that need it`() = runTest {
         oneOfEach()
         isVoiceThere = false
         assertEquals(1, after(Chance.AppInFront).size)
+
+        list.value = listOf("a" to "one", "b" to "one", "c" to "two").map { (id, model) -> pausedExport(id, PauseReason.System).copy(engineId = model) }
+        assertEquals("another model may work", listOf("a", "c"), after(Chance.AppInFront))
+    }
+
+    /** Each voice that is loaded for the reading would use up one of its tries, and tell him again that it is paused. */
+    @Test
+    fun `one whose model was deleted isn't tried before it is installed again`() = runTest {
+        list.value = listOf(pausedExport("a", PauseReason.System).copy(engineId = "deleted"))
+        causes.value = mapOf("a" to SystemPauseCause.NoVoice)
+        deletedModels = setOf("deleted")
+        for (chance in List(VOICE_TRIES + 1) { Chance.Voice } + Chance.AppInFront) assertEquals("$chance", emptyList<String>(), after(chance))
+        deletedModels = emptySet()
+        assertEquals(listOf("a"), after(Chance.Voice))
     }
 }

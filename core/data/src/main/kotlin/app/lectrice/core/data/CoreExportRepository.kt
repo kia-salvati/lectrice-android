@@ -37,7 +37,10 @@ interface BackgroundExports : ExportRepository {
     /** Pauses every running export for the system (time limit, heat, battery). */
     suspend fun pauseAllForSystem(cause: SystemPauseCause)
 
-    /** [resume] without its user: not if he paused or cancelled it since the list was read. */
+    /** Pauses this one, also when the core has paused it already because it has no engine, and keeps the [cause]. */
+    suspend fun pauseForSystem(exportId: String, cause: SystemPauseCause)
+
+    /** [resume] without its user: not if he paused or cancelled it since the list was read. Without a voice it stays paused for that. */
     suspend fun goOn(exportId: String)
 }
 
@@ -61,8 +64,9 @@ class CoreExportRepository(private val context: Context, private val core: RustC
     }
 
     /** The core's export services exist only while an engine is loaded (the model in use; the work service loads another export's model when nobody listens). */
-    private suspend fun withEngine() {
-        if (engine.loadedModel() == null) engine.ensureLoadedForExport() ?: throw LectriceError(ErrorName.SpeechEngineUnavailable)
+    private suspend fun withEngine(exportId: String? = null) {
+        val ownEngineId = state.value.firstOrNull { it.id == exportId }?.engineId
+        if (!engine.ensureAnyForExport(ownEngineId)) throw LectriceError(ErrorName.SpeechEngineUnavailable)
     }
 
     override suspend fun estimate(request: ExportRequest): ExportEstimate {
@@ -87,20 +91,25 @@ class CoreExportRepository(private val context: Context, private val core: RustC
     }
 
     override suspend fun pause(exportId: String) {
-        withEngine()
+        withEngine(exportId)
         changing.withLock { core.call("pause_export") { it.pauseExport(exportId, PauseReasonRecord.USER) } }
         refresh()
     }
 
     override suspend fun resume(exportId: String) {
-        withEngine()
+        withEngine(exportId)
         core.call("resume_export") { it.resumeExport(exportId) }
         setSystemPauseCause(exportId, null)
         refresh()
     }
 
     override suspend fun goOn(exportId: String) {
-        withEngine()
+        try {
+            withEngine(exportId)
+        } catch (error: LectriceError) {
+            setSystemPauseCause(exportId, SystemPauseCause.NoVoice)
+            throw error
+        }
         changing.withLock {
             refresh()
             val export = state.value.firstOrNull { it.id == exportId }
@@ -114,8 +123,14 @@ class CoreExportRepository(private val context: Context, private val core: RustC
         refresh()
     }
 
+    override suspend fun pauseForSystem(exportId: String, cause: SystemPauseCause) {
+        suspendRunCatching { changing.withLock { core.call("pause_export") { it.pauseExport(exportId, PauseReasonRecord.SYSTEM) } } }
+        setSystemPauseCause(exportId, cause)
+        refresh()
+    }
+
     override suspend fun cancel(exportId: String) {
-        withEngine()
+        withEngine(exportId)
         core.call("cancel_export") { it.cancelExport(exportId) }
         refresh()
     }

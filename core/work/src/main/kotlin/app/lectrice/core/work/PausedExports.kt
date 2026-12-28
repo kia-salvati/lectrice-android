@@ -24,6 +24,8 @@ internal class PausedExports(
     private val isPhoneCalm: () -> Boolean,
     /** Starts it if need be. Without the service nobody looks after heat and battery while an export is made. */
     private val isServiceThere: () -> Boolean,
+    /** Its voice model is installed. */
+    private val hasModel: (AudioExport) -> Boolean,
     private val goOn: suspend (exportId: String) -> Unit,
 ) {
     private val oneAtATime = Mutex()
@@ -37,13 +39,16 @@ internal class PausedExports(
         val all = exports.exports.value
         if (chance == Chance.AppInFront) tries.clear()
         tries.keys.retainAll(all.filter { it.isUnfinished }.mapTo(mutableSetOf()) { it.id })
+        val silent = mutableSetOf<String>()
         for (export in all.sortedBy { it.id }) {
             val why = export.whyPaused(exports.systemPauseCause.value[export.id]) ?: continue
-            if (!mayEnd(why, chance) || (why == WhyPaused.NoVoice && isGivenUp(export))) continue
+            if (export.engineId in silent || !mayEnd(why, chance)) continue
+            // Without its model it is no try: it goes on when that is installed again.
+            if (why == WhyPaused.NoVoice && (!hasModel(export) || isGivenUp(export))) continue
             if (!isServiceThere()) break
             Log.i(SCOPE, "export goes on id=${export.id} why=$why chance=$chance")
-            // Without a voice the others can't go on either.
-            if (suspendRunCatching { goOn(export.id) }.isFailure) break
+            // The others with this voice can't go on either.
+            if (suspendRunCatching { goOn(export.id) }.isFailure) silent += export.engineId
         }
     }
 

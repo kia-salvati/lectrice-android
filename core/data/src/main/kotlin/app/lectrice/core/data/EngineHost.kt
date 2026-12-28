@@ -33,6 +33,9 @@ import kotlin.concurrent.write
 /** [wanted] was chosen and can't be loaded, so the listener goes on with [used]. [lowMemory]: there wasn't enough free memory for it. */
 data class ModelGivenUp(val wanted: ModelSpec, val used: ModelSpec, val lowMemory: Boolean)
 
+/** Whether an export has its voice now. [ShortOfMemory] passes by itself, often within seconds. [Gone]: not installed, or it doesn't load. */
+enum class ExportVoice { Loaded, ShortOfMemory, Gone }
+
 /**
  * Owns the speech engine's lifetime (spec §5.4): loaded lazily on the first play, prepare or export, kept while anything
  * needs it, unloaded after 5 idle minutes or when Android asks for memory. One engine at a time.
@@ -153,16 +156,32 @@ class EngineHost(
         return spec.info.engineId
     }
 
-    /**
-     * The engine for an export while nobody listens (file 10 §3.6): [spec] (the export's model) or the active one, on
-     * [exportThreads]. Never two engines at once.
-     */
-    suspend fun ensureLoadedForExport(spec: ModelSpec? = null): String? = withContext(io) {
+    /** The active model for work that nobody listens to, on [exportThreads]; null as for [ensureLoaded]. */
+    suspend fun ensureLoadedForExport(): String? = withContext(io) { mutex.withLock { loadLocked(activeModel(), exportThreads()) } }
+
+    /** The model that an export is made with, while nobody listens (file 10 §3.6), on [exportThreads]. Never two engines at once. */
+    suspend fun loadForExport(engineId: String): ExportVoice = withContext(io) {
         mutex.withLock {
-            val model = spec ?: activeModel()
-            if (model == null || models.isInstalled(model)) loadLocked(model, exportThreads()) else null
+            val spec = installedModel(engineId) ?: return@withLock ExportVoice.Gone
+            val stateBefore = voiceState.value
+            if (loadLocked(spec, exportThreads()) != null) return@withLock ExportVoice.Loaded
+            val isShortOfMemory = voiceState.value == VoiceState.Failed(lowMemory = true)
+            // It says nothing about the voice of the listener.
+            if (spec != activeModel()) voiceState.value = stateBefore
+            if (isShortOfMemory) ExportVoice.ShortOfMemory else ExportVoice.Gone
         }
     }
+
+    /**
+     * Some engine, whichever: the core changes exports only while it has one. The active model goes first, as a listener may want it in a moment;
+     * [engineId], the export's own, when that one can't be loaded.
+     */
+    suspend fun ensureAnyForExport(engineId: String?): Boolean =
+        loadedModel() != null || ensureLoadedForExport() != null ||
+            (engineId != null && engineId != activeModel()?.info?.engineId && loadForExport(engineId) == ExportVoice.Loaded)
+
+    /** The model that exports with this engine id are made with; null when it isn't installed. */
+    fun installedModel(engineId: String): ModelSpec? = models.installed().firstOrNull { it.info.engineId == engineId }
 
     /**
      * Whether it makes sense to load a voice now. Not without one, and not after one failed, until [voiceChanges] or [retry]: a

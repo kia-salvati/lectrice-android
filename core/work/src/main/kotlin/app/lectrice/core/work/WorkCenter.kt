@@ -52,7 +52,7 @@ class WorkCenter(
 ) {
     private var downloadJob: Job? = null
     @Volatile private var isAppInFront = false
-    private val pausedExports = PausedExports(exports, isPhoneCalm = { systemPauseCause() == null }, isServiceThere = ::startService, exports::goOn)
+    private val pausedExports = PausedExports(exports, isPhoneCalm = { systemPauseCause() == null }, isServiceThere = ::startService, hasModel = { engine.installedModel(it.engineId) != null }, exports::goOn)
     private val importFailure = ImportFailureNotice(context)
 
     init {

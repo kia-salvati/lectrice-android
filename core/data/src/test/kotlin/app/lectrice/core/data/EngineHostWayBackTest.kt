@@ -148,9 +148,28 @@ class EngineHostWayBackTest {
         val host = host(Fast, Full)
         host.ensureLoaded()
         engine.broken = setOf(Full)
-        assertEquals(null, host.ensureLoadedForExport(Full))
+        assertEquals(ExportVoice.Gone, host.loadForExport(Full.info.engineId))
+        assertEquals("his own voice hasn't failed", VoiceState.Installed, host.state.value)
         assertEquals(Fast, host.activeModel())
         assertEquals(Fast.info.engineId, host.ensureLoaded())
         assertEquals(emptyList<ModelGivenUp>(), told)
+    }
+
+    /** An export can be cancelled or go on also when the voice in use doesn't work. */
+    @Test
+    fun `for an export any model will do, the one in use first`() = runTest {
+        val host = host(Fast, Full)
+        suspend fun loadsFor(exportOf: ModelSpec?, vararg broken: ModelSpec): Pair<Boolean, List<ModelSpec>> {
+            host.unload("test")
+            engine.loads.clear()
+            engine.broken = broken.toSet()
+            return host.ensureAnyForExport(exportOf?.info?.engineId) to engine.loads.toList()
+        }
+        assertEquals(true to listOf(Fast), loadsFor(Full))
+        assertEquals("nothing is loaded when there is one", true, host.ensureAnyForExport(Full.info.engineId) && engine.loads == listOf(Fast))
+        assertEquals(true to listOf(Fast, Full), loadsFor(Full, Fast))
+        assertEquals("tried once", false to listOf(Fast), loadsFor(Fast, Fast))
+        assertEquals("not installed", false to listOf(Fast), loadsFor(Small, Fast))
+        assertEquals(false to listOf(Fast), loadsFor(null, Fast))
     }
 }

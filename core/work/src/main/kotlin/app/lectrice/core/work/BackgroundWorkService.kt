@@ -13,8 +13,8 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import app.lectrice.core.data.EngineHost
+import app.lectrice.core.data.ExportVoice
 import app.lectrice.core.data.Log
-import app.lectrice.core.data.ModelSpec
 import app.lectrice.core.model.AudioExport
 import app.lectrice.core.model.ExportStatus
 import app.lectrice.core.model.ModelInstallState
@@ -83,17 +83,19 @@ class BackgroundWorkService : Service() {
         val center = host.workCenter
         exportsThisRun.clear()
         downloadedThisRun = false
-        var ranBefore = emptySet<String>()
+        var ranBefore = emptyList<String>()
         var engineBefore = host.engineHost.assembled.value
         while (true) {
-            val engineNow = host.engineHost.betweenLoads {
+            // Others look at the exports, too, also while an engine is loaded: this look alone counts until the next one.
+            val (exports, engineNow) = host.engineHost.betweenLoads {
                 suspendRunCatching { center.exports.refresh() }
-                host.engineHost.assembled.value
+                center.exports.exports.value to host.engineHost.assembled.value
             }
-            if (engineNow != engineBefore) resumeAfterEngineRebuild(ranBefore)
+            val isRebuilt = engineNow != engineBefore
             engineBefore = engineNow
-            val running = center.exports.exports.value.filter { it.status == ExportStatus.Queued || it.status == ExportStatus.Running }
-            ranBefore = running.mapTo(mutableSetOf()) { it.id }
+            if (isRebuilt && resumeAfterEngineRebuild(ranBefore, exports)) continue
+            val running = inTurn(exports)
+            ranBefore = running.map { it.id }
             // What was told of it is over.
             ranBefore.filter(exportsThisRun::add).forEach { notifications.cancel(it, RESULT_NOTIFICATION_ID) }
             if (center.isDownloading) downloadedThisRun = true
@@ -105,15 +107,17 @@ class BackgroundWorkService : Service() {
             center.prepare.tick(System.currentTimeMillis())
             if (running.isNotEmpty()) {
                 holdEngine()
-                center.systemPauseCause()?.let { cause ->
+                val cause = center.systemPauseCause()
+                if (cause != null) {
                     Log.i(SCOPE, "exports paused for the system ($cause)")
                     center.exports.pauseAllForSystem(cause)
+                } else {
+                    pickEngine(running.first())
                 }
-                pickEngine(running)
             } else if (!center.prepare.hasWork()) {
                 releaseEngine()
             }
-            if (!center.hasWork()) break
+            if (running.isEmpty() && !center.hasWork()) break
             notify(notification(working = true))
             delay(POLL_MS)
         }
@@ -124,31 +128,34 @@ class BackgroundWorkService : Service() {
         stopSelf(lastStartId)
     }
 
-    /** The core pauses a running export when its engine is rebuilt (e.g. pairing a computer); it goes on at once. */
-    private suspend fun resumeAfterEngineRebuild(ranBefore: Set<String>) {
-        val exports = host.workCenter.exports
-        val ids = pausedByEngineRebuild(ranBefore, exports.exports.value, exports.systemPauseCause.value.keys)
-        if (ids.isEmpty()) return
+    /**
+     * The core pauses a running export when its engine is rebuilt (another model, more threads, a paired computer); it goes on at once. True when
+     * there were any: look again.
+     */
+    private suspend fun resumeAfterEngineRebuild(ranBefore: List<String>, exports: List<AudioExport>): Boolean {
+        val center = host.workCenter.exports
+        val ids = pausedByEngineRebuild(ranBefore, exports, center.systemPauseCause.value.keys)
+        if (ids.isEmpty()) return false
         Log.i(SCOPE, "exports continued after an engine rebuild count=${ids.size}")
-        ids.forEach { id -> suspendRunCatching { exports.goOn(id) } }
+        ids.forEach { id -> suspendRunCatching { center.goOn(id) } }
+        return true
     }
 
     /**
      * File 10 §3.6: an export made with another model runs only while nobody listens. While nobody listens the engine
-     * also runs on the export's thread count (a no-op when it already does). A model that is gone or doesn't load pauses
-     * the exports after some [Tries]; they would wait for it forever.
+     * also runs on the export's thread count (a no-op when it already does). An export whose model is gone or doesn't load is
+     * paused, and the next one has its turn; for memory it waits some [Tries] long.
      */
-    private suspend fun pickEngine(exports: List<AudioExport>) {
+    private suspend fun pickEngine(export: AudioExport) {
         if (!listenerGone()) return
-        val spec = ModelSpec.entries.firstOrNull { it.info.engineId == exports.first().engineId }
-        if (spec != null && host.engineHost.loadedModel() != spec) Log.i(SCOPE, "loading the export's model id=${spec.info.id}")
-        val isLoaded = spec != null && host.engineHost.ensureLoadedForExport(spec) != null
-        if (isLoaded || exports.any { it.status == ExportStatus.Running }) {
+        if (host.engineHost.loadedModel()?.info?.engineId != export.engineId) Log.i(SCOPE, "loading the export's model engine=${export.engineId}")
+        val voice = host.engineHost.loadForExport(export.engineId)
+        if (voice == ExportVoice.Loaded || export.status == ExportStatus.Running) {
             loadTries = Tries()
-        } else if (loadTries.isOver()) {
+        } else if (voice == ExportVoice.Gone || loadTries.isOver()) {
             loadTries = Tries()
-            Log.w(SCOPE, "exports paused, their model can't be loaded")
-            host.workCenter.exports.pauseAllForSystem(SystemPauseCause.NoVoice)
+            Log.w(SCOPE, "export paused, its model can't be loaded id=${export.id} voice=$voice")
+            host.workCenter.exports.pauseForSystem(export.id, SystemPauseCause.NoVoice)
         }
     }
 
@@ -225,7 +232,7 @@ class BackgroundWorkService : Service() {
             .setOnlyAlertOnce(true)
             .setContentIntent(PendingIntent.getActivity(this, 0, host.launchIntent(), PendingIntent.FLAG_IMMUTABLE))
         val download = center.download.value
-        val export = center.exports.exports.value.firstOrNull { it.status == ExportStatus.Running || it.status == ExportStatus.Queued }
+        val export = inTurn(center.exports.exports.value).firstOrNull()
         when {
             download != null && center.isDownloading -> {
                 val percent = Progress.percentDone(download.doneBytes, download.totalBytes)
