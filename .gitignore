@@ -40,3 +40,6 @@ keystore.properties
 
 # Working notes stay on the maintainer's computer
 /CLAUDE.md
+
+# But an invented book's files, as version 0.2.1 wrote them: a test opens them
+!/rust/lectrice-ffi/tests/data/phone-0.2.1/**

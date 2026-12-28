@@ -20,6 +20,8 @@ mod pdf_worker;
 mod records;
 
 #[cfg(test)]
+mod old_phone_tests;
+#[cfg(test)]
 mod speech_tests;
 #[cfg(test)]
 mod test_phone;
