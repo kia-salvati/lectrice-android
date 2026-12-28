@@ -420,13 +420,21 @@ internal class Walk(val random: Random) {
         backup.restore(withSettings = random.nextBoolean())
     }
 
-    /** Nobody types so fast that the page he left is still going, or that the list has the names from before a restore. */
+    /** Nobody presses so fast that the page of a book that was gone is still going, and is there again when the book is opened. */
+    fun undo() {
+        library.undoRemove()
+        waitForLeftPage()
+    }
+
+    private fun waitForLeftPage() = eventually("the page that was left is gone") { app.readers.isEmpty() }
+
+    /** Nobody types so fast that the page he left is still going. A restore can have given the books other names than the list has, so what he types is new there. */
     fun rename() {
         val id = anyBook() ?: return
-        eventually("the page that was left is gone") { app.readers.isEmpty() }
-        val name = "Invented $id ${random.nextInt(9)}"
+        waitForLeftPage()
         library.askRename(id)
-        eventually("the name in the question") { library.askRename(id).let { library.uiState.value.rename?.title == phone.library.names[id] } }
+        val listed = library.uiState.value.rename?.title
+        val name = generateSequence { "Invented $id ${random.nextInt(9)}" }.first { it != listed }
         library.rename(name)
         eventually("the name is kept") { phone.library.names[id] == name }
     }

@@ -119,7 +119,7 @@ internal class LongWalkTest {
             Step("yes to the PDF", 8, Needs.Library, isQuiet = true) { library.uiState.value.incomingConfirm?.let { library.acceptIncoming(it.key) } },
             Step("the heard book is removed", 1) { state.documentId?.let(::remove) },
             Step("another book is removed", 2, isQuiet = true) { anyOtherBook()?.let(::remove) },
-            Step("Undo", 8, Needs.Library, isQuiet = true) { library.undoRemove() },
+            Step("Undo", 8, Needs.Library, isQuiet = true) { undo() },
         )
         val TIME = listOf(
             Step("some time", 10, Needs.Nothing, isQuiet = true) { pass(frames = random.nextInt(2, 20)) },
