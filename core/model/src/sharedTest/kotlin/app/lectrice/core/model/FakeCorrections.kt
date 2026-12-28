@@ -17,11 +17,14 @@ class FakeCorrections : CorrectionRepository {
     /** Set: a switch waits for it. */
     var answers: CompletableDeferred<Unit>? = null
 
+    /** Set: a list that is asked for waits for it, and is as old as the question then. */
+    var listAnswers: CompletableDeferred<Unit>? = null
+
     override val changes = MutableStateFlow(0L)
 
     override suspend fun corrections(): List<Correction> {
         failure?.let { throw LectriceError(it) }
-        return entries
+        return entries.also { listAnswers?.await() }
     }
 
     /** What was asked for, also if it failed. */

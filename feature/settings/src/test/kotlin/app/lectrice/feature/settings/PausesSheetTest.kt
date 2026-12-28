@@ -88,7 +88,7 @@ class PausesSheetTest {
             override fun versionLine() = "Version 0"
         }
         val list = object : VoiceRepository {
-            override suspend fun listVoices() = voices.map { Voice(it, it, VoiceLanguage.EnUs, VoiceGender.Female) }
+            override suspend fun listVoices() = voices.map { Voice(it, it.substringAfter('_').replaceFirstChar(Char::uppercase), VoiceLanguage.EnUs, VoiceGender.Female) }
         }
         val model = SettingsViewModel(settings, list, samples, platform, unused())
         compose.setContent {

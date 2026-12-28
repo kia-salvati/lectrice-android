@@ -71,6 +71,15 @@ class LectriceWordsTest {
         words.switch("tides", false)
         runCurrent()
         assertEquals(listOf(true, false), seen.distinctUntilChanged())
+
+        corrections.listAnswers = CompletableDeferred()
+        words.load()
+        runCurrent()
+        words.switch("tides", true)
+        runCurrent()
+        corrections.listAnswers?.complete(Unit)
+        runCurrent()
+        assertEquals("a list from before the press comes after it", listOf(true, false, true), seen.distinctUntilChanged())
     }
 
     private fun <T> List<T>.distinctUntilChanged(): List<T> = filterIndexed { index, item -> index == 0 || item != this[index - 1] }
@@ -89,6 +98,21 @@ class LectriceWordsTest {
             assertEquals(last to last, words.shown?.get("tides") to kept["tides"])
             assertNull(words.state.value.refusal)
         }
+    }
+
+    @Test
+    fun `the core gets one switch after the other`() = runTest {
+        val words = shownWords()
+        corrections.answers = CompletableDeferred()
+        words.switch("tides", false)
+        words.switch("harbour", false)
+        runCurrent()
+        words.switch("tides", true)
+        runCurrent()
+        assertEquals(listOf("tides" to false), corrections.asked)
+        corrections.answers?.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("tides" to false, "harbour" to false, "tides" to true), corrections.asked)
     }
 
     @Test
