@@ -6,6 +6,7 @@ import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.Document
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
+import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackState
 import app.lectrice.core.model.PlaybackStatus
@@ -16,6 +17,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,6 +38,8 @@ internal class RandomWalkTest : PlayerTest() {
         Step("forget", 1, quiet = true) { controller.forgetWaiting() },
         Step("retitle", 1, quiet = true) { anyBook().let { controller.retitle(it, "Invented $it") } },
         Step("speed", 2, quiet = true) { settings.update { it.copy(speed = PlaybackSpeed.ALL.random(random)) } },
+        Step("pauses", 3, quiet = true) { settings.update { it.copy(pauses = PauseStyle.entries.random(random)) } },
+        Step("words", 3, quiet = true) { wordChanges.update { it + 1 } },
         Step("listen", 10, starts = true) { anyBook().let { id -> listenTo(id, random.nextInt(SENTENCES).takeIf { random.nextBoolean() }) { text(id) } } },
         Step("back", 6, stops = true, starts = true) { controller.goBackToWaiting() },
         Step("play", 6, starts = true) { controller.play() },
@@ -145,6 +149,7 @@ internal class RandomWalkTest : PlayerTest() {
     @Test
     fun `a thousand calls`() {
         speech.install(*ModelSpec.entries.toTypedArray())
+        speech.pauseMs = { it.pauses.ordinal * 300 }
         library.footnotes["a"] = setOf(20, 30, SENTENCES - 1)
         library.footnotes["b"] = setOf(0, 21, 31)
         settings.sources["b"] = AudioSource.Generated

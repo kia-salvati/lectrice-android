@@ -21,6 +21,7 @@ import app.lectrice.core.model.BookPlace
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.IncomingKind
 import app.lectrice.core.model.LectriceError
+import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.PlaybackState
 import app.lectrice.core.model.SleepTimer
 import app.lectrice.core.model.suspendRunCatching
@@ -117,6 +118,8 @@ internal class Walk(val random: Random) {
         context.process = WalkingProcess(context, phone)
         app.speech.install(*ModelSpec.entries.toTypedArray())
         app.speech.speaks = true
+        // Some sentences are the last of a paragraph.
+        app.speech.pauseMs = { if (it.sentenceId % 3u == 0u) it.pauses.ordinal * 400 else it.pauses.ordinal * 250 }
         app.main.launch(Dispatchers.Unconfined) { app.player.state.collect(::onState) }
         player.addListener(object : Player.Listener {
             private var plays = false
@@ -334,6 +337,13 @@ internal class Walk(val random: Random) {
         if (!works) app.speech.broken += model
         phone.settings.update { it.copy(activeModelId = model.info.id) }
         app.player.modelChanged()
+    }
+
+    fun choosePauses(pauses: PauseStyle) = phone.settings.update { it.copy(pauses = pauses) }
+
+    /** The settings page can be left before the core has answered. */
+    fun switchWord() {
+        answers += app.scope.launch { phone.corrections.run { corrections().random(random).let { switch(it.id, !it.isOn) } } }
     }
 
     fun restoreBackup() {
