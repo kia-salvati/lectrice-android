@@ -346,8 +346,8 @@ class ReaderViewModel(
         if (readAloud == state.value.readAloud) return
         val ids = suspendRunCatching { library.playbackOrder(documentId, readAloud) }.getOrNull() ?: return
         val inOrder = withContext(computation) { PlaybackOrder(ids, opened) }
-        // Another text came meanwhile.
-        if (document !== opened) return
+        // Another text came meanwhile. Another name doesn't matter here.
+        if (document?.blocks !== opened.blocks) return
         order = inOrder
         state.update { it.copy(readAloud = readAloud) }
         refresh()

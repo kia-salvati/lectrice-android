@@ -7,6 +7,7 @@ import app.lectrice.core.model.LibraryRepository
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.PlaybackState
 import app.lectrice.core.model.PlaybackStatus
+import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.UnsavedNotes
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -17,6 +18,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -111,10 +113,33 @@ class NewNameTest {
         assertEquals("The Quay", model.title)
     }
 
+    /** A backup that is restored with its settings brings both at once, and the order of a thick book takes a moment. */
+    @Test
+    fun `a new name doesn't hold up what is read aloud from now on`() = runTest(dispatcher) {
+        books.state.value = PlaybackState(documentId = bookId, currentSentenceId = 2, status = PlaybackStatus.Playing, wasPlayed = true)
+        val model = openReader()
+        val readsAll = ReadAloud(skippedBlocks = true, footnotes = true)
+        library.orders = CompletableDeferred()
+        books.state.value = books.state.value.copy(readAloud = readsAll)
+        runCurrent()
+        library.name = "The Quay"
+        model.readNameAgain()
+        runCurrent()
+        library.orders?.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("The Quay" to readsAll, model.title to model.uiState.value.readAloud)
+    }
+
     /** The name is in the overview at once; a text that was asked for before has the old one. */
     private class NamedLibrary(val document: Document) : LibraryRepository by FakeLibrary(document) {
         var name = document.title
         var answers: CompletableDeferred<Unit>? = null
+        var orders: CompletableDeferred<Unit>? = null
+
+        override suspend fun playbackOrder(documentId: String, readAloud: ReadAloud): List<Int> {
+            orders?.await()
+            return document.blocks.flatMap { block -> block.sentences.map { it.id } }
+        }
 
         override suspend fun overview(documentId: String) = DocumentOverview(DocumentSummary(documentId, name, "harbour.pdf", 1, 1, 0, 0, null), isOutdated = false)
 
