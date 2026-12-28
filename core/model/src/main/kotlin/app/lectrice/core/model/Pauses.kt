@@ -53,6 +53,9 @@ enum class PauseStyle(
     companion object {
         val DEFAULT = Natural
 
+        /** The clips in the cache are the same for every setting. Their commas are as long as this one leaves them; the others cut them when they are heard. */
+        val OF_THE_CLIPS = Long
+
         fun byId(id: String?): PauseStyle? = entries.firstOrNull { it.id == id }
     }
 }

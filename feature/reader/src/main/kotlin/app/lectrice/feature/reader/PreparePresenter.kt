@@ -3,8 +3,6 @@ package app.lectrice.feature.reader
 import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.ComputerHelperRepository
 import app.lectrice.core.model.Document
-import app.lectrice.core.model.ListeningPace
-import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.PlaybackOrder
 import app.lectrice.core.model.PlaybackState
 import app.lectrice.core.model.PrepareController
@@ -52,7 +50,7 @@ class PreparePresenter(
             PrepareScope.AsMuchAsFits -> {
                 var last = current
                 var cursor: Int? = current
-                while (cursor != null && order.secondsBetween(current, cursor, SPEECH_ALONE) < MAX_PREPARE_SECONDS) {
+                while (cursor != null && order.clipSecondsBetween(current, cursor) < MAX_PREPARE_SECONDS) {
                     last = cursor
                     cursor = order.stepFrom(cursor, 1)
                 }
@@ -78,9 +76,6 @@ class PreparePresenter(
 
     private companion object {
         const val NEXT_CHAPTERS = 3
-        /** The pauses aren't in the cache. */
-        val SPEECH_ALONE = ListeningPace(pauses = PauseStyle.Short)
-
         /** The audio cache cap less 100 MB, in seconds of 16-bit 24 kHz WAV. */
         const val MAX_PREPARE_SECONDS = (1024 - 100) * 1_048_576.0 / 48_000
     }

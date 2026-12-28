@@ -78,11 +78,16 @@ class PlaybackOrder(val sentenceIds: List<Int>, document: Document) {
     }
 
     /** Listening seconds from the start of [fromSentenceId] to the start of [toSentenceId] (null = the end of the book); 0 when that isn't after it. */
-    fun secondsBetween(fromSentenceId: Int, toSentenceId: Int?, pace: ListeningPace): Double {
-        pace.file?.let { return it.secondsBetween(fromSentenceId, toSentenceId, pace.speed) }
+    fun secondsBetween(fromSentenceId: Int, toSentenceId: Int?, pace: ListeningPace): Double =
+        pace.file?.secondsBetween(fromSentenceId, toSentenceId, pace.speed) ?: lengthBetween(fromSentenceId, toSentenceId).seconds(pace)
+
+    /** Seconds of the clips that the cache has for these sentences: speech alone, as the pauses are added when it is heard. */
+    fun clipSecondsBetween(fromSentenceId: Int, toSentenceId: Int): Double = lengthBetween(fromSentenceId, toSentenceId).chars / PauseStyle.OF_THE_CLIPS.charsPerSecond
+
+    private fun lengthBetween(fromSentenceId: Int, toSentenceId: Int?): ReadingLength {
         val from = positionNear(fromSentenceId)
         val to = toSentenceId?.let(::positionNear) ?: sentenceIds.size
-        return if (to > from) (lengthFrom[from] - lengthFrom[to]).seconds(pace) else 0.0
+        return if (to > from) lengthFrom[from] - lengthFrom[to] else ReadingLength()
     }
 
     /** Listening seconds from the start of this sentence to the end of the book, as [ReadingProgress.secondsLeft] counts them, too. */
