@@ -81,6 +81,7 @@ internal class LongWalkTest {
             Step("reader: play from here", 3, Needs.Reader) { expected.ask { reader.playFrom(anySentence()) } },
             Step("reader: chapter", 4, Needs.Reader) { reader.goToChapter(listOf(0, 50, 120).random(random)) },
             Step("reader: place found", 3, Needs.Reader, isQuiet = true) { reader.lookAtPlace(anySentence()) },
+            Step("reader: its last sentence", 2, Needs.Reader) { pressSentence { lastSentence() } },
             Step("reader: slider", 1, Needs.Reader) { reader.seekTo(random.nextFloat()) },
             Step("reader: back after a jump", 2, Needs.Reader) { reader.goBack() },
             Step("reader: next section", 1, Needs.Reader) { reader.nextSection() },

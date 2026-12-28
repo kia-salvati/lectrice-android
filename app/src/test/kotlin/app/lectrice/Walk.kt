@@ -23,6 +23,7 @@ import app.lectrice.core.model.IncomingKind
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.PlaybackState
+import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.SleepTimer
 import app.lectrice.core.model.suspendRunCatching
 import app.lectrice.core.playback.PlaybackService
@@ -88,6 +89,9 @@ internal class Walk(val random: Random) {
     private val heard = mutableMapOf<String, MutableSet<Int>>()
     private var placesSeen = 0
 
+    private var last = PlaybackState()
+    private var readsOnlyItsEnd: String? = null
+
     /** Where each book has to be found, unless it is heard. One that isn't in here was moved by the core. */
     private val left = ConcurrentHashMap<String, Int>()
 
@@ -132,12 +136,16 @@ internal class Walk(val random: Random) {
 
     private fun onState(now: PlaybackState) {
         expected.onState(now)
+        if (last.status == PlaybackStatus.Finished && now.isPlaying && now.isAt(last) && now.currentSentenceId != 0) readsOnlyItsEnd = "$now"
+        last = now
         val id = now.documentId ?: return
         val sentence = now.currentSentenceId ?: return
         heard.getOrPut(id, ::mutableSetOf) += sentence
         // Its number can be one of the text before.
         if (id !in moved) left[id] = sentence
     }
+
+    private fun PlaybackState.isAt(other: PlaybackState) = documentId == other.documentId && currentSentenceId == other.currentSentenceId
 
     private fun openWindow(saved: Bundle?) {
         activity = Robolectric.buildActivity(WalkingActivity::class.java).run { if (saved == null) setup() else setup(saved) }
@@ -216,6 +224,8 @@ internal class Walk(val random: Random) {
         openGates()
         eventually("the book that was heard before") { state.documentId == before }
         assertTrue("it isn't back as the one that was played: $state", state.wasPlayed && !state.isListenedTo)
+        // An audiobook can end before the text does.
+        if (state.source == AudioSource.Generated) assertEquals("read to its end: $state", state.currentSentenceId == lastSentenceOf(before), state.status == PlaybackStatus.Finished)
     }
 
     /** What Compose still wants to draw is drawn, else it waits for that in every test after this one, too, and draws nothing. */
@@ -289,8 +299,13 @@ internal class Walk(val random: Random) {
         }
     }
 
-    fun pressSentence() {
-        val press = { reader.jumpToSentence(anySentence()) }
+    /** Of the book in the reader. */
+    fun lastSentence() = readerId()?.let(::lastSentenceOf) ?: 0
+
+    private fun lastSentenceOf(id: String) = phone.library.books.texts.getValue(id).blocks.size - 1
+
+    fun pressSentence(which: () -> Int = ::anySentence) {
+        val press = { reader.jumpToSentence(which()) }
         if (reader.uiState.value.stand == Stand.OnlyShown) expected.ask(press) else press()
     }
 
@@ -468,6 +483,7 @@ internal class Walk(val random: Random) {
 
     private fun checkNow() {
         assertNull(expected.fault, expected.fault)
+        assertNull("Play on a finished book reads only its last sentence", readsOnlyItsEnd)
         val now = state
         val id = now.documentId
         val items = (0 until player.mediaItemCount).map(player::getMediaItemAt)
