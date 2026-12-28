@@ -85,8 +85,10 @@ class BackgroundWorkService : Service() {
         var ranBefore = emptySet<String>()
         var engineBefore = host.engineHost.assembled.value
         while (true) {
-            suspendRunCatching { center.exports.refresh() }
-            val engineNow = host.engineHost.assembled.value
+            val engineNow = host.engineHost.betweenLoads {
+                suspendRunCatching { center.exports.refresh() }
+                host.engineHost.assembled.value
+            }
             if (engineNow != engineBefore) resumeAfterEngineRebuild(ranBefore)
             engineBefore = engineNow
             val running = center.exports.exports.value.filter { it.status == ExportStatus.Queued || it.status == ExportStatus.Running }

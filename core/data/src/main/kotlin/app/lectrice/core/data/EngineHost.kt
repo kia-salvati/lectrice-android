@@ -174,6 +174,12 @@ class EngineHost(
         is VoiceState.Downloading, VoiceState.NotInstalled -> false
     }
 
+    /**
+     * What [look] sees while no engine is being loaded or let go. In between the core has nothing that speaks, and says of every export that the
+     * system has paused it.
+     */
+    suspend fun <T> betweenLoads(look: suspend () -> T): T = mutex.withLock { look() }
+
     /** The model whose engine is loaded now, if any. */
     fun loadedModel(): ModelSpec? = ModelSpec.byId(loadedModelId)
 
