@@ -112,7 +112,7 @@ class AppContainer(context: Context, debug: Boolean) {
         prepare.cancel(documentId)
         scope.launch { audiobooks.unlink(documentId) }
     }
-    val backup by lazy { BackupWork(AndroidBackupRepository(appContext, core, BuildConfig.VERSION_NAME), settings, library, playback, imports.results, scope) }
+    val backup by lazy { BackupWork(AndroidBackupRepository(appContext, core, BuildConfig.VERSION_NAME), settings, library, playback, { imported.shownBooks }, imports.results, scope) }
     val transfer = PhoneTransfer(AndroidTransferRepository(appContext, core, BuildConfig.VERSION_NAME), library, settings, playback.state.map { it.status }, scope)
     val computerHelper = ComputerHelperHub(appContext, core, engine, media3.state, { settings.settings.value.readAhead.minutes }, scope)
     val messages = MessageCenter(playback, computerHelper.notices, positions.problem, mainScope)

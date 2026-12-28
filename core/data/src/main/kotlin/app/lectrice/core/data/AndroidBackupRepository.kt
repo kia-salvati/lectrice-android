@@ -50,8 +50,8 @@ class AndroidBackupRepository(context: Context, private val core: RustCore, priv
         return OpenedBackup(core.call("inspect_backup") { Mappers.backupSummary(it.inspectBackup(bytes)) }, bytes)
     }
 
-    override suspend fun restore(backup: OpenedBackup, withSettings: Boolean, openBookId: String?): RestoreReport =
-        core.change("restore_backup") { Mappers.restoreReport(it.restoreBackup(backup.bytes, withSettings, listOfNotNull(openBookId))) }
+    override suspend fun restore(backup: OpenedBackup, withSettings: Boolean, openBookIds: Set<String>): RestoreReport =
+        core.change("restore_backup") { Mappers.restoreReport(it.restoreBackup(backup.bytes, withSettings, openBookIds.toList())) }
 
     private fun file(uri: String) = ResolverFile(resolver, Uri.parse(uri))
 

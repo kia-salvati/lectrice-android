@@ -82,6 +82,8 @@ class BackupWork(
     private val settings: SettingsStore,
     private val library: LibraryRepository,
     private val playback: PlaybackController,
+    /** On the main thread. */
+    private val shownBooks: () -> Set<String>,
     /** Any of them can be a book that waited. */
     imports: Flow<ImportOutcome>,
     private val work: CoroutineScope,
@@ -173,12 +175,13 @@ class BackupWork(
         val backup = opened ?: return
         if (asked.isRestoring) return
         state.value = asked.copy(isRestoring = true, problem = null)
+        val shown = shownBooks()
         work.launch {
             state.value = try {
-                val openBookId = playback.state.value.documentId
-                val report = backups.restore(backup, withSettings && backup.summary.hasSettings, openBookId)
+                val heard = playback.state.value.documentId
+                val report = backups.restore(backup, withSettings && backup.summary.hasSettings, shown + setOfNotNull(heard))
                 report.settings?.let(::use)
-                openBookId?.let { showName(it) }
+                heard?.let { showName(it) }
                 BackupStep.Restored(report)
             } catch (error: LectriceError) {
                 asked.copy(isRestoring = false, problem = error.name)
@@ -194,7 +197,7 @@ class BackupWork(
         playback.setReadAloud(settings.settings.value.readAloud)
     }
 
-    /** The backup can have given the open book another name. */
+    /** The backup can have given the heard book another name. */
     private suspend fun showName(documentId: String) {
         suspendRunCatching { library.overview(documentId) }.onSuccess { playback.retitle(documentId, it.summary.title) }
     }

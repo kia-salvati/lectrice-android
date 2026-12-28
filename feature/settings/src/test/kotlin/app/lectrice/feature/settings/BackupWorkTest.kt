@@ -48,9 +48,10 @@ class BackupWorkTest {
         }
     }
     private var waiting = 0
+    private var shown = emptySet<String>()
     private val imports = MutableSharedFlow<ImportOutcome>()
 
-    private fun TestScope.viewModel(work: CoroutineScope = backgroundScope) = BackupWork(backups, settings, library, player, imports, work)
+    private fun TestScope.viewModel(work: CoroutineScope = backgroundScope) = BackupWork(backups, settings, library, player, { shown }, imports, work)
 
     @Test
     fun `saving takes the settings along and tells what is in it`() = runTest {
@@ -79,10 +80,26 @@ class BackupWorkTest {
         model.dismiss()
         assertEquals("it can't be closed while it restores", BackupStep.Asking(SUMMARY, isRestoring = true), model.step.value)
         advanceTimeBy(1_000)
-        assertEquals(listOf(true to "open"), backups.restored)
+        assertEquals(listOf(true to setOf("open")), backups.restored)
         assertEquals(REPORT.copy(settings = RESTORED), (model.step.value as BackupStep.Restored).report)
         assertEquals(ReadAloud(footnotes = true), settings.settings.value.readAloud)
         assertEquals("the open book follows", ReadAloud(footnotes = true) to ("open" to "Lamps"), player.reads to player.retitled)
+    }
+
+    @Test
+    fun `the heard book and the shown one keep their places, and only the heard one gets its name in the player`() = runTest {
+        player.state.value = PlaybackState(documentId = "heard")
+        val model = viewModel()
+        for (open in listOf(setOf("shown", "heard"), setOf("heard"))) {
+            shown = open - "heard"
+            model.open("content://drive/1")
+            advanceTimeBy(1_000)
+            model.restore(withSettings = false)
+            advanceTimeBy(1_000)
+            assertEquals(open, backups.restored.last().second)
+            assertEquals("heard" to "Lamps", player.retitled)
+            model.dismiss()
+        }
     }
 
     @Test
@@ -93,7 +110,7 @@ class BackupWorkTest {
         advanceTimeBy(1_000)
         model.restore(withSettings = false)
         advanceTimeBy(1_000)
-        assertEquals(listOf(false to null), backups.restored)
+        assertEquals(listOf(false to emptySet<String>()), backups.restored)
         assertEquals(before, settings.settings.value)
     }
 
@@ -251,7 +268,7 @@ private val REPORT = RestoreReport(5, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, openBookKept
 private class FakeBackups : BackupRepository {
     var failure: ErrorName? = null
     var saved: BackupSettings? = null
-    val restored = mutableListOf<Pair<Boolean, String?>>()
+    val restored = mutableListOf<Pair<Boolean, Set<String>>>()
     /** Set: the other app doesn't answer. */
     var answers: CompletableDeferred<Unit>? = null
     var keepsOlderWhenCancelled = false
@@ -278,9 +295,9 @@ private class FakeBackups : BackupRepository {
         return OpenedBackup(SUMMARY, ByteArray(1))
     }
 
-    override suspend fun restore(backup: OpenedBackup, withSettings: Boolean, openBookId: String?): RestoreReport {
+    override suspend fun restore(backup: OpenedBackup, withSettings: Boolean, openBookIds: Set<String>): RestoreReport {
         work()
-        restored += withSettings to openBookId
+        restored += withSettings to openBookIds
         return REPORT.copy(settings = RESTORED.takeIf { withSettings })
     }
 

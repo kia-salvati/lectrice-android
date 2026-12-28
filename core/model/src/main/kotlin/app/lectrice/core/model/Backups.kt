@@ -115,6 +115,7 @@ data class RestoreReport(
     val notesReplaced: Int,
     /** Notes of the backup that gave way to a different one here. */
     val notesNotUsed: Int,
+    /** The backup has a newer place for one of the open books. */
     val openBookKeptPlace: Boolean,
     /** Null when they weren't asked for. The caller puts them to use ([BackupSettings.applyTo]). */
     val settings: BackupSettings?,
@@ -152,6 +153,6 @@ interface BackupRepository {
     /** `BackupInvalid`, `BackupTooNew` or `FileUnreadable` when it can't be used. Changes nothing. */
     suspend fun open(uri: String): OpenedBackup
 
-    /** Of two different notes at one bookmark the older one goes ([RestoreReport.notesReplaced]); nothing else does. Twice is the same as once. [openBookId]: the book in the player keeps its place. */
-    suspend fun restore(backup: OpenedBackup, withSettings: Boolean, openBookId: String?): RestoreReport
+    /** Of two different notes at one bookmark the older one goes ([RestoreReport.notesReplaced]); nothing else does. Twice is the same as once. [openBookIds]: the heard book and the shown one keep their places. */
+    suspend fun restore(backup: OpenedBackup, withSettings: Boolean, openBookIds: Set<String>): RestoreReport
 }

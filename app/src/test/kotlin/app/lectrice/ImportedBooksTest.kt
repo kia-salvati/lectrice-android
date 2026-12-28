@@ -282,9 +282,11 @@ class ImportedBooksTest {
         open()
         val read = mutableListOf<String>()
         val readers = listOf("new-1", "new-2", "other").map { book -> app.imported.isShown(book) { read += book } }
+        assertEquals(setOf("new-1", "new-2", "other"), app.imported.shownBooks)
         add(fromAnotherApp = false)
         assertEquals(listOf("new-1") to emptyList<String>(), read to player.readAgain)
         readers.forEach { it.close() }
+        assertEquals(emptySet<String>(), app.imported.shownBooks)
         add(fromAnotherApp = false)
         assertEquals("a closed one isn't asked", listOf("new-1") to listOf("new-2"), read to player.readAgain)
 

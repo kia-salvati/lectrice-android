@@ -74,6 +74,9 @@ class ImportedBooks(
         if (reader == null) playback.readAgain(documentId) else scope.launch { reader.readAgain() }.join()
     }
 
+    /** Also when another page is above their reader. */
+    val shownBooks: Set<String> get() = readers.mapTo(mutableSetOf()) { it.documentId }
+
     /** Until the answer is closed, a reader shows this book. [readAgain] gives the new text to the player as well, because both name a sentence by its number. */
     fun isShown(documentId: String, readAgain: suspend () -> Unit): AutoCloseable {
         val reader = Reader(documentId, readAgain)
