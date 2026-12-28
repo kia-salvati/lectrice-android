@@ -10,6 +10,7 @@ import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.SleepTimer
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -151,6 +152,66 @@ internal class NewSoundTest : PlayerTest() {
         assertHeardNext(Heard(10, HALF_MS, SENTENCE_MS + NATURAL_MS), Heard(11, 0, SENTENCE_MS + NATURAL_MS), Heard(12, 0, SENTENCE_MS + NATURAL_MS))
         assertEquals("nothing was paused", emptyList<Boolean>(), plays)
         assertFalse("the one that is heard isn't made again", stylesAskedFor.any { it.first == 10 })
+    }
+
+    // ---- While a computer makes the speech ----------------------------------------------------------------------
+
+    /** Told to make nothing more ahead, the core would call back what the computer has to do, and the computer would make it twice. */
+    @Test
+    fun `a change tells the core nothing but to say the next sentences`() {
+        hearSentence10()
+        settle()
+        speech.otherCalls.set(0)
+        choose(PauseStyle.Long)
+        switchWord()
+        assertHeardNext(Heard(10, HALF_MS, SENTENCE_MS + NATURAL_MS), Heard(11, 0, SENTENCE_MS + LONG_MS))
+        assertEquals(0, speech.otherCalls.get())
+    }
+
+    @Test
+    fun `a sentence that is on its way comes with what was chosen last`() {
+        val clip = gate().also { speech.slow[Spoken(11, Fast)] = it }
+        hearSentence10()
+        until("sentence 11 on its way") { stylesAskedFor.any { it.first == 11 } }
+        choose(PauseStyle.Long)
+        choose(PauseStyle.Short)
+        clip.complete(Unit)
+        assertHeardNext(Heard(10, HALF_MS, SENTENCE_MS + NATURAL_MS), Heard(11, 0, SENTENCE_MS), Heard(12, 0, SENTENCE_MS))
+    }
+
+    /** The engine is built anew around it, by the next sentence that is asked for. */
+    @Test
+    fun `nobody hears that a computer is paired or forgotten`() {
+        hearSentence10()
+        settle()
+        speech.spoken.clear()
+        val plays = recordPlays()
+        repeat(2) { change ->
+            runBlocking { engine.modelChanged() }
+            until("the engine") {
+                passTime(20)
+                speech.loads.size == 2 + change
+            }
+        }
+        val last = checkNotNull(sentence) + 2
+        readUntil(last + 1)
+        assertEquals(Heard(10, HALF_MS, SENTENCE_MS + NATURAL_MS), heard.first())
+        assertEquals((11..last).map { Heard(it, 0, SENTENCE_MS + NATURAL_MS) }, heard.drop(1).take(last - 10))
+        assertEquals("nothing was paused", emptyList<Boolean>(), plays)
+        assertEquals("nothing is asked for again", speech.spoken.distinct(), speech.spoken.toList())
+    }
+
+    @Test
+    fun `what is chosen while the engine is built around the computer counts from the next sentence on`() {
+        hearSentence10()
+        val built = gate().also { speech.slowLoad = it }
+        runBlocking { engine.modelChanged() }
+        choose(PauseStyle.Long)
+        switchWord()
+        until("the engine") { speech.loads.size == 2 }
+        built.complete(Unit)
+        assertHeardNext(Heard(10, HALF_MS, SENTENCE_MS + NATURAL_MS), Heard(11, 0, SENTENCE_MS + LONG_MS), Heard(12, 0, SENTENCE_MS + LONG_MS))
+        assertEquals("built once", 2, speech.loads.size)
     }
 
     // ---- When it isn't read just now ----------------------------------------------------------------------------

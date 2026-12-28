@@ -284,6 +284,9 @@ internal class FakeSpeech(context: Context) : CoreEngine, SentenceSpeech {
     @Volatile var mostInMemory = 0
         private set
 
+    /** How often the core was told something else than to say a sentence, for instance to make nothing more ahead. */
+    val otherCalls = AtomicInteger()
+
     private var loaded: Engine? = null
     private val making = mutableListOf<Engine>()
 
@@ -291,6 +294,7 @@ internal class FakeSpeech(context: Context) : CoreEngine, SentenceSpeech {
     val core = RustCore(
         object : ContextWrapper(context) {
             override fun getFilesDir(): File {
+                otherCalls.incrementAndGet()
                 onCall()
                 throw LectriceError(error)
             }
