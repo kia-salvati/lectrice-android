@@ -14,6 +14,7 @@ import app.lectrice.core.model.FakeCorrections
 import app.lectrice.core.model.ImportOutcome
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.LibraryRepository
+import app.lectrice.core.model.OnItsWay
 import app.lectrice.core.model.OpenedBackup
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.PlaybackState
@@ -95,7 +96,7 @@ class BackupWorkTest {
 
     @Test
     fun `the heard book and the shown one keep their places, and the player gets the names of its own books`() = runTest {
-        player.state.value = PlaybackState(documentId = "heard")
+        player.state.value = PlaybackState(documentId = "heard", onItsWay = OnItsWay("comes", plays = true))
         player.waiting.value = BookThatWaits("waits", "Before", "7")
         val model = viewModel()
         for (open in listOf(setOf("shown", "heard"), setOf("heard"))) {
@@ -105,7 +106,7 @@ class BackupWorkTest {
             model.restore(withSettings = false)
             advanceTimeBy(1_000)
             assertEquals(open, backups.restored.last().second)
-            assertEquals(listOf("heard" to "Lamps", "waits" to "Lamps"), player.retitled)
+            assertEquals(listOf("heard" to "Lamps", "comes" to "Lamps", "waits" to "Lamps"), player.retitled)
             player.retitled.clear()
             model.dismiss()
         }

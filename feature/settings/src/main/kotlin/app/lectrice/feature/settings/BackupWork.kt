@@ -207,7 +207,8 @@ class BackupWork(
 
     /** The backup can have given any book another name. */
     private suspend fun showNames() {
-        for (documentId in setOfNotNull(playback.state.value.documentId, playback.waiting.value?.documentId)) {
+        val now = playback.state.value
+        for (documentId in setOfNotNull(now.documentId, now.onItsWay?.documentId, playback.waiting.value?.documentId)) {
             suspendRunCatching { library.overview(documentId) }.onSuccess { playback.retitle(documentId, it.summary.title) }
         }
         onRenamed()
