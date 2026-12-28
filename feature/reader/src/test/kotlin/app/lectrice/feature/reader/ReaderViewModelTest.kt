@@ -547,6 +547,18 @@ class ReaderViewModelTest {
         assertEquals(listOf("7 min left", "2 min left", "2 min left"), told())
     }
 
+    /** The last of the six sentences is a caption, which isn't read. */
+    @Test
+    fun `at its end the book stands at 100 percent, also when lines come after it that aren't read`() = runTest(dispatcher) {
+        val model = viewModel(library = FakeLibrary(document, silent = setOf(5)))
+        val percent = listOf(PlaybackStatus.Playing, PlaybackStatus.Finished, PlaybackStatus.Paused).map { status ->
+            playback.state.value = PlaybackState(documentId = document.id, currentSentenceId = 4, status = status)
+            advanceUntilIdle()
+            model.uiState.value.player!!.bookPercent
+        }
+        assertEquals(listOf(83, 100, 100), percent)
+    }
+
     /** The core tells how long the sentences take that are ready, pauses included: here the second title. */
     @Test
     fun `the part of the book that is ready ends with the last ready sentence`() = runTest(dispatcher) {
