@@ -91,6 +91,14 @@ internal class Walk(val random: Random) {
     /** Where each book has to be found, unless it is heard. One that isn't in here was moved by the core. */
     private val left = ConcurrentHashMap<String, Int>()
 
+    /**
+     * The sentences that a book has read in one turn of the main thread, and the one before them. The sound runs ahead of the clock here, so a book
+     * can read several and give way to another one before its page, which is on its way out, has seen more than the first.
+     */
+    private val readInOneTurn = mutableMapOf<String, OneTurn>()
+    private class OneTurn(val number: Int, val sentences: Set<Int>)
+    private var turns = 0
+
     /** The books that have another text or place since everything was at rest, so that a sentence can have another number. */
     private val moved: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
@@ -138,6 +146,8 @@ internal class Walk(val random: Random) {
         val id = now.documentId ?: return
         val sentence = now.currentSentenceId ?: return
         heard.getOrPut(id, ::mutableSetOf) += sentence
+        val before = readInOneTurn[id]?.takeIf { it.number == turns }?.sentences ?: setOfNotNull(left[id])
+        readInOneTurn[id] = OneTurn(turns, before + sentence)
         // Its number can be one of the text before.
         if (id !in moved) left[id] = sentence
     }
@@ -483,6 +493,7 @@ internal class Walk(val random: Random) {
     // ---- Time
 
     private fun turn() {
+        turns++
         shadowOf(Looper.getMainLooper()).idle()
         Thread.sleep(1)
     }
@@ -607,7 +618,10 @@ internal class Walk(val random: Random) {
             eventuallyEqual("the yellow sentence", { state.currentSentenceId }, { ui().currentSentenceId })
             eventuallyEqual("what the pill says", { state.isPlaying }, { ui().player?.isPlaying })
         } else {
-            left[id]?.let { place -> eventuallyEqual("where $id is shown", { near(id, place) }, { near(id, ui().startAt?.sentenceId) }) }
+            left[id]?.let { place ->
+                val places = (readInOneTurn[id]?.sentences.orEmpty() + place).mapTo(mutableSetOf()) { near(id, it) }
+                eventually("$id is shown where it was left, at one of $places") { near(id, ui().startAt?.sentenceId) in places }
+            }
         }
         eventually("no spinner") { !ui().playsWhenLoaded }
     }
