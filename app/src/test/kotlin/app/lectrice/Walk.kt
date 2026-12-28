@@ -445,6 +445,8 @@ internal class Walk(val random: Random) {
     /** In the library, or on the page about storage. */
     fun remove(id: String) = expected.remove(id) {
         if (isPossible(Needs.Library)) {
+            // A book that was just added is in the list a moment later.
+            eventually("$id in the list") { library.uiState.value.run { recent.any { it.documentId == id } || continueCard?.documentId == id } }
             library.askRemove(id)
             eventually("the question") { library.uiState.value.removeConfirm != null }
             library.confirmRemove(deleteExports = false)
