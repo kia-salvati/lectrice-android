@@ -229,7 +229,7 @@ class AndroidAudiobookRepository(private val context: Context, private val core:
     private fun keepPermission(uri: String): Boolean {
         val parsed = Uri.parse(uri)
         if (parsed.scheme != ContentResolver.SCHEME_CONTENT) return true
-        return suspendRunCatching { context.contentResolver.takePersistableUriPermission(parsed, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        return runCatching { context.contentResolver.takePersistableUriPermission(parsed, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             .onFailure { Log.i(SCOPE, "no persistable permission, copying the file into app storage") }
             .isSuccess
     }
@@ -276,10 +276,10 @@ class AndroidAudiobookRepository(private val context: Context, private val core:
     }
 
     private fun releasePermission(uri: String) {
-        suspendRunCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(uri), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        runCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(uri), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
     }
 
-    private fun readLinks(): Map<String, AudiobookLink> = suspendRunCatching {
+    private fun readLinks(): Map<String, AudiobookLink> = runCatching {
         if (!linksFile.isFile) return emptyMap()
         val array = JSONArray(linksFile.readText())
         (0 until array.length()).map { linkFrom(array.getJSONObject(it)) }.associateBy { it.documentId }
