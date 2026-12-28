@@ -4,7 +4,7 @@ plugins {
 }
 
 /** The invented books, speech and settings. The app's own tests use them, too. */
-android { sourceSets.named("test") { kotlin.directories += "src/sharedTest/kotlin" } }
+extensions.configure<com.android.build.api.dsl.LibraryExtension> { sourceSets.named("test") { kotlin.directories += "src/sharedTest/kotlin" } }
 
 dependencies {
     implementation(project(":core:model"))
