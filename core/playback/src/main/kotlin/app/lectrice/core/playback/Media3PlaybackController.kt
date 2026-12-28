@@ -579,8 +579,8 @@ class Media3PlaybackController(
         if (player.playbackState == Player.STATE_IDLE) player.prepare()
         settings.update { it.copy(lastPlayedDocumentId = document?.id) }
         wasPlayed = true
-        // Who looks at another book listens to this one from now on.
-        if (opening?.isOnlyLook == true) withdraw()
+        // Who looks at another book listens to this one from now on. Who goes back to a paused one wants to hear it.
+        opening?.let { if (it.isOnlyLook) withdraw() else it.plays = true }
         return true
     }
 
