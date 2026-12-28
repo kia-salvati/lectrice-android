@@ -44,6 +44,7 @@ interface SettingsPlatform {
 }
 
 interface SettingsNavigation {
+    fun openWords()
     fun openModelPage()
     fun openStorage()
     fun openLicenses()
@@ -103,6 +104,8 @@ class SettingsViewModel(
 
     override fun setReadSkipped(readSkipped: Boolean) = settings.update { it.copy(readAloud = it.readAloud.copy(skippedBlocks = readSkipped)) }
     override fun setReadFootnotes(readFootnotes: Boolean) = settings.update { it.copy(readAloud = it.readAloud.copy(footnotes = readFootnotes)) }
+
+    override fun openWords() = navigation.openWords()
 
     override fun setReadAhead(minutes: ReadAheadMinutes) = settings.update { it.copy(readAhead = minutes) }
 

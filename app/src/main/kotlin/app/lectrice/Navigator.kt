@@ -17,6 +17,9 @@ sealed interface Screen {
 
     data object Settings : Screen
 
+    /** What is written in a book, and how it is read. */
+    data object Words : Screen
+
     /** S1 → S2 → S3/S4 (file 01). */
     data object Welcome : Screen
 

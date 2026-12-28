@@ -19,6 +19,7 @@ import app.lectrice.core.model.PlaybackState
 import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.feature.library.LibrarySnackbar
 import app.lectrice.feature.reader.ReaderWish
+import app.lectrice.feature.settings.LectriceWordsState
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -44,6 +45,8 @@ class BottomRoomTest {
         Page("library-message", Screen.Library) { library = library.copy(snackbar = LibrarySnackbar.Removed(listOf("Invented Book 3"))) },
         Page("reader", Screen.Reader("b")),
         Page("settings", Screen.Settings),
+        Page("words", Screen.Words),
+        Page("words-failed", Screen.Words) { words = LectriceWordsState(hasFailed = true) },
         Page("storage", Screen.Storage()),
         Page("storage-message", Screen.Storage()) { storage = storage.copy(message = "The audio cache is empty now.") },
         Page("licences", Screen.Licenses),

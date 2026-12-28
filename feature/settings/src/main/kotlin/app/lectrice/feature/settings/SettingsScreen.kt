@@ -89,6 +89,7 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, onBack: () 
             SwitchRow(stringResource(R.string.settings_step_back), settings.stepBack, actions::setStepBack, subtitle = stringResource(R.string.settings_step_back_sub))
             SwitchRow(stringResource(R.string.settings_read_code), settings.readAloud.skippedBlocks, actions::setReadSkipped)
             SwitchRow(stringResource(R.string.settings_read_footnotes), settings.readAloud.footnotes, actions::setReadFootnotes)
+            ListRow(stringResource(R.string.words_lectrice), subtitle = stringResource(R.string.settings_words_sub), onClick = actions::openWords, trailing = { ChevronRight() })
             ListRow(
                 stringResource(R.string.settings_read_ahead),
                 subtitle = stringResource(R.string.settings_read_ahead_value, settings.readAhead.minutes),

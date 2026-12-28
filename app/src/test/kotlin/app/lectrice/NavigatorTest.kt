@@ -146,7 +146,7 @@ class NavigatorTest {
     @Test
     fun `whatever is pressed, there is one reader at most, and the book that was opened last is on top`() {
         val random = Random(6)
-        val pages = listOf(Screen.Settings, Screen.ModelPage, Screen.Storage(), Screen.Storage(1_234), Screen.Licenses, Screen.ComputerHelper, Screen.ChooseModel)
+        val pages = listOf(Screen.Settings, Screen.Words, Screen.ModelPage, Screen.Storage(), Screen.Storage(1_234), Screen.Licenses, Screen.ComputerHelper, Screen.ChooseModel)
         repeat(200) {
             val navigator = Navigator(listOf(Screen.Library))
             repeat(50) {

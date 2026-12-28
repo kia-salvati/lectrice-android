@@ -71,6 +71,8 @@ import app.lectrice.feature.settings.StorageNavigation
 import app.lectrice.feature.settings.StorageScreen
 import app.lectrice.feature.settings.StorageViewModel
 import app.lectrice.feature.settings.WelcomeScreen
+import app.lectrice.feature.settings.WordsScreen
+import app.lectrice.feature.settings.WordsViewModel
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -226,6 +228,7 @@ private fun AppScreens(screens: OpenScreens, container: AppContainer) {
             Screen.Library -> LibraryRoute(navigator, container)
             is Screen.Reader -> ReaderRoute(screen, screens, container, isPlayerBelow)
             Screen.Settings -> SettingsRoute(navigator, container)
+            Screen.Words -> WordsRoute(navigator, container)
             Screen.Welcome -> WelcomeScreen(onGetVoice = { navigator.push(Screen.ChooseModel) }, onNotNow = {
                 container.settings.update { it.copy(firstRunDone = true) }
                 navigator.resetTo(Screen.Library)
@@ -359,6 +362,7 @@ private fun ExportPageOf(document: Document, navigator: Navigator, container: Ap
 private fun SettingsRoute(navigator: Navigator, container: AppContainer) {
     val navigation = remember(navigator) {
         object : SettingsNavigation {
+            override fun openWords() = navigator.push(Screen.Words)
             override fun openModelPage() = navigator.push(Screen.ModelPage)
             override fun openStorage() = navigator.push(Screen.Storage())
             override fun openLicenses() = navigator.push(Screen.Licenses)
@@ -392,6 +396,13 @@ private fun SettingsRoute(navigator: Navigator, container: AppContainer) {
             onSaveOlder = { saveOlderBackup.launch("Lectrice older backup.json") },
         ),
     )
+}
+
+@Composable
+private fun WordsRoute(navigator: Navigator, container: AppContainer) {
+    val viewModel: WordsViewModel = viewModel { WordsViewModel(container.words) }
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    WordsScreen(state, viewModel, onBack = { navigator.pop() })
 }
 
 @Composable

@@ -24,13 +24,19 @@ class FakeCorrections : CorrectionRepository {
         return entries
     }
 
-    override suspend fun switch(id: String, isOn: Boolean): Correction {
+    /** What was asked for, also if it failed. */
+    val asked = mutableListOf<Pair<String, Boolean>>()
+
+    /** Another number also after one that failed, as the real one. */
+    override suspend fun switch(id: String, isOn: Boolean): Correction = try {
+        asked += id to isOn
         answers?.await()
         failure?.let { throw LectriceError(it) }
         val switched = entries.firstOrNull { it.id == id }?.copy(isOn = isOn) ?: throw LectriceError(ErrorName.CorrectionNotFound)
         entries = entries.map { if (it.id == id) switched else it }
+        switched
+    } finally {
         changes.update { it + 1 }
-        return switched
     }
 
     override fun onRestored() = changes.update { it + 1 }

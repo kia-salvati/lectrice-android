@@ -59,6 +59,7 @@ import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.suspendRunCatching
 import app.lectrice.core.playback.ReadAheadGovernor
 import app.lectrice.feature.settings.BackupWork
+import app.lectrice.feature.settings.LectriceWords
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -88,6 +89,7 @@ class AppContainer(context: Context, debug: Boolean) {
     val bookSearch: BookSearch = coreBook
     val pages: PageRepository = coreBook
     val corrections: CorrectionRepository = CoreCorrectionRepository(core)
+    val words by lazy { LectriceWords(corrections, mainScope) }
     val models = ModelStore(appContext.filesDir)
     val engine = EngineHost(RustEngine(core), models, EngineFactory(models), settings, scope) { availableMemory(appContext) }
     val positions = PositionSaver(library, scope)

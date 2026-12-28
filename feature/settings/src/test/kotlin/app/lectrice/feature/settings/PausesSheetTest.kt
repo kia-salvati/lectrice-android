@@ -164,7 +164,17 @@ class PausesSheetTest {
         }
     }
 
-    /** With the largest letters some of it has to be scrolled to. */
+    @Test
+    @Config(qualifiers = "w640dp-h360dp-land-xhdpi")
+    fun `on its side, with the largest letters, all of it can be scrolled to`() {
+        fontScale = 2f
+        show()
+        for (style in PauseStyle.entries) speaker("Hear ${style.name}").performScrollTo().assertIsDisplayed()
+        compose.picture("pauses-land-200")
+        choice("Long").performClick()
+        assertEquals(PauseStyle.Long, settings.settings.value.pauses)
+    }
+
     @Test
     fun `nothing is cut off, and all can be pressed`() {
         show()

@@ -37,6 +37,6 @@ object ScreenCodec {
     }
 
     private val simple: Map<String, Screen> = listOf(
-        Screen.Library, Screen.Settings, Screen.Welcome, Screen.ChooseModel, Screen.Download, Screen.ModelPage, Screen.Licenses, Screen.ComputerHelper,
+        Screen.Library, Screen.Settings, Screen.Words, Screen.Welcome, Screen.ChooseModel, Screen.Download, Screen.ModelPage, Screen.Licenses, Screen.ComputerHelper,
     ).associateBy { it.toString() }
 }

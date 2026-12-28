@@ -79,7 +79,7 @@ class AppFrameTest {
 
     private fun press(words: String) = compose.onNode((hasContentDescription(words, substring = true) or hasText(words)) and hasClickAction() and hasAnyAncestor(group)).performSemanticsAction(SemanticsActions.OnClick).also { compose.waitForIdle() }
 
-    private val everyScreen = listOf(Screen.Library, Screen.Reader("b"), Screen.Settings, Screen.ChooseModel, Screen.Download, Screen.ModelPage, Screen.Storage(), Screen.Export("b"), Screen.Licenses, Screen.ComputerHelper)
+    private val everyScreen = listOf(Screen.Library, Screen.Reader("b"), Screen.Settings, Screen.Words, Screen.ChooseModel, Screen.Download, Screen.ModelPage, Screen.Storage(), Screen.Export("b"), Screen.Licenses, Screen.ComputerHelper)
 
     private fun show(screen: Screen) = then {
         navigator.resetTo(Screen.Library)

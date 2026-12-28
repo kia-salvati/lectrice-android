@@ -38,6 +38,7 @@ interface SettingsActions : PageLookActions {
     fun setStepBack(on: Boolean)
     fun setReadSkipped(readSkipped: Boolean)
     fun setReadFootnotes(readFootnotes: Boolean)
+    fun openWords()
     fun setReadAhead(minutes: ReadAheadMinutes)
     fun setSentenceOnLockScreen(on: Boolean)
     fun setListenOverLockScreen(on: Boolean)
