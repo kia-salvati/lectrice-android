@@ -7,12 +7,26 @@ minor version can change saved data. The cleaning of PDFs is made in the shared 
 ## [Unreleased]
 
 ### Added
+- **The reading goes on wherever you go in the app.** Opening another book or adding a PDF no longer stops it. It stops when you stop it, when the sleep timer ends, and at the end of the book.
+- **A small player on every other screen,** with previous, play and next. A press on the book's name leads back to the sentence that is read.
+- **Look into another book while you listen.** It opens where you left it. "Listen to …" with its title, or a press on a sentence there, goes over to it, and for ten seconds "Go back" leads to the book before.
+- **A PDF that you open from another app is shown at once,** and your book is read on. When you add a PDF in Lectrice while you listen, a message says that it is there, with "Open".
+- **An audiobook of any book:** hold the book in the library and choose "Export audiobook". You can listen to another one meanwhile.
+- While you write a note in another book, the reading waits, too, and then goes on.
 - **The page** (⋯ → The page, and Settings → Reading): three ready pages (Usual, Airy, Clear letters), or one thing at a time: letters (also Atkinson Hyperlegible and OpenDyslexic), lines, spacing and width. A change shows at once, and
   the line you read stays where it is.
 - **Seven papers:** cream and two with strong contrast came to system, light, dark and black.
 - **Two larger text sizes,** and two fingers on the text change the size.
 - The paragraphs that aren't read can be paler. Off at first.
 - **Keep the screen on** while it reads and the page follows. Off at first; a pause, a call or scrolling away ends it.
+
+### Changed
+- **Another voice model no longer stops the reading.** The sentence you hear ends in the old voice, and after a moment the next one comes in the new one. If the new model can't be loaded, Lectrice goes on with the one before and says so.
+- The book you listen to is the first one in the library, with moving bars. The card "Continue listening" is there as long as you haven't listened since the app was started.
+- The sleep timer goes on when you go over to another book. If it was set to the end of the chapter and the new book has no chapters, it goes off, and a message says so.
+- A place that you found in the text is only shown. The voice stays where it is until you press a sentence.
+- What Lectrice has to say about the reading is seen on every screen, not only in the book.
+- When Android has ended the app in the background, the book you listened to is back, paused, also if you had left it for another screen.
 
 ### Fixed
 - On a phone on its side and on a tablet, the lines ran over the whole width. They are 640 dp long at most now, in the middle.
@@ -21,16 +35,30 @@ minor version can change saved data. The cleaning of PDFs is made in the shared 
 - Adding a large PDF goes on when you swipe the app away. A notification says so, without the file's name, and another one if the PDF couldn't be added.
 - When you open one book right after another, the last one is always the one that is played.
 - Importing a voice from a file no longer takes the buttons away from another voice whose download is paused.
-- The file of an audiobook is closed when you open another book or go back to the phone's own voice.
+- The file of an audiobook is closed when you listen to another book or go back to the phone's own voice.
+- An audiobook file that you linked with version 0.1.0 is heard at the right sentences again. After its book had been cleaned again, voice and text could be some sentences apart.
 - When the phone's sound output doesn't work, the reading stops and says so. It left out one sentence after another.
 - A sentence that can't be read is asked for twice, not eight times, so the silence before the next one is shorter. If it is the last one before the sleep timer, the timer stops there.
-- "Try again" on the banner starts the reading again. It only loaded the voice.
+- "Try again" on the banner starts the reading again. It only loaded the voice. The banner also says when three sentences in a row couldn't be read, or when there is no sound output. It said that the voice couldn't start.
 - When the voice has stopped, the buttons in the Listen view and in the player's sheet still work.
 - When the voice stops while the Listen view is open, the view says why, with "Try again". The reason stood only in the text under it.
 - "Try again" on a book that couldn't be opened tries again. It led back to the library.
-- A book that you remove in Settings → Storage no longer takes the "Undo" of a book with it that you removed in the library just before. The question there says that it can't be undone, and that an export of the book ends.
+- A book that you remove in Settings → Storage no longer takes the "Undo" of a book with it that you removed in the library just before. The question there says that it can't be undone, that the voice stops if it reads this book, and that an export of it ends.
+- A book that you remove on the storage page that Android's settings open is gone from the library, too. It stood there until the list was read again, and couldn't be opened.
 - While the reading is paused, a sentence that can't be made no longer moves your place in the book.
-- With OpenDyslexic the lines were further apart than meant.
+- If you press pause or go to another place while another voice model is loading, that holds. The reading began again at the sentence from before.
+- Another voice model that you choose in the middle of a sentence is loaded only when the old one has ended it. For a moment both were in memory, and Android could close the app.
+- Downloading or importing a second voice model no longer interrupts the reading or an export.
+- After a change of the voice model, the cards of the models and the time that an export takes no longer go by the speed of the old one.
+- A book no longer shows its beginning for a moment when it opens, nor another place when you turn the phone.
+- When you come back to a book from another screen, the page stands where you had scrolled to. After a jump it went to the sentence that is read.
+- When the PDF of an open book is added again and gives a new text, the page shows it at your place. It kept the old text.
+- After a PDF had opened over another book, the buttons of the page did nothing once you had gone back.
+- An unforeseen error while a PDF is added is told like any other. It closed the app.
+
+### Known limits
+- On phones of about the class of a Galaxy S10+ it is silent for some seconds after "Listen to …" and after a change of the voice model, while the first sentence is made.
+- No reader with weak eyes or dyslexia has tried the new letters, spacing and papers yet. We don't claim that a letter helps against dyslexia.
 
 ## [0.2.1] - 2026-12-25
 
