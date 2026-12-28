@@ -47,6 +47,7 @@ import app.lectrice.core.model.VoiceState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -510,6 +511,12 @@ class LibraryViewModelTest {
         player.value = played(BOOK, PlaybackStatus.Finished, sentenceId = 9)
         advanceUntilIdle()
         assertEquals(BookProgress.Finished to null, model.said(BOOK))
+        player.value = played(BOOK, PlaybackStatus.CatchingUp, sentenceId = 9)
+        advanceUntilIdle()
+        assertEquals("its bars stand still, and it goes on by itself", started(100) to InPlayer.Silent, model.row(BOOK).run { progress to inPlayer })
+        player.value = played(BOOK, PlaybackStatus.Finished, sentenceId = 9)
+        advanceUntilIdle()
+        assertEquals("the last sentence couldn't be read", BookProgress.Finished to InPlayer.Silent, model.row(BOOK).run { progress to inPlayer })
         player.value = played(BOOK, sentenceId = 0)
         advanceUntilIdle()
         assertEquals("begun again", started(10) to "10 min left", model.said(BOOK))
@@ -1035,6 +1042,8 @@ private class FakeLibrary : LibraryRepository by unused() {
     }
     override suspend fun overview(documentId: String): DocumentOverview {
         overviews += documentId
+        // Whoever asks without an end would never let a test end.
+        if (overviews.size > 50) awaitCancellation()
         counting?.await()
         if (documentId in overviewFails) throw LectriceError(ErrorName.DocumentNotFound)
         kept += documentId

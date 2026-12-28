@@ -216,7 +216,7 @@ class LibraryViewModel(
     private fun PlaybackState.heard(): Heard? {
         val id = documentId?.takeIf { wasPlayed } ?: return null
         val mark = if (SmallPlayerWords.of(this) == SmallPlayerWords.Plays) InPlayer.Sounds else InPlayer.Silent
-        return Heard(id, currentSentenceId, mark, isPlaying, hasEnded = status == PlaybackStatus.Finished)
+        return Heard(id, currentSentenceId, mark, isPlaying)
     }
 
     /** After a restart: the small player will be there in a moment, so a card would only be seen to go. */
@@ -572,7 +572,7 @@ class LibraryViewModel(
     }
 
     /** What the list shows of the book in the small player. */
-    private data class Heard(val documentId: String, val sentenceId: Int?, val mark: InPlayer, val isPlaying: Boolean, val hasEnded: Boolean)
+    private data class Heard(val documentId: String, val sentenceId: Int?, val mark: InPlayer, val isPlaying: Boolean)
 
     /** What the core is to read a whole book for. */
     private sealed interface Wish

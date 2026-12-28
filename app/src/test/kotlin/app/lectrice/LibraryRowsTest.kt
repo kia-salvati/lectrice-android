@@ -17,6 +17,9 @@ import app.lectrice.core.model.Paper
 import app.lectrice.core.model.PlaybackState
 import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.RoughTime
+import app.lectrice.core.model.StatusPart
+import app.lectrice.feature.library.CardPlayLabel
+import app.lectrice.feature.library.ContinueCard
 import app.lectrice.feature.library.InPlayer
 import app.lectrice.feature.library.LibraryUiState
 import app.lectrice.feature.library.RecentRow
@@ -48,6 +51,11 @@ class LibraryRowsTest {
         row("read", "Quiet Gardens", BookProgress.Finished, null, "48 pages", "opened last week"),
         row("nearly", "Kites", BookProgress.Started(99), 20.0, "1 page", "opened yesterday"),
         row("older", "Winter Bread", BookProgress.Started(7), null, "230 pages", "opened 3 weeks ago"),
+    )
+
+    private val card = ContinueCard(
+        "card", "The Lighthouse Keeper’s Garden", BookProgress.Started(49), listOf(StatusPart("Ch. 7"), StatusPart("Salt and Roses", shrinks = true), StatusPart("p. 265")), "4 h 12 min left",
+        CardPlayLabel.FromPage("The Lighthouse Keeper’s Garden", "265"),
     )
 
     private fun open(size: String) {
@@ -187,7 +195,9 @@ class LibraryRowsTest {
                 val ended = row("begun", "Harbour Notes", BookProgress.Finished, null, "589 pages", "opened 2 hours ago", InPlayer.Silent)
                 then { app.player.state.value = heard.copy(status = PlaybackStatus.Finished); app.library = app.library.copy(recent = listOf(ended) + rows.drop(1)) }
                 compose.onRoot().picture("$name-heard-ended")
-                then { app.player.state.value = PlaybackState(); app.library = app.library.copy(recent = rows) }
+                then { app.player.state.value = PlaybackState(); app.library = app.library.copy(recent = rows, continueCard = card) }
+                compose.onRoot().picture("$name-card")
+                then { app.library = app.library.copy(continueCard = null) }
                 compose.scrollToEnd()
                 compose.onRoot().picture("$name-end")
                 compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -20_000f) }
