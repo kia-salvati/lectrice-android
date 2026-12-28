@@ -55,7 +55,7 @@ internal class BooksChangeTest : PlayerTest() {
         assertEquals(PlaybackState(speed = state.speed, voiceId = state.voiceId), state)
         assertEquals("the lock screen", 0 to null, player.mediaItemCount to player.mediaMetadata.title)
         assertFalse(player.playWhenReady)
-        assertTrue("its file is let go", slicers.single().isEnded)
+        until("the end of its file") { slicers.single().isEnded }
         assertEquals(written, library.saved.size)
     }
 
@@ -655,7 +655,7 @@ internal class BooksChangeTest : PlayerTest() {
         wasPlayedLast("a")
         val order = slow("a")
         val answers = List(2) { bringBack().also { settle() } }
-        assertEquals(OnItsWay("a", plays = false), state.onItsWay)
+        assertEquals(OnItsWay("a", plays = false, isBroughtBack = true), state.onItsWay)
         order.complete(Unit)
         until("answers") { answers.all { it.isCompleted } }
         assertEquals(listOf(true, true), runBlocking { answers.map { it.await() } })

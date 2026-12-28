@@ -36,9 +36,6 @@ class LectriceType {
     val sectionHeader = style(14, 20, FontWeight.SemiBold)
 
     val reading = style(19, 32, family = FontFamily.Serif)
-    val readingH1 = style(26, 34, FontWeight.SemiBold, FontFamily.Serif)
-    val readingH2 = style(22, 30, FontWeight.SemiBold, FontFamily.Serif)
-    val readingH3 = style(19, 28, FontWeight.Bold, FontFamily.Serif)
     val sample = style(17, 26, family = FontFamily.Serif, italic = true)
     val welcomeTitle = style(32, 40, FontWeight.SemiBold, FontFamily.Serif)
     val code = style(14, 20, family = FontFamily.Monospace)

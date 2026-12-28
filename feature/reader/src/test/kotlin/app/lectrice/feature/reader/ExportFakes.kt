@@ -186,7 +186,6 @@ internal class FakeAudiobooks : AudiobookRepository {
         if (uri in gone) throw LectriceError(ErrorName.FileUnreadable) else AudiobookLink(documentId, uri, kind, AudiobookMode.Sentences, remapped = false, matchedPercent = 100, fileSpeedPercent = 100, durationMs = 1, voiceId = null, displayName = "e1.m4b", sizeBytes = 1, lastModified = 0, linkedAt = 0)
     override suspend fun import(uri: String, fromAnotherApp: Boolean): AudiobookImport = AudiobookImport.Foreign
     override suspend fun unlink(documentId: String) = Unit
-    override suspend fun timeline(documentId: String): AudiobookTimeline? = null
+    override suspend fun timeline(documentId: String, cleanerVersion: Int): AudiobookTimeline? = null
     override suspend fun canRead(uri: String) = uri !in gone
-    override fun fileMissing(documentId: String) = false
 }

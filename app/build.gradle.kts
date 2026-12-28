@@ -111,6 +111,9 @@ android {
     }
 
     testOptions { unitTests.isReturnDefaultValues = true }
+
+    /** The player's stand-ins for the core, for the tests that let the real player run in the app. */
+    sourceSets.named("test") { kotlin.directories += "../core/playback/src/sharedTest/kotlin" }
 }
 
 dependencies {

@@ -2,8 +2,6 @@ package app.lectrice.core.playback
 
 import android.app.Application
 import android.content.ComponentName
-import android.content.Intent
-import android.media.AudioManager
 import android.os.Looper
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -23,6 +21,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -75,7 +75,10 @@ internal abstract class PlayerTest {
         }
     }
 
+    /** Whatever was asked for has had its time. Each turn waits for those who work elsewhere, so it takes longer on a busy computer. */
     protected fun settle() = repeat(SETTLE_TURNS) {
+        shadowOf(controller.player.playbackLooper).idle()
+        runBlocking { for (elsewhere in listOf(Dispatchers.Default, Dispatchers.IO)) withContext(elsewhere) {} }
         shadowOf(Looper.getMainLooper()).idle()
         Thread.sleep(5)
     }
@@ -135,31 +138,23 @@ internal abstract class PlayerTest {
         })
     }
 
-    private val sound = shadowOf(context.getSystemService(AudioManager::class.java))
+    private val sound = PhoneSound(context)
 
-    /** Tells the player, which has the sound, what becomes of it. */
-    private fun tellAboutSound(change: Int) {
-        until("sound") { sound.lastAudioFocusRequest != null }
-        sound.lastAudioFocusRequest.listener.onAudioFocusChange(change)
-        settle()
+    private fun <T> withSound(change: () -> T): T {
+        until("sound") { sound.isWanted }
+        return change().also { settle() }
     }
 
-    /** A call begins while a book plays; what is given back ends it. Asked for the sound meanwhile, Android answers "later", which the player takes for a yes. */
+    /** A call begins while a book plays; what is given back ends it. */
     protected fun beginCall(): () -> Unit {
-        tellAboutSound(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
-        val request = sound.lastAudioFocusRequest
-        sound.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_DELAYED)
-        return {
-            request.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
-            settle()
-        }
+        val end = withSound(sound::beginCall)
+        return { withSound(end) }
     }
 
-    /** Another app has it for good. */
-    protected fun loseSound() = tellAboutSound(AudioManager.AUDIOFOCUS_LOSS)
+    protected fun loseSound() = withSound(sound::lose)
 
     protected fun pullOutHeadset() {
-        context.sendBroadcast(Intent(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+        sound.pullOutHeadset()
         settle()
     }
 

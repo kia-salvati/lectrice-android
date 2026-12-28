@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -155,7 +156,8 @@ class BackupWork(
             } catch (error: BackupNotSaved) {
                 BackupStep.NotSaved(error.name, error.file, error.isMade)
             } catch (error: LectriceError) {
-                BackupStep.Failed(task, error.name)
+                // Another app can answer a cancelled question with an error.
+                if (isActive) BackupStep.Failed(task, error.name) else BackupStep.Idle
             }
             // Also after a cancelled save.
             withContext(NonCancellable) { refreshOlder() }

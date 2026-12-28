@@ -149,12 +149,12 @@ class MainActivity : ComponentActivity() {
         val uri: Uri = when (intent?.action) {
             Intent.ACTION_VIEW -> intent.data
             // The two-argument getParcelableExtra exists from Android 13 only; minSdk is 29.
-            Intent.ACTION_SEND -> suspendRunCatching { IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) }.getOrNull()
+            Intent.ACTION_SEND -> runCatching { IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) }.getOrNull()
             else -> null
         } ?: return
         val action = intent?.action
         val declaredType = intent?.type
-        val senderName = suspendRunCatching { intent?.getStringExtra(Intent.EXTRA_TITLE) }.getOrNull()
+        val senderName = runCatching { intent?.getStringExtra(Intent.EXTRA_TITLE) }.getOrNull()
         // Nothing of this Activity: another one can be here before the sender has answered.
         val files = applicationContext.contentResolver
         val ownPackage = packageName
@@ -398,13 +398,11 @@ private fun SettingsRoute(navigator: Navigator, container: AppContainer) {
 private fun ModelRoute(screen: Screen, navigator: Navigator, container: AppContainer) {
     val navigation = remember(navigator) {
         object : ModelSetupNavigation {
-            override fun toLibrary() = navigator.resetTo(Screen.Library)
             override fun toDownload() = navigator.replaceTop(Screen.Download)
             /** The model page shows the new model itself; the first-run screens go on to "The voice is ready". */
             override fun imported() {
                 if (navigator.top == Screen.ChooseModel) navigator.replaceTop(Screen.Download)
             }
-            override fun pickPdf() = navigator.resetTo(Screen.Library)
         }
     }
     val viewModel: ModelSetupViewModel = viewModel(key = "models") { ModelSetupViewModel(container.voiceModels, container.settings, container.voiceSamples, navigation) }

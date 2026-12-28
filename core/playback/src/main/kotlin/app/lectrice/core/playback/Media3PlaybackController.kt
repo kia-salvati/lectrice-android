@@ -56,11 +56,10 @@ import app.lectrice.core.model.VoiceStop
 import app.lectrice.core.model.Voices
 import app.lectrice.core.model.suspendRunCatching
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -96,7 +95,7 @@ class Media3PlaybackController(
     audiobooks: AudiobookRepository,
     /** A new one for each audiobook that is played. */
     slicers: () -> SliceReader = { AudiobookSlicer(context) },
-    speech: SentenceSpeech = CoreSentenceSpeech(core),
+    private val speech: SentenceSpeech = CoreSentenceSpeech(core),
 ) : PlaybackController, WaitingBook {
     private val main = Handler(Looper.getMainLooper())
     private val loader = BookLoader(library, voices, settings, audiobooks, slicers)
@@ -288,7 +287,6 @@ class Media3PlaybackController(
         val text = textOrNull(document) ?: return
         val place = positions.newest(text)
         val loaded = load(text)
-        endIfReplaced()
         if (next.isTextOld) {
             next.isTextOld = false
             return bringIn(next) { loader.text(next.documentId) }
@@ -379,7 +377,6 @@ class Media3PlaybackController(
         }
         val loaded = text?.let { load(it) }
         if (loaded != null) suspendRunCatching { core.call("stop_read_ahead") { it.stopReadAhead(heard.id) } }
-        endIfReplaced()
         if (loaded == null) {
             // After an error the player has stopped. What is there may be readable after this sentence, and else the reading stops with a word about it.
             if (player.playWhenReady) player.prepare()
@@ -398,9 +395,6 @@ class Media3PlaybackController(
     }
 
     private fun here(): BookPlace? = mutable.value.currentSentenceId?.let { BookPlace(it, memory.heardAtMs) }
-
-    /** A call that fails just when it is cancelled tells only its error. Without this, what was replaced or withdrawn would go on after it. */
-    private suspend fun endIfReplaced() = currentCoroutineContext().ensureActive()
 
     /** Null: it can't be read. */
     private suspend fun textOrNull(read: suspend () -> Document): Document? = suspendRunCatching { read() }.getOrElse { error ->
@@ -825,8 +819,11 @@ class Media3PlaybackController(
      */
     fun modelChanged() = onMain {
         scope.launch(Dispatchers.Main) {
-            // First of all: a sentence that is asked for in between has the new model loaded, and that would be done again.
-            engine.modelChanged()
+            // Not waited for: a sentence that was asked for just now can be having the new model loaded, which takes seconds. Meanwhile the next ones
+            // would come in the old voice.
+            launch(start = CoroutineStart.UNDISPATCHED) { engine.modelChosen() }
+            // It was measured with the old one.
+            mutable.update { it.copy(rtf = null) }
             suspendRunCatching { core.call("stop_all_read_ahead") { it.stopAllReadAhead() } }
             useVoice(usableVoice(loader.availableVoices()))
             useNewModel()
@@ -962,14 +959,22 @@ class Media3PlaybackController(
             publish()
         }
 
+        /** Another app has the sound for good, up to the next Play. The player tells it again after every pause, and only the first time is news. */
+        private var isSoundLost = false
+
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (playWhenReady) isSoundLost = false
             if (!playWhenReady) {
                 memory.onSound(false)
                 saveNow()
                 when (reason) {
                     Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM -> sleepStopped()
-                    // Another app has the sound now, or the headset was pulled out. It is told in a pause, too.
-                    Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> onPausePressed()
+                    // Both are told in a pause, too.
+                    Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> if (!isSoundLost) {
+                        isSoundLost = true
+                        onPausePressed()
+                    }
+                    Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> onPausePressed()
                 }
             }
             publish()
@@ -1121,7 +1126,7 @@ class Media3PlaybackController(
             pageLabel = state.currentSentenceId?.let { order?.sentence(it) }?.let { Pages.printedLabel(pageLabels, it.pageIndex) },
             wasPlayed = wasPlayed,
             isWaiting = waits.isAny,
-            onItsWay = opening?.let { OnItsWay(it.documentId, it.plays) },
+            onItsWay = opening?.let { OnItsWay(it.documentId, it.plays, it.isBroughtBack) },
         )
     }
 
@@ -1137,11 +1142,11 @@ class Media3PlaybackController(
         engineHeld = true
         engine.acquire()
         statsJob?.cancel()
-        statsJob = scope.launch {
+        statsJob = scope.launch(Dispatchers.Main) {
             while (true) {
                 delay(STATS_INTERVAL_MS)
-                val stats = suspendRunCatching { core.call("speech_stats") { it.speechStats() } }.getOrNull()
-                mutable.update { it.copy(rtf = stats?.rtfMedian) }
+                val pace = speech.pace()
+                mutable.update { it.copy(rtf = pace) }
             }
         }
     }

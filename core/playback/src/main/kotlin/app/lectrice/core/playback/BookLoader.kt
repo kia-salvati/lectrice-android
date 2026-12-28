@@ -43,7 +43,7 @@ internal class BookLoader(
     suspend fun load(document: Document): LoadedBook = withContext(Dispatchers.Default) {
         val readAloud = settings.settings.value.readAloud
         val source = settings.audioSource(document.id)
-        val timeline = if (source == AudioSource.Audiobook) audiobooks.timeline(document.id)?.takeIf { it.mode == AudiobookMode.Sentences } else null
+        val timeline = if (source == AudioSource.Audiobook) audiobooks.timeline(document.id, document.cleanerVersion)?.takeIf { it.mode == AudiobookMode.Sentences } else null
         val slices = timeline?.let { found ->
             val uri = audiobooks.links.value[document.id]?.uri ?: return@let null
             AudiobookSlices(AudiobookPlayback(document.id, uri, found.sentences.associateBy { it.sentenceId }), slicers())

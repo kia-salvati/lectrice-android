@@ -119,8 +119,11 @@ data class PlaybackState(
     val listenedToId: String? get() = documentId.takeIf { isListenedTo }
 }
 
-/** A book on its way into the player. Not [plays]: it comes only if nobody listens to another one by then. */
-data class OnItsWay(val documentId: String, val plays: Boolean)
+/**
+ * A book on its way into the player. Not [plays]: it comes only if nobody listens to another one by then. [isBroughtBack]: it is the one that was
+ * played before the app's process was ended ([PlaybackController.bringBack]).
+ */
+data class OnItsWay(val documentId: String, val plays: Boolean, val isBroughtBack: Boolean = false)
 
 /** The book that had to give way to the heard one. [pageLabel]: of the page it waits at. */
 data class BookThatWaits(val documentId: String, val title: String, val pageLabel: String)
