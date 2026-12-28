@@ -42,6 +42,9 @@ Uses the core 0.6.0.
 - **An export no longer loses its work when the voice fails.** One sentence that couldn't be read ended the export and deleted what was finished. Now that sentence is left out, and the finished audiobook says how many are missing. After three in a row, or
   when the voice has stopped altogether, the export is paused and keeps its finished parts. It goes on by itself when a voice works again; after three unreadable sentences you decide.
 - Exports that were paused because the phone was hot or the battery low go on by themselves when that is over. They waited until you opened the app. When the app is closed, Android can still make them wait for that.
+- A second audiobook that is made with another voice model no longer pushes the first one aside. They are finished one after the other, and one whose voice model is missing holds up no other.
+- When several audiobooks are made, each one is announced as soon as it is ready. Only the newest one was, at the very end.
+- An audiobook that waits for another one says so. It could say that it waits while you listen.
 - An export goes on when you press Play or change the voice model meanwhile. On some phones it could stay paused until you opened the app again.
 - Lectrice no longer closes when Android's daily limit for work in the background is used up. The exports are paused, and go on when you open the app.
 - "Export paused" goes away when the export goes on, and isn't announced again each time you open the app.
