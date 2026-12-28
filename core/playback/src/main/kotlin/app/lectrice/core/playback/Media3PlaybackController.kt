@@ -252,7 +252,7 @@ class Media3PlaybackController(
     override fun goBackToWaiting() = onMain {
         val left = gaveWay.take() ?: return@onMain
         val id = left.document.id
-        startOpening(Opening(id, Opening.Wish.GoBack, left.playsAgain)) { if (left.isTextOld) loader.text(id) else left.document }
+        startOpening(Opening(id, Opening.Wish.GoBack, left.playsAgain, isFinished = left.isFinished)) { if (left.isTextOld) loader.text(id) else left.document }
     }
 
     override fun forgetWaiting() = onMain(gaveWay::forget)
@@ -323,7 +323,7 @@ class Media3PlaybackController(
         val before = document?.takeIf { it.id != next.documentId }
         val left = if (next.takesOver) HeardBookRules.leftBehind(heard()) else null
         if (before != null && left != null) {
-            gaveWay.keep(GaveWay.Book(before, left.playsAgain, isTextOld), mutable.value.pageLabel.orEmpty())
+            gaveWay.keep(GaveWay.Book(before, left.playsAgain, finished, isTextOld), mutable.value.pageLabel.orEmpty())
         } else if (gaveWay.book.value?.documentId == next.documentId) {
             gaveWay.forget()
         }
@@ -448,6 +448,8 @@ class Media3PlaybackController(
         val own = loaded.order.startingSentenceId(place?.sentenceId)
         val pressed = next?.sentenceId?.let(loaded.order::resolvePlayable)
         val start = pressed ?: own
+        // At its last sentence a book from the library was read to its end, as the library says, too. One that is heard can be paused in it.
+        val isReadToEnd = if (isAnotherBook) next?.isFinished ?: (place != null) else finished
 
         document = opened
         order = loaded.order
@@ -477,7 +479,7 @@ class Media3PlaybackController(
         player.playbackParameters = PlaybackParameters(playerRate(speed))
         if (!readsOn) {
             params.voiceId = usableVoice(loaded.voices)
-            finished = false
+            finished = isReadToEnd && pressed == null && start != null && start == loaded.order.lastSentenceId
             startingUp = plays
         }
         val before = if (readsOn) mutable.value else PlaybackState(sleep = mutable.value.sleep)

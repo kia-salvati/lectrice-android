@@ -10,6 +10,8 @@ internal class Opening(
     var plays: Boolean,
     /** Pressed in its text; null: it goes on at its own place. */
     var sentenceId: Int? = null,
+    /** Whether it was read to its end; null: only its place can tell. */
+    val isFinished: Boolean? = null,
 ) {
     enum class Wish {
         /** Somebody opened it. */
