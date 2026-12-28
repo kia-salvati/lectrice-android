@@ -93,7 +93,8 @@ class BackgroundWorkService : Service() {
             engineBefore = engineNow
             val running = center.exports.exports.value.filter { it.status == ExportStatus.Queued || it.status == ExportStatus.Running }
             ranBefore = running.mapTo(mutableSetOf()) { it.id }
-            running.mapTo(exportsThisRun) { it.id }
+            // What was told of it is over.
+            ranBefore.filter(exportsThisRun::add).forEach { notifications.cancel(it, RESULT_NOTIFICATION_ID) }
             if (center.isDownloading) downloadedThisRun = true
             // The engine first: the core starts a prepare job only on a loaded engine (B7: SpeechEngineUnavailable).
             if (center.prepare.hasWork()) {
@@ -201,9 +202,9 @@ class BackgroundWorkService : Service() {
         startForeground(NOTIFICATION_ID, notification, type)
     }
 
-    private fun notify(notification: Notification) {
-        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
-    }
+    private val notifications get() = getSystemService(NotificationManager::class.java)
+
+    private fun notify(notification: Notification) = notifications.notify(NOTIFICATION_ID, notification)
 
     /** File 10 §3.10 and file 01 (N3, N4). Shown on the device only; never logged. */
     private fun notification(working: Boolean): Notification {
@@ -238,16 +239,14 @@ class BackgroundWorkService : Service() {
         return builder.build()
     }
 
-    /** When the work ends: "Audiobook ready" / "The voice is ready" / paused, on the results channel. */
+    /** When the work ends: "Audiobook ready" / "The voice is ready" / paused, on the results channel. Each export has its own. */
+        val latest = if (installed == null) center.exports.exports.value.firstOrNull { it.id in exportsThisRun } ?: return else null
     private fun notifyResult() {
         val center = host.workCenter
         val installed = center.download.value?.takeIf { downloadedThisRun && it.state == ModelInstallState.Installed }?.spec
         val (title, text) = when {
-            installed != null -> getString(R.string.work_voice_ready) to installed.info.title
-            else -> {
-                val latest = center.exports.exports.value.firstOrNull { it.id in exportsThisRun } ?: return
-                exportResult(resources, latest, center.exports.systemPauseCause.value[latest.id]) ?: return
-            }
+            latest != null -> exportResult(resources, latest, center.exports.systemPauseCause.value[latest.id]) ?: return
+            else -> getString(R.string.work_voice_ready) to installed?.info?.title
         }
         val notification = NotificationCompat.Builder(this, CHANNEL_RESULTS)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
@@ -257,7 +256,7 @@ class BackgroundWorkService : Service() {
             .setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(this, 0, host.launchIntent(), PendingIntent.FLAG_IMMUTABLE))
             .build()
-        getSystemService(NotificationManager::class.java).notify(RESULT_NOTIFICATION_ID, notification)
+        notifications.notify(latest?.id, RESULT_NOTIFICATION_ID, notification)
     }
 
     private fun action(action: String, exportId: String?): PendingIntent {
