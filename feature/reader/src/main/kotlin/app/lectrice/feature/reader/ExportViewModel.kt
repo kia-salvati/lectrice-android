@@ -18,7 +18,6 @@ import app.lectrice.core.model.ExportSpace
 import app.lectrice.core.model.ExportStatus
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.ModelInstallState
-import app.lectrice.core.model.PauseReason
 import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.PlaybackSpeed
@@ -33,7 +32,9 @@ import app.lectrice.core.model.VoiceModelRepository
 import app.lectrice.core.model.VoiceRepository
 import app.lectrice.core.model.VoiceSampleState
 import app.lectrice.core.model.Voices
+import app.lectrice.core.model.WhyPaused
 import app.lectrice.core.model.suspendRunCatching
+import app.lectrice.core.model.whyPaused
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -43,6 +44,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -95,7 +99,7 @@ sealed interface ExportPage {
     data class Done(val export: AudioExport, val made: String, val summary: String, val saved: Boolean, /** Deleted or moved by another app. */ val isFileGone: Boolean = false) : ExportPage
 }
 
-enum class ProgressKind { Running, WaitingOtherExport, WaitingEngine, PausedByUser, PausedTimeLimit, PausedHeat, PausedBattery, PausedNoVoice, OutOfSpaceParts, OutOfSpaceAssemble, Failed }
+enum class ProgressKind { Running, WaitingOtherExport, WaitingEngine, PausedByUser, PausedUnreadable, PausedTimeLimit, PausedHeat, PausedBattery, PausedNoVoice, OutOfSpaceParts, OutOfSpaceAssemble, Failed }
 
 data class ExportUiState(
     val page: ExportPage = ExportPage.Loading,
@@ -107,6 +111,10 @@ data class ExportUiState(
     val qualityNote: String? = null,
     val speed: PlaybackSpeed = PlaybackSpeed.X1,
     val readAloud: ReadAloud = ReadAloud(),
+    /** Those of the settings, for a new file. */
+    val pauses: PauseStyle = PauseStyle.DEFAULT,
+    /** What is chosen is a file that was begun already: it goes on with the pauses it has. */
+    val goesOnWithFile: Boolean = false,
     val footer: ExportFooter? = null,
     val rangeChoices: List<RangeChoice> = emptyList(),
     val rangeFrom: Int = 0,
@@ -217,7 +225,7 @@ class ExportViewModel(
 
     init {
         val active = models.statuses.value.firstOrNull { it.inUse }?.model?.id ?: models.statuses.value.firstOrNull()?.model?.id.orEmpty()
-        state.update { it.copy(voiceId = settings.settings.value.voiceId, modelId = active, readAloud = settings.settings.value.readAloud) }
+        state.update { it.copy(voiceId = settings.settings.value.voiceId, modelId = active, readAloud = settings.settings.value.readAloud, pauses = settings.settings.value.pauses) }
         viewModelScope.launch {
             val list = suspendRunCatching { voices.listVoices() }.getOrDefault(emptyList())
             val picked = state.value.voiceId
@@ -234,6 +242,12 @@ class ExportViewModel(
                 } else {
                     showRecord(latest, causes[latest.id])
                 }
+            }
+        }
+        viewModelScope.launch {
+            settings.settings.map { it.pauses }.distinctUntilChanged().drop(1).collect { pauses ->
+                state.update { it.copy(pauses = pauses) }
+                if (state.value.page is ExportPage.Choose || state.value.page is ExportPage.Part) recompute()
             }
         }
         viewModelScope.launch { suspendRunCatching { exports.refresh() } }
@@ -283,17 +297,21 @@ class ExportViewModel(
         if (page?.export == export) it.copy(page = page.copy(isFileGone = isGone)) else it
     }
 
-    private fun kind(export: AudioExport, cause: SystemPauseCause?): ProgressKind = when {
-        export.status == ExportStatus.Failed -> ProgressKind.Failed
-        export.isWaiting || export.pausedBy == PauseReason.EngineSwitch -> ProgressKind.WaitingEngine
-        export.status == ExportStatus.Queued && exports.exports.value.any { it.status == ExportStatus.Running && it.id != export.id } -> ProgressKind.WaitingOtherExport
-        export.status == ExportStatus.Paused && export.pausedBy == PauseReason.User -> ProgressKind.PausedByUser
-        export.status == ExportStatus.Paused && export.pausedBy == PauseReason.StorageFull -> if (export.assembling) ProgressKind.OutOfSpaceAssemble else ProgressKind.OutOfSpaceParts
-        export.status == ExportStatus.Paused && cause == SystemPauseCause.Heat -> ProgressKind.PausedHeat
-        export.status == ExportStatus.Paused && cause == SystemPauseCause.Battery -> ProgressKind.PausedBattery
-        export.status == ExportStatus.Paused && cause == SystemPauseCause.NoVoice -> ProgressKind.PausedNoVoice
-        export.status == ExportStatus.Paused -> ProgressKind.PausedTimeLimit
-        else -> ProgressKind.Running
+    private fun kind(export: AudioExport, cause: SystemPauseCause?): ProgressKind = when (export.whyPaused(cause)) {
+        WhyPaused.ByHand -> ProgressKind.PausedByUser
+        WhyPaused.Unreadable -> ProgressKind.PausedUnreadable
+        WhyPaused.StorageFull -> if (export.assembling) ProgressKind.OutOfSpaceAssemble else ProgressKind.OutOfSpaceParts
+        WhyPaused.NoVoice -> ProgressKind.PausedNoVoice
+        WhyPaused.OtherModel -> ProgressKind.WaitingEngine
+        WhyPaused.Heat -> ProgressKind.PausedHeat
+        WhyPaused.Battery -> ProgressKind.PausedBattery
+        WhyPaused.System -> ProgressKind.PausedTimeLimit
+        null -> when {
+            export.status == ExportStatus.Failed -> ProgressKind.Failed
+            export.isWaiting -> ProgressKind.WaitingEngine
+            export.status == ExportStatus.Queued && exports.exports.value.any { it.status == ExportStatus.Running && it.id != export.id } -> ProgressKind.WaitingOtherExport
+            else -> ProgressKind.Running
+        }
     }
 
     private suspend fun neededForResume(export: AudioExport, kind: ProgressKind): Pair<Long, Long> {
@@ -341,9 +359,15 @@ class ExportViewModel(
             val free = exports.freeBytes()
             val wholeFooter = footer(whole.audioMs1x, whole.cachedMs1x, current, free, label = null)
             val partFits = choices.isNotEmpty() && suggestion(choices, whole, current.speed, free) != null
-            state.update { it.copy(footer = wholeFooter.copy(canExportPart = partFits), rangeChoices = choices) }
+            state.update { it.copy(footer = wholeFooter.copy(canExportPart = partFits), rangeChoices = choices, goesOnWithFile = isBegun(current)) }
             if (current.page is ExportPage.Part) updatePartFooter()
         }
+    }
+
+    /** Of the whole book, as the core tells files apart. A newer file of the book can hide it, so its page isn't shown. */
+    private fun isBegun(chosen: ExportUiState): Boolean {
+        val engineId = models.statuses.value.firstOrNull { it.model.id == chosen.modelId }?.model?.engineId
+        return exports.exports.value.any { it.isUnfinished && it.documentId == document.id && it.range == null && it.voiceId == chosen.voiceId && it.engineId == engineId && it.speed == chosen.speed }
     }
 
     private fun footer(audioMs1x: Long, cachedMs1x: Long, current: ExportUiState, free: Long, label: String?): ExportFooter {
@@ -419,7 +443,7 @@ class ExportViewModel(
         voiceId = current.voiceId,
         modelId = current.modelId,
         readAloud = current.readAloud,
-        pauses = PauseStyle.Short,
+        pauses = current.pauses,
         speed = current.speed,
         range = range,
         rangeLabel = range?.let { rangeLabel(current.rangeFrom, current.rangeTo) },

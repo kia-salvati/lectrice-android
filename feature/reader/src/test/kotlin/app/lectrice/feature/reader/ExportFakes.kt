@@ -71,7 +71,14 @@ internal class FakeExports(private val free: Long = 10_000_000_000) : ExportRepo
     val resumed = mutableListOf<String>()
 
     override suspend fun refresh() = Unit
-    override suspend fun estimate(request: ExportRequest) = ExportEstimate(3_600_000, 3_600_000, 0, 3_600_000, emptyMap(), emptyList())
+    val estimated = mutableListOf<ExportRequest>()
+
+    /** An hour with short pauses, an hour and six minutes with natural ones. */
+    override suspend fun estimate(request: ExportRequest): ExportEstimate {
+        estimated += request
+        val ms = 3_600_000L + 360_000 * request.pauses.ordinal
+        return ExportEstimate(ms, ms, 0, ms, emptyMap(), emptyList())
+    }
     override suspend fun start(request: ExportRequest): AudioExport {
         started += request
         return export(request.documentId, ExportStatus.Running, done = 0).also { list.value = listOf(it) }

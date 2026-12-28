@@ -44,6 +44,8 @@ internal object ExportPagesForTests {
         partsDone = 20, partsTotal = 49, secondsLeft = 4_200, fileBytes = null, filePath = null, sharedUri = null, waitingForEngine = false, waitingForOtherSpeech = false,
     )
 
+    private val paused = running.copy(status = ExportStatus.Paused)
+
     private fun progress(kind: ProgressKind, export: AudioExport = running, detail: String = "Part 21 of 49 · about 1 h 10 min left", needed: Long? = null) =
         choose.copy(page = ExportPage.Progress(export, kind, "Heart · Fast · 1×", detail, needed, needed?.let { 210_000_000 }))
 
@@ -55,7 +57,11 @@ internal object ExportPagesForTests {
         "part" to choose.copy(page = ExportPage.Part, footer = fits.copy(summary = "Ch. 1–5 · about 3 h 20 min · about 95 MB")),
         "running" to progress(ProgressKind.Running),
         "paused-no-space" to progress(ProgressKind.OutOfSpaceParts, running.copy(status = ExportStatus.Paused, pausedBy = PauseReason.StorageFull), "42 %", needed = 260_000_000),
+        "paused-unreadable" to progress(ProgressKind.PausedUnreadable, paused, "42 %"),
+        "paused-no-voice" to progress(ProgressKind.PausedNoVoice, paused, "42 %"),
+        "paused-android" to progress(ProgressKind.PausedTimeLimit, paused, "42 %"),
         "ready" to done,
+        "ready-left-out" to done.copy(page = (done.page as ExportPage.Done).let { it.copy(export = it.export.copy(sentencesLeftOut = 2)) }),
         "ready-message" to done.copy(message = ExportMessage.CantFollowText),
         "gone" to done.copy(page = (done.page as ExportPage.Done).copy(isFileGone = true), isListeningFromFile = true),
     )

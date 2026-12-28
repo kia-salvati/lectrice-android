@@ -3,6 +3,7 @@ package app.lectrice.feature.reader
 import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -51,6 +52,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -92,6 +94,7 @@ import app.lectrice.core.designsystem.Text
 import app.lectrice.core.designsystem.UsesScreen
 import app.lectrice.core.designsystem.switchable
 import app.lectrice.core.model.Document
+import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.Sizes
 import kotlinx.coroutines.delay
@@ -306,6 +309,9 @@ private fun ChooseBody(state: ExportUiState, actions: ExportActions) {
         style = LectriceTheme.type.bodyS,
         color = c.fg2,
     )
+    if (!state.goesOnWithFile) {
+        Text(stringResource(R.string.export_pauses, stringResource(state.pauses.label)), Modifier.padding(top = LectriceTheme.space.xs), style = LectriceTheme.type.bodyS, color = c.fg2)
+    }
 
     ExportSwitchRow(LectriceIcons.MenuBook, stringResource(R.string.sheet_read_code), state.readAloud.skippedBlocks, actions::setReadSkipped)
     ExportSwitchRow(LectriceIcons.Description, stringResource(R.string.sheet_read_footnotes), state.readAloud.footnotes, actions::setReadFootnotes)
@@ -480,6 +486,7 @@ private fun ProgressBody(page: ExportPage.Progress, actions: ExportActions) {
         ProgressKind.PausedTimeLimit -> StateBanner(BannerKind.Warn, LectriceIcons.Warning, stringResource(R.string.export_paused_android))
         ProgressKind.PausedHeat -> StateBanner(BannerKind.Warn, LectriceIcons.Thermostat, stringResource(R.string.export_paused_heat))
         ProgressKind.PausedBattery -> StateBanner(BannerKind.Warn, LectriceIcons.BatterySaver, stringResource(R.string.export_paused_battery))
+        ProgressKind.PausedUnreadable -> StateBanner(BannerKind.Warn, LectriceIcons.Warning, stringResource(R.string.export_paused_unreadable))
         ProgressKind.PausedNoVoice -> StateBanner(BannerKind.Warn, LectriceIcons.Warning, stringResource(R.string.export_paused_no_voice))
         ProgressKind.OutOfSpaceParts -> StateBanner(BannerKind.Err, LectriceIcons.Error, stringResource(R.string.export_space_parts, export.partsDone, export.partsTotal))
         ProgressKind.OutOfSpaceAssemble -> StateBanner(BannerKind.Err, LectriceIcons.Error, stringResource(R.string.export_space_assemble, export.partsTotal, Sizes.format(((page.neededBytes ?: 0) - (page.freeBytes ?: 0)).coerceAtLeast(0))))
@@ -493,34 +500,32 @@ private fun ProgressBody(page: ExportPage.Progress, actions: ExportActions) {
     if (kind != ProgressKind.Failed) {
         LinearProgress(percent / PERCENT, Modifier.padding(top = LectriceTheme.space.l), big = true)
         val label = when (kind) {
-            ProgressKind.PausedByUser -> stringResource(R.string.export_paused, percent)
             ProgressKind.WaitingOtherExport -> stringResource(R.string.export_waiting_other)
             ProgressKind.WaitingEngine -> stringResource(R.string.export_waiting_engine)
-            else -> stringResource(R.string.export_exporting, percent)
+            ProgressKind.PausedNoVoice -> stringResource(R.string.export_waiting_voice, percent)
+            ProgressKind.Running -> stringResource(R.string.export_exporting, percent)
+            else -> stringResource(R.string.export_paused, percent)
         }
         Text(label, Modifier.padding(top = LectriceTheme.space.m), style = LectriceTheme.type.labelL)
-        Text(page.detail, Modifier.padding(top = LectriceTheme.space.xs), style = LectriceTheme.type.bodyS, color = c.fg2)
+        // The others say how far it is in the line above.
+        if (kind in setOf(ProgressKind.Running, ProgressKind.WaitingOtherExport, ProgressKind.WaitingEngine)) {
+            Text(page.detail, Modifier.padding(top = LectriceTheme.space.xs), style = LectriceTheme.type.bodyS, color = c.fg2)
+        }
         if (kind == ProgressKind.Running || kind == ProgressKind.PausedByUser || outOfSpace) {
             Text(stringResource(R.string.export_note), Modifier.padding(top = LectriceTheme.space.l), style = LectriceTheme.type.body)
         }
     }
     Spacer(Modifier.height(LectriceTheme.space.xl))
     when (kind) {
-        ProgressKind.Running, ProgressKind.WaitingOtherExport, ProgressKind.WaitingEngine -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.s), verticalAlignment = Alignment.CenterVertically) {
-            SecondaryButton(stringResource(R.string.export_pause), actions::pause, Modifier.weight(1f))
-            LectriceTextButton(stringResource(R.string.export_cancel), actions::askCancel)
-        }
-        ProgressKind.PausedByUser -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LectriceTheme.space.s), verticalAlignment = Alignment.CenterVertically) {
-            PrimaryButton(stringResource(R.string.export_continue), actions::resume, Modifier.weight(1f))
-            LectriceTextButton(stringResource(R.string.export_cancel), actions::askCancel)
-        }
+        ProgressKind.Running, ProgressKind.WaitingOtherExport, ProgressKind.WaitingEngine -> WithCancel(actions) { SecondaryButton(stringResource(R.string.export_pause), actions::pause) }
+        ProgressKind.PausedByUser, ProgressKind.PausedUnreadable -> WithCancel(actions) { PrimaryButton(stringResource(R.string.export_continue), actions::resume) }
         ProgressKind.PausedTimeLimit -> {
-            PrimaryButton(stringResource(R.string.export_continue_now), actions::resume)
+            WithCancel(actions) { PrimaryButton(stringResource(R.string.export_continue_now), actions::resume) }
             Box(Modifier.fillMaxWidth().padding(top = LectriceTheme.space.s), contentAlignment = Alignment.Center) {
                 LectriceTextButton(stringResource(R.string.export_battery), { runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } })
             }
         }
-        ProgressKind.PausedHeat, ProgressKind.PausedBattery, ProgressKind.PausedNoVoice -> PrimaryButton(stringResource(R.string.export_continue_now), actions::resume)
+        ProgressKind.PausedHeat, ProgressKind.PausedBattery, ProgressKind.PausedNoVoice -> WithCancel(actions) { PrimaryButton(stringResource(R.string.export_continue_now), actions::resume) }
         ProgressKind.OutOfSpaceParts, ProgressKind.OutOfSpaceAssemble -> {
             val fits = (page.neededBytes ?: 0) <= (page.freeBytes ?: 0)
             PrimaryButton(stringResource(R.string.export_continue), actions::resume, enabled = fits)
@@ -531,6 +536,17 @@ private fun ProgressBody(page: ExportPage.Progress, actions: ExportActions) {
     }
     PageEnd(air = LectriceTheme.space.xl)
 }
+
+@Composable
+private fun WithCancel(actions: ExportActions, button: @Composable () -> Unit) =
+    BesideOrStacked(button, { LectriceTextButton(stringResource(R.string.export_cancel), actions::askCancel) }, Modifier.fillMaxWidth(), gap = LectriceTheme.space.s)
+
+private val PauseStyle.label: Int
+    @StringRes get() = when (this) {
+        PauseStyle.Short -> R.string.export_pauses_short
+        PauseStyle.Natural -> R.string.export_pauses_natural
+        PauseStyle.Long -> R.string.export_pauses_long
+    }
 
 @Composable
 private fun StateBanner(kind: BannerKind, icon: ImageVector, text: String) {
@@ -552,6 +568,8 @@ private fun DoneBody(page: ExportPage.Done, actions: ExportActions, onSaveAs: ()
         LectriceIcon(LectriceIcons.CheckCircle, null, Modifier.size(48.dp), tint = c.okFg, size = 48.dp)
         Text(stringResource(R.string.export_done_title), style = LectriceTheme.type.titleM, textAlign = TextAlign.Center)
         Text(page.summary, style = LectriceTheme.type.body, textAlign = TextAlign.Center)
+        val leftOut = page.export.sentencesLeftOut
+        if (leftOut > 0) Text(pluralStringResource(R.plurals.export_left_out, leftOut, leftOut), style = LectriceTheme.type.body, textAlign = TextAlign.Center)
     }
     ListenFromFileButton(actions::listenFromFile, Modifier.padding(top = LectriceTheme.space.xl))
     Text(stringResource(R.string.export_listen_caption), Modifier.fillMaxWidth().padding(top = LectriceTheme.space.xs), style = LectriceTheme.type.caption, color = c.fg2, textAlign = TextAlign.Center)
@@ -566,6 +584,7 @@ private fun DoneBody(page: ExportPage.Done, actions: ExportActions, onSaveAs: ()
         LectriceTextButton(stringResource(R.string.export_share), actions::share, leading = { LectriceIcon(LectriceIcons.IosShare, null, tint = c.accent) })
     }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { LectriceTextButton(stringResource(R.string.export_another), actions::makeAnother) }
+    Text(stringResource(R.string.export_keeps_pauses), Modifier.fillMaxWidth().padding(top = LectriceTheme.space.s), style = LectriceTheme.type.caption, color = c.fg2, textAlign = TextAlign.Center)
     PageEnd(air = LectriceTheme.space.xl)
 }
 
