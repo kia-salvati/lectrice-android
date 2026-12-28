@@ -20,6 +20,7 @@ import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.TimedSentence
 import app.lectrice.core.model.suspendRunCatching
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -75,17 +76,32 @@ class AndroidAudiobookRepository(private val context: Context, private val core:
     ): AudiobookLink = mutex.withLock {
         val (rawName, _, _) = withContext(Dispatchers.IO) { describe(uri) }
         val name = IncomingRules.displayName(rawName, DEFAULT_NAME)
-        val staged = if (kind == AudiobookKind.Imported && (ownCopy || !keepPermission(uri))) copyIn(documentId, uri) else null
-        val record = try {
-            match(staged?.path ?: uri, documentId)
-                .also { if (mustFollow && it.mode != AudiobookModeRecord.SENTENCES) throw LectriceError(ErrorName.AudiobookOtherBook) }
-        } catch (error: LectriceError) {
-            staged?.delete()
-            throw error
+        val needsCopy = kind == AudiobookKind.Imported && (ownCopy || !keepPermission(uri))
+        if (!needsCopy) return@withLock keepFile(documentId, uri, kind, name, check(uri, documentId, mustFollow))
+        try {
+            val staged = copyIn(documentId, uri)
+            val record = check(staged.path, documentId, mustFollow)
+            // From here to the link nobody can leave: a file without its link would only take room.
+            withContext(NonCancellable) { keepFile(documentId, withContext(Dispatchers.IO) { keepCopy(documentId, staged) }, kind, name, record) }
+        } finally {
+            // Whoever is cancelled has no other moment for it. A copy that was kept has another name by now.
+            withContext(NonCancellable + Dispatchers.IO) { stagedCopy(documentId).delete() }
         }
-        val kept = if (staged != null) withContext(Dispatchers.IO) { keepCopy(documentId, staged) } else uri
-        val (_, size, modified) = withContext(Dispatchers.IO) { describe(kept) }
-        keep(documentId, FileOfLink(kept, kind, name, size, modified, linkedAt = System.currentTimeMillis()), record, cleanerVersion = null)
+    }
+
+    private suspend fun check(uri: String, documentId: String, mustFollow: Boolean): AudiobookTimelineRecord =
+        match(uri, documentId).also { if (mustFollow && it.mode != AudiobookModeRecord.SENTENCES) throw LectriceError(ErrorName.AudiobookOtherBook) }
+
+    private suspend fun keepFile(documentId: String, uri: String, kind: AudiobookKind, name: String, record: AudiobookTimelineRecord): AudiobookLink {
+        val (_, size, modified) = withContext(Dispatchers.IO) { describe(uri) }
+        return keep(documentId, FileOfLink(uri, kind, name, size, modified, linkedAt = System.currentTimeMillis()), record, cleanerVersion = null)
+    }
+
+    private fun stagedCopy(documentId: String) = File(copiesDir, "$documentId$STAGED")
+
+    /** The copies that were being made when the app was ended. One that is being made now is waited for. */
+    suspend fun removeLeftovers() = mutex.withLock {
+        withContext(Dispatchers.IO) { copiesDir.listFiles { file -> file.name.endsWith(STAGED) }.orEmpty().forEach { it.delete() } }
     }
 
     private class FileOfLink(val uri: String, val kind: AudiobookKind, val name: String, val size: Long, val modified: Long, val linkedAt: Long)
@@ -244,7 +260,7 @@ class AndroidAudiobookRepository(private val context: Context, private val core:
      * stops at [MAX_COPY_BYTES] and leaves [SPACE_MARGIN_BYTES] free.
      */
     private fun copyIn(documentId: String, uri: String, stopped: () -> Boolean): File {
-        val partial = File(copiesDir, "$documentId.m4b.partial")
+        val partial = stagedCopy(documentId)
         copiesDir.mkdirs()
         val storage = context.getSystemService(StorageManager::class.java)
         val room = storage.getAllocatableBytes(storage.getUuidForPath(context.filesDir)) - SPACE_MARGIN_BYTES
@@ -337,6 +353,7 @@ class AndroidAudiobookRepository(private val context: Context, private val core:
         const val LINKS_FILE = "audiobooks.json"
         const val MAPS_DIR = "audiobook-maps"
         const val COPIES_DIR = "audiobooks"
+        const val STAGED = ".m4b.partial"
         const val DEFAULT_NAME = "audiobook.m4b"
         /** A 40-hour book made by Lectrice is about 1.2 GB. */
         const val MAX_COPY_BYTES = 2_000_000_000L

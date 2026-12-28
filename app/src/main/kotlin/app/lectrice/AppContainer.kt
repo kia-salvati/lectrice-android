@@ -95,7 +95,8 @@ class AppContainer(context: Context, debug: Boolean) {
     val models = ModelStore(appContext.filesDir)
     val engine = EngineHost(RustEngine(core), models, EngineFactory(models), settings, scope) { availableMemory(appContext) }
     val positions = PositionSaver(library, scope)
-    val audiobooks: AudiobookRepository = AndroidAudiobookRepository(appContext, core)
+    private val androidAudiobooks = AndroidAudiobookRepository(appContext, core)
+    val audiobooks: AudiobookRepository = androidAudiobooks
 
     /** Files from "Open with" / "Share", waiting for the user's yes on the library screen. */
     val incoming = IncomingFiles()
@@ -130,6 +131,7 @@ class AppContainer(context: Context, debug: Boolean) {
         // Taken while there is room, for the day when there is none.
         scope.launch(Dispatchers.IO) { suspendRunCatching { unsavedNotesFile.reserve() } }
         scope.launch { coreLibrary.removeLeftovers() }
+        scope.launch { androidAudiobooks.removeLeftovers() }
         conditions.start()
         scope.launch { suspendRunCatching { core.call("set_encoder_sink") { it.setEncoderSink(AacEncoderSink()) } } }
         // Prepare runs while charging (file 14): plugging in starts the work service if a book waits for it.
