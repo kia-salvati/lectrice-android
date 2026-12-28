@@ -1,6 +1,7 @@
 package app.lectrice.core.work
 
 import android.app.Application
+import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.ComponentName
@@ -240,6 +241,16 @@ class ExportWorkTest {
     private fun letTimePass() = repeat(60) {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
         Thread.sleep(5)
+    }
+
+    /** Who allows Lectrice unrestricted battery can have the service started in the background, also when the six hours of the day are used up. */
+    @Test
+    fun `a service that Android starts and refuses to keep ends, and the exports wait for the app`() {
+        val controller = Robolectric.buildService(BackgroundWorkService::class.java, Intent()).create()
+        shadowOf(controller.get()).setThrowInStartForeground(ForegroundServiceStartNotAllowedException("Time limit already exhausted"))
+        controller.startCommand(0, 1)
+        until("end") { shadowOf(controller.get()).isStoppedBySelf }
+        assertEquals(PauseReason.System to SystemPauseCause.TimeLimit, exports.exports.value.single().pausedBy to exports.systemPauseCause.value["a"])
     }
 
     class App : Application(), WorkHost {

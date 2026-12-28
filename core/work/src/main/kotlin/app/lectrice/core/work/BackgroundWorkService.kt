@@ -65,7 +65,10 @@ class BackgroundWorkService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
-        goForeground(notification(working = true))
+        if (!goForeground(notification(working = true))) {
+            endForTimeLimit()
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
             ACTION_PAUSE_DOWNLOAD -> host.workCenter.pauseDownload()
             ACTION_PAUSE_EXPORT -> intent.getStringExtra(EXTRA_EXPORT_ID)?.let { id -> scope.launch { suspendRunCatching { host.workCenter.exports.pause(id) } } }
@@ -173,14 +176,16 @@ class BackgroundWorkService : Service() {
     /** Android 15+: the foreground time limit for these types ran out (6 h a day). Exports pause until the app opens. */
     override fun onTimeout(startId: Int, fgsType: Int) {
         Log.i(SCOPE, "foreground time limit reached")
-        scope.launch {
-            host.workCenter.exports.pauseAllForSystem(SystemPauseCause.TimeLimit)
-            host.workCenter.pauseDownload()
-            // Not left behind: it would show a progress that has ended.
-            ServiceCompat.stopForeground(this@BackgroundWorkService, ServiceCompat.STOP_FOREGROUND_REMOVE)
-            notifyResult()
-            stopSelf()
-        }
+        endForTimeLimit()
+    }
+
+    private fun endForTimeLimit() = scope.launch {
+        host.workCenter.exports.pauseAllForSystem(SystemPauseCause.TimeLimit)
+        host.workCenter.pauseDownload()
+        // Not left behind: it would show a progress that has ended.
+        ServiceCompat.stopForeground(this@BackgroundWorkService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        notifyResult()
+        stopSelf()
     }
 
     override fun onDestroy() {
@@ -189,14 +194,21 @@ class BackgroundWorkService : Service() {
         super.onDestroy()
     }
 
-    private fun goForeground(notification: Notification) {
+    /** False: the time limit was reached before, and nobody has opened the app since. */
+    private fun goForeground(notification: Notification): Boolean {
         val type = when {
             host.workCenter.isDownloading || host.workCenter.isImporting -> ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
             else -> ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
         }
         // Not ServiceCompat: its API 34 path masks out mediaProcessing (an API 35 type), which Android then refuses as "none".
-        startForeground(NOTIFICATION_ID, notification, type)
+        return try {
+            startForeground(NOTIFICATION_ID, notification, type)
+            true
+        } catch (error: IllegalStateException) {
+            Log.w(SCOPE, "not allowed in the foreground", error)
+            false
+        }
     }
 
     private val notifications get() = getSystemService(NotificationManager::class.java)
