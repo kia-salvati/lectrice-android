@@ -169,10 +169,11 @@ object ExportSpace {
 
     fun outputSeconds(audioMs1x: Long, speed: PlaybackSpeed): Double = audioMs1x / 1000.0 / speed.rate
 
-    /** The size shown to the user ("about 231 MB"). */
-    fun shownBytes(outputSeconds: Double): Long = (outputSeconds * BYTES_PER_SECOND).toLong()
-
+    /** Of the finished file, as it is shown ("about 231 MB") and as room is made for it. */
     fun finalBytes(outputSeconds: Double): Long = (outputSeconds * BYTES_PER_SECOND * (1 + CONTAINER_OVERHEAD)).toLong()
+
+    /** How long a finished file of this size plays. */
+    fun secondsIn(fileBytes: Long): Double = fileBytes / (BYTES_PER_SECOND * (1 + CONTAINER_OVERHEAD))
 
     fun margin(finalBytes: Long): Long = maxOf(MIN_MARGIN_BYTES, (finalBytes * MARGIN_SHARE).toLong())
 

@@ -268,7 +268,7 @@ class ExportViewModel(
         val made = listOfNotNull(voiceName, modelName, export.speed.label).joinToString(" · ")
         if (export.status == ExportStatus.Done) {
             choosing = false
-            val length = Progress.formatDuration(((export.fileBytes ?: 0) / ExportSpace.BYTES_PER_SECOND).toDouble())
+            val length = Progress.formatDuration(ExportSpace.secondsIn(export.fileBytes ?: 0))
             val summary = listOfNotNull(export.rangeLabel, length, Sizes.format(export.fileBytes ?: 0), "M4B").joinToString(" · ")
             val isFileGone = (state.value.page as? ExportPage.Done)?.let { it.export == export && it.isFileGone } == true
             state.update { it.copy(page = ExportPage.Done(export, made, summary, saved = export.sharedUri != null, isFileGone)) }
@@ -375,7 +375,7 @@ class ExportViewModel(
         val final = ExportSpace.finalBytes(seconds)
         val needed = ExportSpace.neededNew(final)
         val make = ExportSpace.formatMakeTime((audioMs1x - cachedMs1x).coerceAtLeast(0) / MS_PER_SECOND * models.rtf(current.modelId))
-        val summary = listOfNotNull(label, "about ${Progress.formatDuration(seconds)}", "about ${Sizes.format(ExportSpace.shownBytes(seconds))}").joinToString(" · ")
+        val summary = listOfNotNull(label, "about ${Progress.formatDuration(seconds)}", "about ${Sizes.format(ExportSpace.finalBytes(seconds))}").joinToString(" · ")
         return ExportFooter(summary, "Takes $make on this phone", "Start export ($make)", needed <= free, needed, free, canExportPart = false)
     }
 
@@ -397,7 +397,7 @@ class ExportViewModel(
             val next = starts.getOrNull(index + 1)
             val ms = (next?.let { msBefore(it.second) } ?: whole.totalAudioMs1x) - msBefore(first)
             val seconds = ExportSpace.outputSeconds(ms, speed)
-            RangeChoice(index, title, first, (next?.second ?: document.sentenceIdEnd) - 1, "about ${Progress.formatDuration(seconds)} · about ${Sizes.format(ExportSpace.shownBytes(seconds))}")
+            RangeChoice(index, title, first, (next?.second ?: document.sentenceIdEnd) - 1, "about ${Progress.formatDuration(seconds)} · about ${Sizes.format(ExportSpace.finalBytes(seconds))}")
         }
     }
 

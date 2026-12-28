@@ -309,12 +309,12 @@ class ExportViewModelTest {
         settings.update { it.copy(pauses = PauseStyle.Short) }
         val exports = FakeExports(free = 2 * ExportSpace.finalBytes(3_700.0) + ExportSpace.MIN_MARGIN_BYTES)
         val model = viewModel(exports)
-        val shown = { model.uiState.value.run { listOf(pauses, footer!!.summary, footer!!.fits) } }
-        assertEquals(listOf(PauseStyle.Short, "about 1 h · about 29 MB", true), shown())
+        val shown = { model.uiState.value.run { listOf(pauses, footer!!.summary, footer.fits) } }
+        assertEquals(listOf(PauseStyle.Short, "about 1 h · about 30 MB", true), shown())
 
         settings.update { it.copy(pauses = PauseStyle.Long) }
         advanceUntilIdle()
-        assertEquals("the longer one has no room", listOf(PauseStyle.Long, "about 1 h 12 min · about 35 MB", false), shown())
+        assertEquals("the longer one has no room", listOf(PauseStyle.Long, "about 1 h 12 min · about 36 MB", false), shown())
 
         settings.update { it.copy(pauses = PauseStyle.Short) }
         advanceUntilIdle()

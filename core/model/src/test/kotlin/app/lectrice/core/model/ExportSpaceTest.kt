@@ -12,7 +12,13 @@ class ExportSpaceTest {
         assertEquals(242_256_000L, final)
         assertEquals(100_000_000L, ExportSpace.margin(final))
         assertEquals(584_512_000L, ExportSpace.neededNew(final))
-        assertEquals(235_200_000L, ExportSpace.shownBytes(seconds))
+    }
+
+    /** 2,146.9 seconds that a phone had made: 17.6 MB, of which the table of its sound frames is a part. */
+    @Test
+    fun `size and length of a real audiobook are within one percent`() {
+        assertEquals(17_600_000.0, ExportSpace.finalBytes(2_146.9).toDouble(), 176_000.0)
+        assertEquals(2_146.9, ExportSpace.secondsIn(17_600_000), 21.0)
     }
 
     @Test
