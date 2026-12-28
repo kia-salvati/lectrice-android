@@ -31,7 +31,7 @@ Uses the core 0.6.0.
 ### Changed
 - **Another voice model no longer stops the reading.** The sentence you hear ends in the old voice, and after a moment the next one comes in the new one. If the new model can't be loaded, Lectrice goes on with the one before and says so.
 - The book you listen to is the first one in the library, with moving bars. The card "Continue listening" is there as long as you haven't listened since the app was started.
-- An export that is paused says why, on its page and in its notification, and Settings → Storage no longer says that it is being made. It can always be cancelled; some could only be continued.
+- An export that is paused says why, on its page and in its notification. Settings → Storage says, too, when it is paused or waits. It can always be cancelled; some could only be continued.
 - The time that is left counts the pauses. While you listen from an audiobook file, it comes from the file and is exact.
 - The sleep timer goes on when you go over to another book. If it was set to the end of the chapter and the new book has no chapters, it goes off, and a message says so.
 - A place that you found in the text is only shown. The voice stays where it is until you press a sentence.
@@ -42,6 +42,9 @@ Uses the core 0.6.0.
 - **An export no longer loses its work when the voice fails.** One sentence that couldn't be read ended the export and deleted what was finished. Now that sentence is left out, and the finished audiobook says how many are missing. After three in a row, or
   when the voice has stopped altogether, the export is paused and keeps its finished parts. It goes on by itself when a voice works again; after three unreadable sentences you decide.
 - Exports that were paused because the phone was hot or the battery low go on by themselves when that is over. They waited until you opened the app. When the app is closed, Android can still make them wait for that.
+- An export goes on when you press Play or change the voice model meanwhile. On some phones it could stay paused until you opened the app again.
+- Lectrice no longer closes when Android's daily limit for work in the background is used up. The exports are paused, and go on when you open the app.
+- "Export paused" goes away when the export goes on, and isn't announced again each time you open the app.
 - After the app was closed, Play on a book that was read to its end starts it again. It read only the last sentence.
 - A book with a few sentences left no longer counts as finished. And at its end a book stands at 100 percent, also when lines come after it that aren't read, such as code or a caption.
 - On a phone on its side and on a tablet, the lines ran over the whole width. They are 640 dp long at most now, in the middle.
