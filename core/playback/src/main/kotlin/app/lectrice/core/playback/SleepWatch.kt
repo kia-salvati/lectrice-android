@@ -9,8 +9,11 @@ import kotlinx.coroutines.launch
 
 /** What the sleep timer needs of the player. */
 interface SleepingPlayer {
-    /** How long the current sentence is still heard, at its speed; null until its length is known. */
+    /** How long the current sentence and the pause after it still take, at its speed; null until its length is known. */
     val sentenceLeftMs: Long?
+
+    /** The same up to its last word: less than nothing in the pause. */
+    val wordsLeftMs: Long?
 
     /** Null at the end of the book. */
     val nextSentenceId: Int?
@@ -22,7 +25,7 @@ interface SleepingPlayer {
 }
 
 /**
- * Stops playback after some time with sound or with the chapter, at the end of a sentence that fades out ([SleepRules]). It is
+ * Stops playback after some time with sound or with the chapter, at the end of a sentence whose words fade out ([SleepRules]). It is
  * known as the last one while it plays, so that it can fade. Not thread-safe: [scope] is the player's thread.
  */
 class SleepWatch(
@@ -106,7 +109,7 @@ class SleepWatch(
         fade = scope.launch {
             var spanMs: Long? = null
             while (true) {
-                player.sentenceLeftMs?.let { leftMs ->
+                player.wordsLeftMs?.let { leftMs ->
                     val span = spanMs ?: minOf(SleepRules.FADE_MS, leftMs).also { spanMs = it }
                     player.volume = SleepRules.fadeVolume(leftMs, span)
                 }

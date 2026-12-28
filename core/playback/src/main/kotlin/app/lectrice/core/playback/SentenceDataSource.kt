@@ -24,6 +24,7 @@ class SpeechParams {
     @Volatile var voiceId: String = ""
     @Volatile var rate: Float = 1f
     @Volatile var readAloud: ReadAloud = ReadAloud()
+    @Volatile var pauses: PauseStyle = PauseStyle.DEFAULT
 
     /** Of the clip that came last, which can still be one of the book before. */
     @Volatile private var ready: ReadyAhead? = null
@@ -36,6 +37,27 @@ class SpeechParams {
 
     /** Estimated 1× audio already made after the newest clip (core C25). */
     fun readyAheadMs(documentId: String): Long = ready?.takeIf { it.documentId == documentId }?.ms ?: 0
+}
+
+/** The silence at the end of the clips that the player has, as they came: what is chosen can be something else by now. Any thread. */
+class ClipPauses {
+    private val newest = object : LinkedHashMap<Pair<String, Int>, Long>() {
+        override fun removeEldestEntry(eldest: Map.Entry<Pair<String, Int>, Long>) = size > MOST
+    }
+
+    @Synchronized
+    fun onClip(documentId: String, sentenceId: Int, pauseMs: Long) {
+        newest.remove(documentId to sentenceId)
+        newest[documentId to sentenceId] = pauseMs
+    }
+
+    @Synchronized
+    fun msAfter(documentId: String, sentenceId: Int): Long = newest[documentId to sentenceId] ?: 0
+
+    private companion object {
+        /** More than the player ever holds. */
+        const val MOST = 500
+    }
 }
 
 /** The current book's audiobook file and where each sentence is in it. */
@@ -64,6 +86,9 @@ sealed interface SentenceAudioSource {
     /** The sentence's WAV; throws [SpeechIOException]. */
     fun audio(documentId: String, sentenceId: Int): ByteArray
 
+    /** How much of the end of that audio is silence before the next sentence, at 1×. */
+    fun pauseMsAfter(documentId: String, sentenceId: Int): Long = 0
+
     /** Lets go of what is open until the next [audio]. */
     fun rest() = Unit
 
@@ -87,18 +112,33 @@ class CoreSentenceSpeech(private val core: RustCore) : SentenceSpeech {
 
 /** The speech of the voice that is chosen now. */
 class GeneratedSpeech(private val speech: SentenceSpeech, private val engine: EngineHost, private val params: SpeechParams, private val readAhead: ReadAheadController) : SentenceAudioSource {
+    private val pauses = ClipPauses()
+
     override fun audio(documentId: String, sentenceId: Int): ByteArray {
+        val spoken = speak(documentId, sentenceId)
+        pauses.onClip(documentId, sentenceId, spoken.pauseMs.toLong())
+        return spoken.wav
+    }
+
+    override fun pauseMsAfter(documentId: String, sentenceId: Int): Long = pauses.msAfter(documentId, sentenceId)
+
+    /** The core plans its read-ahead from this sentence on. Nobody plays the clip. */
+    fun planFrom(documentId: String, sentenceId: Int) {
+        speak(documentId, sentenceId)
+    }
+
+    private fun speak(documentId: String, sentenceId: Int): SpokenAudio {
         val spoken = try {
             engine.speak {
                 readAhead.speak(documentId) { planAhead ->
-                    speech.speak(SpeakArgs(documentId, sentenceId.toUInt(), params.voiceId, params.rate, params.readAloud.toRecord(), PauseStyle.Short.toRecord(), planAhead))
+                    speech.speak(SpeakArgs(documentId, sentenceId.toUInt(), params.voiceId, params.rate, params.readAloud.toRecord(), params.pauses.toRecord(), planAhead))
                 }
             }
         } catch (error: LectriceError) {
             throw SpeechIOException(documentId, error)
         } ?: throw SpeechIOException(documentId, LectriceError(if (engine.activeModel() == null) ErrorName.ModelMissing else ErrorName.SpeechEngineUnavailable))
         params.onClip(documentId, spoken.readyAheadMs.toLong())
-        return spoken.wav
+        return spoken
     }
 }
 

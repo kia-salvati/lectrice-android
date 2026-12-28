@@ -181,13 +181,17 @@ internal class FakeAudiobooks(vararg documentIds: String) : AudiobookRepository 
     }
 }
 
+internal const val SAMPLE_RATE = 8_000
+
 /** So much silence as a WAV clip. */
-private fun silence(ms: Long): ByteArray {
-    val sampleRate = 8_000
-    val dataBytes = (sampleRate * 2 * ms / 1_000).toInt()
+private fun silence(ms: Long) = wav(ShortArray((SAMPLE_RATE * ms / 1_000).toInt()))
+
+internal fun wav(samples: ShortArray): ByteArray {
+    val dataBytes = samples.size * 2
     val clip = ByteBuffer.allocate(44 + dataBytes).order(ByteOrder.LITTLE_ENDIAN)
     clip.put("RIFF".toByteArray()).putInt(36 + dataBytes).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1)
-    clip.putInt(sampleRate).putInt(sampleRate * 2).putShort(2).putShort(16).put("data".toByteArray()).putInt(dataBytes)
+    clip.putInt(SAMPLE_RATE).putInt(SAMPLE_RATE * 2).putShort(2).putShort(16).put("data".toByteArray()).putInt(dataBytes)
+    samples.forEach(clip::putShort)
     return clip.array()
 }
 
@@ -244,11 +248,17 @@ internal class FakeSpeech(context: Context) : CoreEngine, SentenceSpeech {
     /** What happens while the core is asked something, on the thread that asks. */
     @Volatile var onCall: () -> Unit = {}
 
-    /** Asked for each sentence: the clip that comes instead of its own, or an error of the core. */
+    /** Asked for each sentence: the clip that comes instead of its own, with its pause, or an error of the core. */
     @Volatile var instead: (SpeakArgs) -> ByteArray? = { null }
 
     /** Each sentence is silence, as long as its model takes for it ([sentenceMs]). */
     @Volatile var speaks = false
+
+    /** The silence at the end of each clip, before the next sentence. */
+    @Volatile var pauseMs: (SpeakArgs) -> Int = { 0 }
+
+    /** Everything that was asked for, in that order. */
+    val asked = CopyOnWriteArrayList<SpeakArgs>()
 
     /** The sentences that were made, in that order. */
     val spoken = CopyOnWriteArrayList<Spoken>()
@@ -318,6 +328,7 @@ internal class FakeSpeech(context: Context) : CoreEngine, SentenceSpeech {
 
     override fun speak(args: SpeakArgs): SpokenAudio {
         onCall()
+        asked += args
         val instead = instead(args)
         if (!speaks) throw LectriceError(error)
         val engine = synchronized(making) { loaded?.also(making::add) } ?: throw LectriceError(ErrorName.SpeechEngineUnavailable)
@@ -329,7 +340,9 @@ internal class FakeSpeech(context: Context) : CoreEngine, SentenceSpeech {
         } finally {
             synchronized(making) { making -= engine }
         }
-        return SpokenAudio(instead ?: silence(engine.model.sentenceMs), durationMs = engine.model.sentenceMs.toUInt(), readyAheadMs = 0u, pauseMs = 0u)
+        val pauseMs = pauseMs(args)
+        val durationMs = engine.model.sentenceMs + pauseMs
+        return SpokenAudio(instead ?: silence(durationMs), durationMs.toUInt(), readyAheadMs = 0u, pauseMs.toUInt())
     }
 
     /** Nobody can interrupt it, like a call of the core. */

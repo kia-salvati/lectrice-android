@@ -12,9 +12,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Plays sentences of [lengthsMs] (as long as they are heard) one after the other, on the test's clock. */
+/** Plays sentences of [lengthsMs] (as long as they are heard, with [pauseMs] of silence at the end of each) one after the other, on the test's clock. */
 @OptIn(ExperimentalCoroutinesApi::class)
-private class FakeSleepingPlayer(private val test: TestScope, private val lengthsMs: List<Long>, private val chapterEnd: Int? = null) : SleepingPlayer {
+private class FakeSleepingPlayer(private val test: TestScope, private val lengthsMs: List<Long>, private val chapterEnd: Int? = null, private val pauseMs: Long = 0) : SleepingPlayer {
     var sentence = 0
         private set
     private var startedAt = 0L
@@ -26,6 +26,7 @@ private class FakeSleepingPlayer(private val test: TestScope, private val length
     val watch = SleepWatch(this, test.backgroundScope, elapsedMs = { test.testScheduler.currentTime }) { timer = it }
 
     override val sentenceLeftMs: Long? get() = if (isLengthKnown) startedAt + lengthsMs[sentence] - test.testScheduler.currentTime else null
+    override val wordsLeftMs: Long? get() = sentenceLeftMs?.minus(pauseMs)
     override val nextSentenceId: Int? get() = (sentence + 1).takeIf { it < lengthsMs.size }
     override val chapterEndSentenceId: Int? get() = chapterEnd
     override var volume = 1f
@@ -88,6 +89,29 @@ class SleepWatchTest {
         assertTrue(player.playSentence())
         assertFalse(player.playSentence())
         assertEquals(listOf(0.9f, 0.5f, 0f), listOf(player.heard[0], player.heard[4], player.heard[9]))
+    }
+
+    @Test
+    fun `it fades up to its last word, and is silent in the pause after it`() = runTest {
+        val player = FakeSleepingPlayer(this, listOf(6_000, 6_000, 6_000), pauseMs = 1_000)
+        player.start()
+        player.watch.set(minutes(8_000))
+        assertTrue(player.playSentence())
+        assertFalse(player.playSentence())
+        assertEquals("full until three seconds before its last word", listOf(1f, 1f), listOf(player.heard[0], player.heard[19]))
+        assertEquals(0.5f, player.heard[34])
+        assertEquals(setOf(0f), player.heard.drop(49).toSet())
+        assertEquals(1f, player.volume)
+    }
+
+    /** The next sentence would begin after it. */
+    @Test
+    fun `the time that runs out in the pause makes the sentence before it the last one`() = runTest {
+        val player = FakeSleepingPlayer(this, listOf(6_000, 6_000), pauseMs = 1_000)
+        player.start()
+        player.watch.set(minutes(5_500))
+        assertFalse(player.playSentence())
+        assertEquals(listOf(0.5f, 0f), listOf(player.heard[34], player.heard[49]))
     }
 
     @Test

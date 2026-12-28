@@ -35,6 +35,7 @@ import app.lectrice.core.model.HeardBookRules
 import app.lectrice.core.model.LibraryRepository
 import app.lectrice.core.model.OnItsWay
 import app.lectrice.core.model.Pages
+import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.PausingPlayer
 import app.lectrice.core.model.PlaceChange
 import app.lectrice.core.model.PlaceLabels
@@ -155,6 +156,9 @@ class Media3PlaybackController(
         }
         scope.launch(Dispatchers.Main) {
             settings.settings.map { it.speed }.distinctUntilChanged().drop(1).collect(::useSpeed)
+        }
+        scope.launch(Dispatchers.Main) {
+            settings.settings.map { it.pauses }.distinctUntilChanged().drop(1).collect(::usePauses)
         }
         scope.launch {
             engine.givenUp.collect { mutableNotices.tryEmit(PlaybackNotice.ModelNotLoaded(it.wanted.info.name, it.used.info.name, it.lowMemory)) }
@@ -461,6 +465,7 @@ class Media3PlaybackController(
         val speed = settings.settings.value.speed
         params.rate = speed.rate
         params.readAloud = loaded.readAloud
+        params.pauses = settings.settings.value.pauses
         player.playbackParameters = PlaybackParameters(playerRate(speed))
         if (!readsOn) {
             params.voiceId = usableVoice(loaded.voices)
@@ -475,6 +480,7 @@ class Media3PlaybackController(
                 speed = speed,
                 voiceId = params.voiceId,
                 readAloud = loaded.readAloud,
+                pauses = params.pauses,
                 source = loaded.source,
                 audiobookMissing = audiobookMissing,
                 jumps = memory.jumps,
@@ -729,6 +735,20 @@ class Media3PlaybackController(
         mutable.value.currentSentenceId?.let { keepPlayingAt(it) }
     }
 
+    private fun usePauses(pauses: PauseStyle) {
+        if (document == null) return
+        params.pauses = pauses
+        mutable.update { it.copy(pauses = pauses) }
+        useNewSpeech()
+    }
+
+    /** Other pauses or other words. */
+    private fun useNewSpeech() {
+        if (document == null || fromFile()) return
+        memory.onSoundChanged()
+        makeAnew()
+    }
+
     override fun setReadAloud(readAloud: ReadAloud) = onMain {
         settings.update { it.copy(readAloud = readAloud) }
         val opened = document ?: return@onMain
@@ -824,15 +844,16 @@ class Media3PlaybackController(
             mutable.update { it.copy(rtf = null) }
             suspendRunCatching { core.call("stop_all_read_ahead") { it.stopAllReadAhead() } }
             useVoice(usableVoice(loader.availableVoices()))
-            useNewModel()
+            makeAnew()
         }
     }
 
     /**
-     * For whichever book is heard now, wherever the reading is. A file needs no model. Who waits for a sentence that the old model is just making
-     * hears it, too: the new one can't be loaded before its end, and without it the silence would be longer.
+     * What is chosen now counts from the next sentence on, for whichever book is heard and wherever the reading is. A file stays as it is. Who
+     * waits for a sentence that is just being made hears it, too: another model can't be loaded before its end, and without it the silence would
+     * be longer.
      */
-    private fun useNewModel() {
+    private fun makeAnew() {
         val current = mutable.value.currentSentenceId ?: return
         if (fromFile()) return
         if (player.playWhenReady || isBegun()) keepPlayingAt(current) else restartAt(current)
@@ -1018,7 +1039,7 @@ class Media3PlaybackController(
     private fun planAgain() {
         val id = document?.id ?: return
         val current = mutable.value.currentSentenceId ?: return
-        scope.launch(Dispatchers.IO) { suspendRunCatching { generated.audio(id, current) } }
+        scope.launch(Dispatchers.IO) { suspendRunCatching { generated.planFrom(id, current) } }
     }
 
     /** File 09 §3.5. */
@@ -1165,8 +1186,13 @@ class Media3PlaybackController(
     // ---- Sleep timer (file 15) ----------------------------------------------------------------------------------
 
     private inner class SentenceAtPlayer : SleepingPlayer {
-        override val sentenceLeftMs: Long?
-            get() = if (player.duration == C.TIME_UNSET) null else ((player.duration - player.currentPosition) / player.playbackParameters.speed).toLong().coerceAtLeast(0)
+        override val sentenceLeftMs: Long? get() = leftMs(withoutMs = 0)?.coerceAtLeast(0)
+
+        override val wordsLeftMs: Long?
+            get() = mutable.value.run { currentSentenceId?.let { leftMs(withoutMs = sentenceAudio.pauseMsAfter(checkNotNull(documentId), it)) } }
+
+        private fun leftMs(withoutMs: Long): Long? =
+            if (player.duration == C.TIME_UNSET) null else ((player.duration - withoutMs - player.currentPosition) / player.playbackParameters.speed).toLong()
 
         override val nextSentenceId: Int? get() = mutable.value.currentSentenceId?.let { order?.stepFrom(it, 1) }
 
