@@ -280,6 +280,36 @@ internal class NewSoundTest : PlayerTest() {
         assertEquals(Heard(10, SENTENCE_MS + 100, SENTENCE_MS + 100), heard.first().let { it.copy(toMs = it.toMs.coerceIn(SENTENCE_MS + 100, SENTENCE_MS + 200) / 100 * 100) })
     }
 
+    // ---- A sentence that is started again after a change --------------------------------------------------------
+
+    /** The player loads its clip again and would play as much of it as the one before was long. */
+    @Test
+    fun `the sentence that was heard during a change is whole when it is started again`() {
+        hearSentence10()
+        choose(PauseStyle.Long)
+        controller.jumpTo(10)
+        val items = itemsInPlayer
+        controller.jumpTo(10)
+        assertTrue("its clip is new only once", items.zip(itemsInPlayer).all { (before, now) -> before === now })
+        creepUntil(PlaybackStatus.Playing)
+        heard.clear()
+        assertHeardNext(Heard(10, 0, SENTENCE_MS + LONG_MS), Heard(11, 0, SENTENCE_MS + LONG_MS))
+    }
+
+    @Test
+    fun `so it is after another voice model`() {
+        hearSentence10()
+        useModel(Full)
+        settle()
+        controller.jumpTo(10)
+        until("the new voice") {
+            passTime(20)
+            Spoken(10, Full) in speech.spoken
+        }
+        creepUntil(PlaybackStatus.Playing)
+        assertEquals(Full.sentenceMs + NATURAL_MS, player.duration)
+    }
+
     // ---- The sleep timer ----------------------------------------------------------------------------------------
 
     /** The volume at the times of the clip, until the player pauses. */

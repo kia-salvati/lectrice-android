@@ -123,6 +123,8 @@ class Media3PlaybackController(
     private var order: PlaybackOrder? = null
     private var pageLabels: Map<Int, String> = emptyMap()
     private var window = PlaylistWindow(0)
+    /** Its clip was in the player before what is chosen now. Started again, it needs a new one. */
+    private var olderSentence: Int? = null
     private val memory = PlaceMemory(wallMs = System::currentTimeMillis, elapsedMs = SystemClock::elapsedRealtime)
     private var settleJob: Job? = null
 
@@ -675,7 +677,7 @@ class Media3PlaybackController(
         val position = order?.positionOf(target) ?: return
         finished = false
         mutable.update { it.copy(currentSentenceId = target) }
-        if (window.contains(position) && player.mediaItemCount > 0) {
+        if (window.contains(position) && player.mediaItemCount > 0 && target != olderSentence) {
             player.seekTo(position - window.start, 0)
         } else {
             setWindowAround(target, prepare = player.playbackState != Player.STATE_IDLE)
@@ -893,6 +895,7 @@ class Media3PlaybackController(
         player.removeMediaItems(index + 1, oldEnd)
         player.removeMediaItems(0, index)
         player.addMediaItems(0, items(kept.before))
+        olderSentence = sentenceId
         sleep.decide()
         publish()
     }
@@ -901,6 +904,7 @@ class Media3PlaybackController(
         val built = order ?: return
         val position = built.positionOf(sentenceId) ?: return
         val index = window.rebuildAround(position)
+        olderSentence = null
         player.setMediaItems(items(window.start, window.end), index, 0)
         if (prepare) player.prepare()
     }
