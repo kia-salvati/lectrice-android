@@ -89,6 +89,13 @@ class ExportWorkTest {
         app.getSystemService(NotificationManager::class.java).activeNotifications.map { it.notification }.singleOrNull { it.channelId == BackgroundWorkService.CHANNEL_RESULTS }
             ?.extras?.run { getCharSequence(Notification.EXTRA_TITLE).toString() to getCharSequence(Notification.EXTRA_TEXT)?.toString() }
 
+    /** The service first, then the export. */
+    private fun assertGoesOn() {
+        until("service") { startedService() != null }
+        until("export") { exports.exports.value.single().status == ExportStatus.Running }
+        assertEquals(1, exports.wentOn)
+    }
+
     private fun voiceIsGone(export: AudioExport) = export.copy(status = ExportStatus.Paused, pausedBy = PauseReason.EngineSwitch, error = ErrorName.SpeechEngineUnavailable)
 
     @Test
@@ -99,8 +106,7 @@ class ExportWorkTest {
 
         app.engineHost.retry()
 
-        until("service") { startedService() != null }
-        assertEquals(ExportStatus.Running, exports.exports.value.single().status)
+        assertGoesOn()
     }
 
     @Test
@@ -108,8 +114,7 @@ class ExportWorkTest {
         work(::voiceIsGone)
         shadowOf(app).clearStartedServices()
         app.workCenter.onAppForeground()
-        until("service") { startedService() != null }
-        assertEquals(1, exports.wentOn)
+        assertGoesOn()
     }
 
     @Test
@@ -117,8 +122,7 @@ class ExportWorkTest {
         work(::voiceIsGone)
         shadowOf(app).clearStartedServices()
         runBlocking { app.engineHost.modelChosen() }
-        until("service") { startedService() != null }
-        assertEquals(1, exports.wentOn)
+        assertGoesOn()
     }
 
     @Test
@@ -166,8 +170,7 @@ class ExportWorkTest {
 
         shadowOf(app).clearStartedServices()
         app.workCenter.onAppForeground()
-        until("service") { startedService() != null }
-        assertNotNull(exports.exports.value.single { it.status == ExportStatus.Running })
+        assertGoesOn()
     }
 
     /** A listener presses Play: he gets the engine with more threads, or another model. */
@@ -215,8 +218,7 @@ class ExportWorkTest {
 
         app.refusesServices = false
         app.workCenter.onAppForeground()
-        until("service") { startedService() != null }
-        until("export") { exports.exports.value.single().status == ExportStatus.Running }
+        assertGoesOn()
     }
 
     /** Else it would start for a moment, and be told as paused again, each time that the app is opened. */
@@ -234,8 +236,7 @@ class ExportWorkTest {
 
         app.cause = null
         app.workCenter.onAppForeground()
-        until("service") { startedService() != null }
-        until("export") { exports.wentOn == 1 }
+        assertGoesOn()
     }
 
     /** Some looks of the service. */
