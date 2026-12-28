@@ -2,6 +2,7 @@ package app.lectrice.feature.settings
 
 import app.lectrice.core.model.AppSettings
 import app.lectrice.core.model.PageLookActions
+import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.ReadAheadMinutes
 import app.lectrice.core.model.Voice
@@ -31,6 +32,9 @@ interface SettingsActions : PageLookActions {
     fun playVoiceSample(voiceId: String)
     fun stopVoiceSample()
     fun setSpeed(speed: PlaybackSpeed)
+    fun setPauses(pauses: PauseStyle)
+    /** In the voice that reads. Pressed again while it is made or heard, it ends. */
+    fun togglePausesSample(pauses: PauseStyle)
     fun setStepBack(on: Boolean)
     fun setReadSkipped(readSkipped: Boolean)
     fun setReadFootnotes(readFootnotes: Boolean)
