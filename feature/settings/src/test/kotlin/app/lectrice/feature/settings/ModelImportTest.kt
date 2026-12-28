@@ -246,12 +246,10 @@ private class FakeModels : VoiceModelRepository by unused() {
 
 private class RecordingNavigation : ModelSetupNavigation {
     val calls = mutableListOf<String>()
-    override fun toLibrary() = Unit
     override fun toDownload() {
         calls += "download"
     }
     override fun imported() {
         calls += "imported"
     }
-    override fun pickPdf() = Unit
 }

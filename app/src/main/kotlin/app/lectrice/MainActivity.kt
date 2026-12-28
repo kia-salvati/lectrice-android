@@ -398,13 +398,11 @@ private fun SettingsRoute(navigator: Navigator, container: AppContainer) {
 private fun ModelRoute(screen: Screen, navigator: Navigator, container: AppContainer) {
     val navigation = remember(navigator) {
         object : ModelSetupNavigation {
-            override fun toLibrary() = navigator.resetTo(Screen.Library)
             override fun toDownload() = navigator.replaceTop(Screen.Download)
             /** The model page shows the new model itself; the first-run screens go on to "The voice is ready". */
             override fun imported() {
                 if (navigator.top == Screen.ChooseModel) navigator.replaceTop(Screen.Download)
             }
-            override fun pickPdf() = navigator.resetTo(Screen.Library)
         }
     }
     val viewModel: ModelSetupViewModel = viewModel(key = "models") { ModelSetupViewModel(container.voiceModels, container.settings, container.voiceSamples, navigation) }
