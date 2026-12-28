@@ -14,6 +14,7 @@ class BackupSettingsTest {
             speed = PlaybackSpeed.fromPercent(110),
             readAloud = ReadAloud(skippedBlocks = true, footnotes = true),
             stepBack = false,
+            pauses = PauseStyle.Long,
         )
         assertEquals(old, BackupSettings.of(old).applyTo(AppSettings()))
         assertEquals("the other settings stay", 20, BackupSettings.of(old).applyTo(AppSettings(readAhead = ReadAheadMinutes.Twenty)).readAhead.minutes)
@@ -21,7 +22,7 @@ class BackupSettingsTest {
 
     @Test
     fun `what is missing or makes no sense stays as it is here`() {
-        val here = AppSettings(look = PageLook(Paper.Dark, Letters.Clear), keepScreenOn = true, textSize = TextSize.S, voiceId = "af_bella", speed = PlaybackSpeed.MAX, stepBack = false)
+        val here = AppSettings(look = PageLook(Paper.Dark, Letters.Clear), keepScreenOn = true, textSize = TextSize.S, voiceId = "af_bella", speed = PlaybackSpeed.MAX, stepBack = false, pauses = PauseStyle.Short)
         assertEquals(here, BackupSettings().applyTo(here))
         assertEquals(here, BackupSettings(voiceId = " ", speedPercent = 0, theme = "purple", page = BackupPage(paper = "pink", letters = "", lines = "usually")).applyTo(here))
     }

@@ -10,6 +10,7 @@ import app.lectrice.core.model.Document
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.LibraryRepository
+import app.lectrice.core.model.ListeningPace
 import app.lectrice.core.model.PageLoader
 import app.lectrice.core.model.PageLookActions
 import app.lectrice.core.model.PageRepository
@@ -359,8 +360,7 @@ class ReaderViewModel(
         val opened = document ?: return
         val currentOrder = order ?: return
         val sentenceId = playing.currentSentenceId ?: return
-        val rate = playing.speed.rate
-        val labels = PlaceLabels.of(opened, currentOrder, sentenceId, rate, pageLabels)
+        val labels = PlaceLabels.of(opened, currentOrder, sentenceId, playing.pace, pageLabels)
         val blockIndex = currentOrder.blockIndexOf(sentenceId)
         val bookPercent = Progress.percentRead(sentenceId, opened.sentenceIdEnd) ?: 0
         val hasToc = opened.toc.isNotEmpty()
@@ -377,7 +377,7 @@ class ReaderViewModel(
             sleepShort = sleepShort,
             sleepSummary = sleepSummary(playing.sleep),
             bookPercent = bookPercent,
-            bookTimeLeft = Progress.formatTimeLeft(currentOrder.secondsLeft(sentenceId, rate)),
+            bookTimeLeft = Progress.formatTimeLeft(currentOrder.secondsLeft(sentenceId, playing.pace)),
             bookFraction = fraction(sentenceId, opened),
             bufferedFraction = bufferedFraction(playing, opened, currentOrder),
             chapterTicks = chapterStarts.takeIf { it.size <= MAX_TICKS }.orEmpty().map { fraction(it, opened) },
@@ -403,7 +403,7 @@ class ReaderViewModel(
                 currentPage = currentOrder.sentence(sentenceId)?.pageIndex,
                 back = back(),
                 player = player,
-                listen = listenInfo(opened, currentOrder, sentenceId, labels, bookPercent, rate),
+                listen = listenInfo(opened, currentOrder, sentenceId, labels, bookPercent, playing.pace),
                 helper = HelperLines.of(helper.state.value, playing),
                 banner = banner(it.banner, playing, voice.state.value),
                 content = (it.content as? ReaderContent.Ready)?.let { ready -> ready.copy(outline = ReaderModel.outline(opened, pageLabels, sentenceId)) } ?: it.content,
@@ -496,7 +496,7 @@ class ReaderViewModel(
         viewModelScope.launch { audiobook.unlink() }
     }
 
-    private fun listenInfo(opened: Document, currentOrder: PlaybackOrder, sentenceId: Int, labels: PlaceLabels, bookPercent: Int, rate: Float): ListenInfo {
+    private fun listenInfo(opened: Document, currentOrder: PlaybackOrder, sentenceId: Int, labels: PlaceLabels, bookPercent: Int, pace: ListeningPace): ListenInfo {
         val blockIndex = currentOrder.blockIndexOf(sentenceId)
         val block = blockIndex?.let(opened.blocks::get)
         val location = Toc.location(opened.toc, sentenceId)
@@ -507,7 +507,7 @@ class ReaderViewModel(
         } else {
             emptyList()
         }
-        val left = if (location != null) currentOrder.secondsBetween(sentenceId, Toc.entryEndSentenceId(opened.toc, location.chapterIndex), rate) else currentOrder.secondsLeft(sentenceId, rate)
+        val left = if (location != null) currentOrder.secondsBetween(sentenceId, Toc.entryEndSentenceId(opened.toc, location.chapterIndex), pace) else currentOrder.secondsLeft(sentenceId, pace)
         return ListenInfo(
             bookTitle = opened.title,
             title = labels.listenTitle(),
@@ -528,11 +528,12 @@ class ReaderViewModel(
     private fun bufferedFraction(playing: PlaybackState, opened: Document, currentOrder: PlaybackOrder): Float {
         val sentenceId = playing.currentSentenceId ?: return 0f
         if (playing.readyAheadMs <= 0) return 0f
+        val pace = ListeningPace(pauses = playing.pauses)
         var seconds = playing.readyAheadMs / MS_PER_SECOND.toDouble()
         var cursor = sentenceId
         while (seconds > 0) {
             val next = currentOrder.stepFrom(cursor, 1) ?: break
-            seconds -= (currentOrder.sentence(next)?.text?.length ?: 0) / Progress.CHARS_PER_SECOND
+            seconds -= currentOrder.secondsBetween(next, currentOrder.stepFrom(next, 1), pace)
             cursor = next
         }
         return fraction(cursor, opened) - fraction(sentenceId, opened)
@@ -723,7 +724,7 @@ class ReaderViewModel(
     override fun seekLabel(fraction: Float): String {
         val opened = document ?: return ""
         val target = seekTarget(fraction) ?: return ""
-        val labels = PlaceLabels.of(opened, order, target, 1f, pageLabels)
+        val labels = PlaceLabels.of(opened, order, target, ListeningPace(), pageLabels)
         return listOfNotNull("p. ${labels.pageLabel}", labels.chapter?.number?.let { "Ch. $it" }).joinToString(" · ")
     }
 

@@ -889,7 +889,7 @@ class Media3PlaybackController(
 
     /** File 09 §3.3: title = the sentence (or the section title with the setting off), artist = "Ch. 7 · Book". */
     private fun item(opened: Document, built: PlaybackOrder, sentenceId: Int): MediaItem {
-        val labels = PlaceLabels.of(opened, built, sentenceId, params.rate, pageLabels)
+        val labels = PlaceLabels.of(opened, built, sentenceId, mutable.value.pace, pageLabels)
         val sentenceOnLock = settings.settings.value.sentenceOnLockScreen
         val title = if (sentenceOnLock) shorten(built.sentence(sentenceId)?.text.orEmpty()) else labels.listenTitle()
         val artist = if (sentenceOnLock) labels.mediaArtist(opened.title) else opened.title

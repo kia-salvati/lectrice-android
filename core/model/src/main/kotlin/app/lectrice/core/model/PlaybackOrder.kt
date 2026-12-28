@@ -2,8 +2,8 @@ package app.lectrice.core.model
 
 /**
  * What playback reads, in order, for one setting of "Read code & tables aloud". The ids come from the core's
- * `playback_order` (the one source for the player, read-ahead and export); this class adds the lookups the UI needs.
- * Lengths use the shown text (README §4.7: Kotlin estimates from the sentence text).
+ * `playback_order` (the one source for the player, read-ahead and export; silent sentences aren't in it); this class adds the
+ * lookups the UI needs. Lengths use the shown text (README §4.7), which is as long as the spoken one but for a sentence in a thousand.
  */
 class PlaybackOrder(val sentenceIds: List<Int>, document: Document) {
     private val positionOf: Map<Int, Int> = sentenceIds.withIndex().associate { (position, id) -> id to position }
@@ -12,8 +12,8 @@ class PlaybackOrder(val sentenceIds: List<Int>, document: Document) {
     private val blockIndexOfAny: Map<Int, Int>
     private val sentenceById: Map<Int, Sentence>
 
-    /** charsFrom[i] = characters from sentenceIds[i] to the end, with one trailing 0. */
-    private val charsFrom: IntArray
+    /** From the start of sentenceIds[i] to the end; one more at the end: nothing. */
+    private val lengthFrom: Array<ReadingLength>
 
     init {
         val blockIndex = HashMap<Int, Int>()
@@ -24,8 +24,15 @@ class PlaybackOrder(val sentenceIds: List<Int>, document: Document) {
         }
         blockIndexOfAny = blockIndex
         sentenceById = sentences
-        charsFrom = IntArray(sentenceIds.size + 1)
-        for (i in sentenceIds.indices.reversed()) charsFrom[i] = charsFrom[i + 1] + (sentences[sentenceIds[i]]?.text?.length ?: 0)
+        lengthFrom = Array(sentenceIds.size + 1) { ReadingLength() }
+        for (i in sentenceIds.indices.reversed()) lengthFrom[i] = lengthFrom[i + 1] + ReadingLength.of(sentences[sentenceIds[i]]?.text.orEmpty(), pauseAfter(document, i))
+    }
+
+    /** Null: nothing is read after it. */
+    private fun pauseAfter(document: Document, position: Int): PauseKind? {
+        val block = blockIndexOfAny[sentenceIds[position]] ?: return null
+        val next = sentenceIds.getOrNull(position + 1)?.let(blockIndexOfAny::get) ?: return null
+        return PauseKind.between(document.blocks[block], document.blocks[next])
     }
 
     val isEmpty: Boolean get() = sentenceIds.isEmpty()
@@ -70,16 +77,15 @@ class PlaybackOrder(val sentenceIds: List<Int>, document: Document) {
         return savedSentenceId != null && savedSentenceId >= last
     }
 
-    /** Listening seconds from (after) [fromSentenceId] to [toSentenceId] (null = the end of the book). */
-    fun secondsBetween(fromSentenceId: Int, toSentenceId: Int?, rate: Float): Double {
-        val from = positionOfAny(fromSentenceId)?.plus(1) ?: sentenceIds.size
-        val to = toSentenceId?.let(::positionOfAny) ?: sentenceIds.size
-        val chars = (charsFrom[from.coerceAtMost(sentenceIds.size)] - charsFrom[to.coerceAtMost(sentenceIds.size)]).coerceAtLeast(0)
-        return chars / Progress.CHARS_PER_SECOND / rate
+    /** Listening seconds from the start of [fromSentenceId] to the start of [toSentenceId] (null = the end of the book); 0 when that isn't after it. */
+    fun secondsBetween(fromSentenceId: Int, toSentenceId: Int?, pace: ListeningPace): Double {
+        val from = positionNear(fromSentenceId)
+        val to = toSentenceId?.let(::positionNear) ?: sentenceIds.size
+        return if (to > from) (lengthFrom[from] - lengthFrom[to]).seconds(pace) else 0.0
     }
 
-    /** Listening seconds after the current sentence to the end of the book. */
-    fun secondsLeft(sentenceId: Int, rate: Float): Double = secondsBetween(sentenceId, null, rate)
+    /** Listening seconds from the start of this sentence to the end of the book, as [ReadingProgress.secondsLeft] counts them, too. */
+    fun secondsLeft(sentenceId: Int, pace: ListeningPace): Double = secondsBetween(sentenceId, null, pace)
 
     private fun positionOfAny(sentenceId: Int): Int? = resolvePlayable(sentenceId)?.let(positionOf::get)
 }

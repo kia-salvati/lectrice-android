@@ -8,6 +8,7 @@ import app.lectrice.core.model.Letters
 import app.lectrice.core.model.Lines
 import app.lectrice.core.model.PageLook
 import app.lectrice.core.model.Paper
+import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.Spacing
 import app.lectrice.core.model.TextSize
@@ -48,6 +49,19 @@ class PreferencesSettingsStoreTest {
         assertEquals(true, store().settings.value.stepBack)
         store().update { it.copy(stepBack = false) }
         assertEquals(false, store().settings.value.stepBack)
+    }
+
+    @Test
+    fun `the pauses are Natural until somebody chooses others, also after an update`() {
+        phone.settings.edit().putInt("defaultSpeed", 125).putBoolean("firstRunDone", true).apply()
+        assertEquals(PauseStyle.Natural, store().settings.value.pauses)
+        for (style in PauseStyle.entries) {
+            store().update { it.copy(pauses = style) }
+            assertEquals(style, store().settings.value.pauses)
+        }
+        store().update { it.copy(stepBack = false) }
+        phone.settings.edit().putString("pauses", "endless").apply()
+        assertEquals("a value of a later version costs only itself", Triple(PauseStyle.Natural, false, 125), store().settings.value.run { Triple(pauses, stepBack, speed.percent) })
     }
 
     @Test

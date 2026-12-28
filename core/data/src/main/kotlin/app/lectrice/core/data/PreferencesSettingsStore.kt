@@ -10,6 +10,7 @@ import app.lectrice.core.model.Letters
 import app.lectrice.core.model.Lines
 import app.lectrice.core.model.PageLook
 import app.lectrice.core.model.Paper
+import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.ReadAheadMinutes
 import app.lectrice.core.model.ReadAloud
@@ -82,6 +83,7 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
                 skippedBlocks = prefs.getBoolean(READ_SKIPPED, defaults.readAloud.skippedBlocks),
                 footnotes = prefs.getBoolean(READ_FOOTNOTES, defaults.readAloud.footnotes),
             ),
+            pauses = PauseStyle.byId(prefs.getString(PAUSES, null)) ?: defaults.pauses,
             stepBack = prefs.getBoolean(STEP_BACK, defaults.stepBack),
             readAhead = ReadAheadMinutes.fromMinutes(prefs.getInt(READ_AHEAD, defaults.readAhead.minutes)),
             sentenceOnLockScreen = prefs.getBoolean(LOCK_SENTENCE, defaults.sentenceOnLockScreen),
@@ -122,6 +124,7 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
             .putInt(SPEED, settings.speed.percent)
             .putBoolean(READ_SKIPPED, settings.readAloud.skippedBlocks)
             .putBoolean(READ_FOOTNOTES, settings.readAloud.footnotes)
+            .putString(PAUSES, settings.pauses.id)
             .putBoolean(STEP_BACK, settings.stepBack)
             .putInt(READ_AHEAD, settings.readAhead.minutes)
             .putBoolean(LOCK_SENTENCE, settings.sentenceOnLockScreen)
@@ -160,6 +163,7 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
         const val SPEED = "defaultSpeed"
         const val READ_SKIPPED = "readSkipped"
         const val READ_FOOTNOTES = "readFootnotes"
+        const val PAUSES = "pauses"
         const val STEP_BACK = "stepBack"
         const val READ_AHEAD = "readAhead"
         const val LOCK_SENTENCE = "lockScreenSentence"

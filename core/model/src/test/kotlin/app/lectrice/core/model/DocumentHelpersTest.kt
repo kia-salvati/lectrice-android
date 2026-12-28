@@ -40,9 +40,20 @@ class DocumentHelpersTest {
         assertEquals(0, order.startingSentenceId(null))
         assertEquals(4, order.stepFrom(2, 1))
         assertEquals(2, order.blockIndexOf(4))
-        val seconds = order.secondsLeft(2, 1f)
-        assertEquals(("Code example.".length + "Six seven eight.".length) / Progress.CHARS_PER_SECOND, seconds, 1e-9)
         assertEquals(6, document.sentenceIdEnd)
+    }
+
+    /** "Four five." is the current sentence. A paragraph's pause comes after it and after the cue, and none after the last one. */
+    @Test
+    fun `the time that is left begins with the current sentence and has the pauses in it`() {
+        val order = PlaybackOrder(listOf(0, 1, 2, 4, 5), document)
+        val chars = "Four five.".length + "Code example.".length + "Six seven eight.".length
+        assertEquals(chars / 17.5 + 2 * 0.55, order.secondsLeft(2, ListeningPace()), 1e-9)
+        assertEquals((chars / 17.0 + 2 * 0.9) / 1.5, order.secondsLeft(2, ListeningPace(PlaybackSpeed.fromPercent(150), PauseStyle.Long)), 1e-9)
+        assertEquals("up to a later one", "Four five.".length / 17.5 + 0.55, order.secondsBetween(2, 4, ListeningPace()), 1e-9)
+        assertEquals("one that isn't read counts as the next one that is", order.secondsLeft(4, ListeningPace()), order.secondsLeft(3, ListeningPace()), 1e-9)
+        assertEquals("behind it", 0.0, order.secondsBetween(2, 1, ListeningPace()), 1e-9)
+        assertEquals("the same as for the library", ReadingProgress(false, ReadingParts(ReadingLength(chars.toLong(), paragraphBreaks = 2))).secondsLeft(AppSettings()), order.secondsLeft(2, ListeningPace()), 1e-9)
     }
 
     @Test
@@ -56,7 +67,7 @@ class DocumentHelpersTest {
     @Test
     fun placeLabels() {
         val order = PlaybackOrder(listOf(0, 1, 2, 4, 5), document)
-        val labels = PlaceLabels.of(document, order, 2, 1f, Pages.labelLookup(document.pages))
+        val labels = PlaceLabels.of(document, order, 2, ListeningPace(), Pages.labelLookup(document.pages))
         assertEquals(listOf(StatusPart("Ch. 1"), StatusPart("p. ii")), labels.pillLocation(hasToc = true))
         assertEquals("Ch. 1 · The Long Book", labels.mediaArtist("The Long Book"))
         assertEquals("33 % of chapter 1", labels.listenProgress(50))

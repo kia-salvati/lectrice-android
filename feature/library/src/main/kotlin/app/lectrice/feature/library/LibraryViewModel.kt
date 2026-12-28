@@ -145,7 +145,7 @@ class LibraryViewModel(
             }
         }
         // The time left on the card is at the listening speed, which can change in Settings and in the reader.
-        viewModelScope.launch { settings.settings.map { it.speed }.distinctUntilChanged().drop(1).collect { cardSummary?.let(::fillCard) } }
+        viewModelScope.launch { settings.settings.map { it.pace }.distinctUntilChanged().drop(1).collect { cardSummary?.let(::fillCard) } }
         reload()
     }
 
@@ -237,16 +237,16 @@ class LibraryViewModel(
             val overview = suspendRunCatching { library.overview(summary.id) }.getOrNull()
             if (overview == null || overview.isOutdated) return@launch
             val document = suspendRunCatching { library.getDocument(summary.id, markOpened = false) }.getOrNull() ?: return@launch
-            val speed = settings.settings.value.speed
+            val pace = settings.settings.value.pace
             val order = PlaybackOrder(library.playbackOrder(summary.id, settings.settings.value.readAloud), document)
             val finished = order.isFinishedAt(summary.lastSentenceId) || Progress.isFinished(Progress.percentRead(summary.lastSentenceId, summary.sentenceCount))
             // A finished book shows where it ended (its saved place can be past the last sentence that is read).
             val sentence = (if (finished) order.lastSentenceId else order.startingSentenceId(summary.lastSentenceId)) ?: return@launch
-            val labels = PlaceLabels.of(document, order, sentence, speed.rate, Pages.labelLookup(document.pages))
+            val labels = PlaceLabels.of(document, order, sentence, pace, Pages.labelLookup(document.pages))
             state.update { current ->
                 current.copy(continueCard = current.continueCard?.takeIf { it.documentId == summary.id }?.copy(
                     location = labels.cardLocation(),
-                    timeLeft = if (finished) null else Progress.formatTimeLeft(order.secondsLeft(sentence, speed.rate)),
+                    timeLeft = if (finished) null else Progress.formatTimeLeft(order.secondsLeft(sentence, pace)),
                     finished = finished,
                     playLabel = if (finished) CardPlayLabel.Again(summary.title) else CardPlayLabel.FromPage(summary.title, labels.pageLabel),
                 ))

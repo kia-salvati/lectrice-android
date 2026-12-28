@@ -15,7 +15,7 @@ data class PlaceLabels(
     val sectionTitle: String?,
     /** Percent of the current chapter, when there is one. */
     val chapterPercent: Int?,
-    /** Listening seconds left in the current chapter. */
+    /** Listening seconds left in the current chapter, from the start of the sentence. */
     val chapterSecondsLeft: Double?,
 ) {
     /** "of 18" counts PDF pages, so it only follows a printed label that is the PDF page's number. */
@@ -71,7 +71,7 @@ data class PlaceLabels(
     }
 
     companion object {
-        fun of(document: Document, order: PlaybackOrder?, sentenceId: Int, rate: Float, pageLabels: Map<Int, String>): PlaceLabels {
+        fun of(document: Document, order: PlaybackOrder?, sentenceId: Int, pace: ListeningPace, pageLabels: Map<Int, String>): PlaceLabels {
             val sentence = order?.sentence(sentenceId) ?: document.blocks.firstNotNullOfOrNull { block ->
                 block.sentences.firstOrNull { it.id == sentenceId } ?: block.cue?.takeIf { it.id == sentenceId }
             }
@@ -87,7 +87,7 @@ data class PlaceLabels(
                 chapterTitle = chapterEntry?.title,
                 sectionTitle = location?.sectionIndex?.let { document.toc[it].title },
                 chapterPercent = location?.let { Toc.percentThrough(document.toc, it.chapterIndex, sentenceId, document.sentenceIdEnd) },
-                chapterSecondsLeft = if (location != null && order != null) order.secondsBetween(sentenceId, chapterEnd, rate) else null,
+                chapterSecondsLeft = if (location != null && order != null) order.secondsBetween(sentenceId, chapterEnd, pace) else null,
             )
         }
     }

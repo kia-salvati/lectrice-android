@@ -35,6 +35,8 @@ data class AppSettings(
     /** The speed the user set last, in the reader or in Settings: every book is read at it. */
     val speed: PlaybackSpeed = PlaybackSpeed.DEFAULT,
     val readAloud: ReadAloud = ReadAloud(),
+    /** How long it is quiet between what is read. */
+    val pauses: PauseStyle = PauseStyle.DEFAULT,
     /** After a pause of 5 minutes or more, Play starts a sentence earlier. */
     val stepBack: Boolean = true,
     val readAhead: ReadAheadMinutes = ReadAheadMinutes.DEFAULT,
@@ -53,7 +55,9 @@ data class AppSettings(
     val notificationAsked: Boolean = false,
     /** Of no use on the phone. They go on into its own backups, so a computer finds them there again. */
     val ofComputer: ComputerSettings = ComputerSettings(),
-)
+) {
+    val pace: ListeningPace get() = ListeningPace(speed, pauses)
+}
 
 interface SettingsStore {
     val settings: StateFlow<AppSettings>

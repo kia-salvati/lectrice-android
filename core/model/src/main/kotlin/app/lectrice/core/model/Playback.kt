@@ -85,6 +85,8 @@ data class PlaybackState(
     val speed: PlaybackSpeed = PlaybackSpeed.DEFAULT,
     val voiceId: String = Voices.DEFAULT_VOICE_ID,
     val readAloud: ReadAloud = ReadAloud(),
+    /** As chosen, also while the book plays from its audiobook, which has the pauses it was made with. */
+    val pauses: PauseStyle = PauseStyle.DEFAULT,
     val sleep: SleepTimer = SleepTimer.Off,
     /** Estimated 1× audio already made after the current sentence (core C25). */
     val readyAheadMs: Long = 0,
@@ -111,6 +113,8 @@ data class PlaybackState(
     val onItsWay: OnItsWay? = null,
 ) {
     val isPlaying: Boolean get() = status == PlaybackStatus.Playing || status == PlaybackStatus.Preparing || status == PlaybackStatus.CatchingUp
+
+    val pace: ListeningPace get() = ListeningPace(speed, pauses)
 
     /** It plays, or goes on by itself: nobody who only looks at another book ends that ([HeardBookRules]). */
     val isListenedTo: Boolean get() = isPlaying || isWaiting

@@ -23,6 +23,7 @@ import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.LibraryNotice
 import app.lectrice.core.model.LibraryNotices
 import app.lectrice.core.model.LibraryRepository
+import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.PdfInfo
 import app.lectrice.core.model.PdfSource
 import app.lectrice.core.model.OnItsWay
@@ -495,7 +496,7 @@ class LibraryViewModelTest {
     }
 
     @Test
-    fun `a new speed changes the time left on the card`() = runTest(dispatcher) {
+    fun `a new speed and other pauses change the time left on the card`() = runTest(dispatcher) {
         library.lastSentenceId = 0
         library.document = longDocument()
         val model = viewModel()
@@ -505,6 +506,11 @@ class LibraryViewModelTest {
         advanceUntilIdle()
 
         assertEquals("8 min left", model.uiState.value.continueCard!!.timeLeft)
+
+        settings.update { it.copy(pauses = PauseStyle.Long) }
+        advanceUntilIdle()
+
+        assertEquals("the commas are longer, too", "9 min left", model.uiState.value.continueCard!!.timeLeft)
     }
 
     @Test
@@ -816,9 +822,9 @@ private class FakeSettings : SettingsStore by unused() {
     override fun forgetBook(documentId: String) = Unit
 }
 
-/** Ten minutes at 1× after its first sentence. */
+/** Ten minutes at 1×, or a moment less. */
 private fun longDocument(): Document {
-    val sentences = listOf(Sentence(0, "Lamps.", 1), Sentence(1, "x".repeat((10 * 60 * Progress.CHARS_PER_SECOND).toInt()), 1))
+    val sentences = listOf(Sentence(0, "Lamps.", 1), Sentence(1, "x".repeat((598 * PauseStyle.DEFAULT.charsPerSecond).toInt()), 1))
     return Document(BOOK, "Copper Lamps", 1, 1, emptyList(), emptyList(), listOf(Block(0, BlockKind.Paragraph, null, 1, true, null, sentences, null)), 0)
 }
 

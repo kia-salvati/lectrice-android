@@ -18,4 +18,15 @@ class ReadingProgressTest {
         assertEquals(ReadingLength(1_043, 11, 6, 2), left.read(ReadAloud(footnotes = true)))
         assertEquals(ReadingLength(1_230, 16, 6, 2), left.read(ReadAloud(skippedBlocks = true, footnotes = true)))
     }
+
+    /** 1,013 characters with ten breaks after sentences, five after paragraphs and two at titles. */
+    @Test
+    fun `the time that is left goes by the pauses, the speed and what is read aloud`() {
+        val progress = ReadingProgress(isFinished = false, left)
+        fun seconds(settings: AppSettings) = progress.secondsLeft(settings)
+        assertEquals("Natural at first", 1_013 / 17.5 + 2.5 + 2.75 + 1.4, seconds(AppSettings()), 1e-6)
+        assertEquals(1_013 / 18.0, seconds(AppSettings(pauses = PauseStyle.Short)), 1e-6)
+        assertEquals((1_013 / 17.0 + 5 + 4.5 + 1.9) / 2, seconds(AppSettings(pauses = PauseStyle.Long, speed = PlaybackSpeed.MAX)), 1e-6)
+        assertEquals(1_043 / 18.0, seconds(AppSettings(pauses = PauseStyle.Short, readAloud = ReadAloud(footnotes = true))), 1e-6)
+    }
 }

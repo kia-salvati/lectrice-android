@@ -29,6 +29,7 @@ data class BackupSettings(
         look = lookOn(here.look),
         keepScreenOn = page?.screenOn ?: here.keepScreenOn,
         stepBack = stepBack ?: here.stepBack,
+        pauses = pauses ?: here.pauses,
         ofComputer = ComputerSettings(stayAwake = stayAwake ?: here.ofComputer.stayAwake, letterKeys = letterKeys ?: here.ofComputer.letterKeys),
     )
 
@@ -54,6 +55,7 @@ data class BackupSettings(
             stepBack = settings.stepBack,
             stayAwake = settings.ofComputer.stayAwake,
             letterKeys = settings.ofComputer.letterKeys,
+            pauses = settings.pauses,
         )
     }
 }

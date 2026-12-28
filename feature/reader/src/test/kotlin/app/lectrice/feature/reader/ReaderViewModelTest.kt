@@ -2,20 +2,26 @@ package app.lectrice.feature.reader
 
 import androidx.lifecycle.ViewModelStore
 import app.lectrice.core.model.AudioSource
+import app.lectrice.core.model.Block
+import app.lectrice.core.model.BlockKind
 import app.lectrice.core.model.Bookmark
 import app.lectrice.core.model.BookmarkState
+import app.lectrice.core.model.Document
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.HelperLink
 import app.lectrice.core.model.HelperState
 import app.lectrice.core.model.JumpHistory
 import app.lectrice.core.model.LibraryRepository
 import app.lectrice.core.model.PageSize
+import app.lectrice.core.model.PauseKind
+import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackState
 import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.PrepareScope
 import app.lectrice.core.model.PrepareState
 import app.lectrice.core.model.SearchMatch
+import app.lectrice.core.model.Sentence
 import app.lectrice.core.model.TocEntry
 import app.lectrice.core.model.UnsavedNotes
 import app.lectrice.core.model.VoiceState
@@ -513,6 +519,44 @@ class ReaderViewModelTest {
         model.bannerAction()
         advanceUntilIdle()
         assertEquals(1 to 0, voice.retries to playback.plays)
+    }
+
+    /** 238 seconds of text in the first chapter and 598 in the second, at 1× with Natural pauses. */
+    private fun longBook(): Document {
+        fun text(seconds: Int) = "x".repeat((seconds * PauseStyle.Natural.charsPerSecond).toInt())
+        val texts = listOf("1. First", text(238), "2. Second", text(598))
+        val blocks = texts.mapIndexed { id, text -> Block(id, if (id % 2 == 0) BlockKind.Heading else BlockKind.Paragraph, null, 1, spoken = true, null, listOf(Sentence(id, text, 1)), null) }
+        return document.copy(blocks = blocks, toc = listOf(TocEntry(0, "1. First", 1, 0, 1), TocEntry(1, "2. Second", 1, 2, 1)))
+    }
+
+    @Test
+    fun `the time that is left goes by the speed and the pauses, for the book and the chapter`() = runTest(dispatcher) {
+        val model = viewModel(library = FakeLibrary(longBook()))
+        fun told() = model.uiState.value.run { listOf(player!!.bookTimeLeft, listen!!.timeLeft, player.chapterLineDetail.substringAfter(" · ").substringBefore(" in it")) }
+        val playing = PlaybackState(documentId = document.id, currentSentenceId = 1, status = PlaybackStatus.Paused)
+        playback.state.value = playing
+        advanceUntilIdle()
+        assertEquals(listOf("14 min left", "4 min left", "4 min left"), told())
+
+        playback.state.value = playing.copy(pauses = PauseStyle.Long)
+        advanceUntilIdle()
+        assertEquals(listOf("15 min left", "5 min left", "5 min left"), told())
+
+        playback.state.value = playing.copy(speed = PlaybackSpeed.MAX)
+        advanceUntilIdle()
+        assertEquals(listOf("7 min left", "2 min left", "2 min left"), told())
+    }
+
+    /** The core tells how long the sentences take that are ready, pauses included: here the second title. */
+    @Test
+    fun `the part of the book that is ready ends with the last ready sentence`() = runTest(dispatcher) {
+        val model = viewModel(library = FakeLibrary(longBook()))
+        for (style in PauseStyle.entries) {
+            val readyMs = "2. Second".length / style.charsPerSecond * 1_000 + style.addedMs(PauseKind.Title)
+            playback.state.value = PlaybackState(documentId = document.id, currentSentenceId = 1, status = PlaybackStatus.Playing, pauses = style, readyAheadMs = readyMs.toLong())
+            advanceUntilIdle()
+            assertEquals("$style", 1 / 3f, model.uiState.value.player!!.bufferedFraction, 1e-6f)
+        }
     }
 
     @Test

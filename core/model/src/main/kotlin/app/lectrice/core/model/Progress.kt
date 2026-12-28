@@ -5,9 +5,6 @@ import kotlin.math.floor
 
 /** Ports of `frontend/src/utils/progress.ts` and `time.ts` (README §4.7). */
 object Progress {
-    /** Measured: 18 characters per second of 1× speech (≈ 189 words a minute). */
-    const val CHARS_PER_SECOND = 18.0
-
     private const val SECONDS_PER_MINUTE = 60
     private const val MINUTES_PER_HOUR = 60
     private const val PERCENT = 100

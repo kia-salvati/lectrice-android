@@ -1,5 +1,8 @@
 package app.lectrice.core.model
 
+/** What decides how long a text takes to hear. */
+data class ListeningPace(val speed: PlaybackSpeed = PlaybackSpeed.DEFAULT, val pauses: PauseStyle = PauseStyle.DEFAULT)
+
 /** How much there is to read, whatever the pauses: [chars] of the spoken text in code points, and the breaks after its sentences by their kind. */
 data class ReadingLength(val chars: Long = 0, val sentenceBreaks: Long = 0, val paragraphBreaks: Long = 0, val titleBreaks: Long = 0) {
     operator fun plus(other: ReadingLength) = ReadingLength(
@@ -8,6 +11,32 @@ data class ReadingLength(val chars: Long = 0, val sentenceBreaks: Long = 0, val 
         paragraphBreaks + other.paragraphBreaks,
         titleBreaks + other.titleBreaks,
     )
+
+    operator fun minus(other: ReadingLength) = ReadingLength(
+        chars - other.chars,
+        sentenceBreaks - other.sentenceBreaks,
+        paragraphBreaks - other.paragraphBreaks,
+        titleBreaks - other.titleBreaks,
+    )
+
+    /** How long it takes to hear. */
+    fun seconds(pace: ListeningPace): Double = pace.pauses.run {
+        val pausesMs = sentenceBreaks * addedMs(PauseKind.Sentence) + paragraphBreaks * addedMs(PauseKind.Paragraph) + titleBreaks * addedMs(PauseKind.Title)
+        (chars / charsPerSecond + pausesMs / MS_PER_SECOND) * PERCENT / pace.speed.percent
+    }
+
+    companion object {
+        private const val MS_PER_SECOND = 1_000.0
+        private const val PERCENT = 100
+
+        /** One sentence, and the pause after it; null: nothing is read after it. */
+        fun of(text: String, pause: PauseKind?) = ReadingLength(
+            chars = text.codePointCount(0, text.length).toLong(),
+            sentenceBreaks = if (pause == PauseKind.Sentence) 1 else 0,
+            paragraphBreaks = if (pause == PauseKind.Paragraph) 1 else 0,
+            titleBreaks = if (pause == PauseKind.Title) 1 else 0,
+        )
+    }
 }
 
 /** Apart by what "read aloud" turns on and off. */
@@ -32,4 +61,7 @@ data class ReadingProgress(
     /** Nothing of the text comes after the place. */
     val isFinished: Boolean,
     val left: ReadingParts,
-)
+) {
+    /** How long it takes to hear what is left, as [settings] have it read. For the book that is open, [PlaybackOrder.secondsLeft] tells the same. */
+    fun secondsLeft(settings: AppSettings): Double = left.read(settings.readAloud).seconds(settings.pace)
+}
