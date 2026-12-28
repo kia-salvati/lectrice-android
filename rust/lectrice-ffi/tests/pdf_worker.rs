@@ -212,6 +212,8 @@ fn a_restored_place_waits_for_its_pdf_also_over_a_restart() {
         step_back: None,
         stay_awake: None,
         letter_keys: None,
+        page: None,
+        pauses: None,
     };
     let Opened { core, id, _work } = opened_with(Worker::Real);
     core.rename_document(id.clone(), Some("Paper boats".into())).unwrap();
@@ -219,7 +221,7 @@ fn a_restored_place_waits_for_its_pdf_also_over_a_restart() {
 
     let other = tempfile::tempdir().unwrap();
     let start = || LectriceCore::new(config(other.path()), Arc::new(NoLog), Some(Arc::new(ThreadHost { worker: Worker::Real, pdfium: pdfium() }))).unwrap();
-    assert_eq!(start().restore_backup(backup.bytes, false, None).unwrap().books_waiting, 1);
+    assert_eq!(start().restore_backup(backup.bytes, false, Vec::new()).unwrap().books_waiting, 1);
     let pdf_path = other.path().join("renamed.pdf");
     std::fs::write(&pdf_path, one_page_pdf()).unwrap();
     let imported = start().import_pdf(pdf_path.display().to_string(), "renamed.pdf".into(), None).unwrap();

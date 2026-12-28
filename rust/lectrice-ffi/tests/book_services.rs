@@ -8,7 +8,8 @@ use lectrice_domain::cleaning::CLEANER_VERSION;
 use lectrice_domain::document::{Block, BlockKind, Document, DocumentMeta, Sentence};
 use lectrice_domain::{Clock, DocumentId, DocumentWriter, FailedUpdate, SentenceId, Timestamp};
 use lectrice_ffi::{
-    BackupDeviceRecord, BackupSettingsRecord, CancelSignal, CoreConfig, CoreError, CoreResult, LectriceCore, LogLevel, LogSink, max_note_chars,
+    BackupDeviceRecord, BackupPageRecord, BackupSettingsRecord, CancelSignal, CoreConfig, CoreError, CoreResult, CorrectionKindRecord, LectriceCore, LogLevel,
+    LogSink, PauseStyleRecord, max_note_chars,
 };
 use lectrice_infra::{FsDocumentRepository, SystemClock};
 use tempfile::TempDir;
@@ -230,7 +231,7 @@ fn a_name_that_an_older_test_build_saved_is_a_note() {
     let made = core.make_backup(settings(), "0.2.0".into(), None).unwrap();
     let older = String::from_utf8(made.bytes).unwrap().replace("\"note\"", "\"name\"");
     let new = phone(true);
-    assert_eq!(new.restore_backup(older.into_bytes(), false, None).unwrap().books_updated, 1);
+    assert_eq!(new.restore_backup(older.into_bytes(), false, Vec::new()).unwrap().books_updated, 1);
     assert_eq!(new.list_bookmarks(book_id()).unwrap()[0].note.as_deref(), Some("Roof"));
 }
 
@@ -258,7 +259,7 @@ fn a_changed_note_is_in_the_next_file_for_a_new_phone() {
     let next = old.make_backup(settings(), "0.2.0".into(), Some(first)).unwrap().bytes;
 
     let new = phone(false);
-    assert_eq!(new.restore_backup(next.clone(), true, None).unwrap().books_waiting, 1);
+    assert_eq!(new.restore_backup(next.clone(), true, Vec::new()).unwrap().books_waiting, 1);
     let passed_on = String::from_utf8(new.make_backup(settings(), "0.2.0".into(), None).unwrap().bytes).unwrap();
     for file in [String::from_utf8(next).unwrap(), passed_on] {
         assert!(file.contains("Quay") && !file.contains("Roof"));
@@ -293,6 +294,16 @@ fn settings() -> BackupSettingsRecord {
         step_back: Some(false),
         stay_awake: Some(false),
         letter_keys: Some(true),
+        page: Some(BackupPageRecord {
+            paper: Some("cream".into()),
+            letters: Some("clear".into()),
+            lines: Some("wide".into()),
+            spacing: Some("wider".into()),
+            width: Some("narrow".into()),
+            quiet: Some(false),
+            screen_on: Some(true),
+        }),
+        pauses: Some(PauseStyleRecord::Natural),
     }
 }
 
@@ -309,15 +320,86 @@ fn a_backup_brings_place_name_bookmarks_and_settings_to_another_phone_once() {
     let summary = new.inspect_backup(made.bytes.clone()).unwrap();
     assert_eq!((summary.device, summary.books_here, summary.books_missing, summary.has_settings), (BackupDeviceRecord::Android, 1, 0, true));
 
-    let restored = new.restore_backup(made.bytes.clone(), true, None).unwrap();
+    let restored = new.restore_backup(made.bytes.clone(), true, Vec::new()).unwrap();
     assert_eq!((restored.books_updated, restored.settings), (1, Some(settings())));
     let document = new.get_document(book_id(), false, None).unwrap();
     assert_eq!((document.title.as_str(), document.last_sentence_id), ("Harbour notes", Some(2)));
     assert_eq!(new.list_bookmarks(book_id()).unwrap()[0].note.as_deref(), Some("Roof\nand gulls"));
     assert_eq!(restored.notes_left_out, 0);
 
-    let again = new.restore_backup(made.bytes, false, None).unwrap();
+    let again = new.restore_backup(made.bytes, false, Vec::new()).unwrap();
     assert_eq!((again.books_updated, again.books_unchanged, again.settings), (0, 1, None));
+}
+
+#[test]
+fn what_a_backup_does_not_say_or_nobody_here_knows_is_missing() {
+    let phone = phone(true);
+    let restored = |settings: &str| {
+        let head = r#""format":"lectrice-backup","version":1,"createdAt":"2026-12-24T10:00:00Z","app":{"kind":"desktop","version":"0.3.0"}"#;
+        phone.restore_backup(format!(r#"{{{head},"settings":{settings},"books":[]}}"#).into_bytes(), true, Vec::new()).unwrap().settings.unwrap()
+    };
+    let of_0_3 = restored(r#"{"theme":"dark"}"#);
+    assert_eq!((of_0_3.theme.as_deref(), of_0_3.page, of_0_3.pauses), (Some("dark"), None, None));
+
+    let of_tomorrow = restored(r#"{"pauses":"endless","page":{"paper":"cream","letters":"runes","quiet":"yes"}}"#);
+    let page = of_tomorrow.page.unwrap();
+    assert_eq!((of_tomorrow.pauses, page.paper.as_deref(), page.letters, page.quiet), (None, Some("cream"), None, None));
+}
+
+#[test]
+fn every_open_book_keeps_its_place_in_a_restore() {
+    let place = |phone: &Phone| phone.document_overview(book_id()).unwrap().summary.last_sentence_id;
+    let old = phone(true);
+    old.save_position(book_id(), 1, true).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1_100));
+    let newer = phone(true);
+    newer.save_position(book_id(), 2, true).unwrap();
+    let backup = newer.make_backup(settings(), "0.3.0".into(), None).unwrap().bytes;
+    let another = "7a".repeat(32);
+
+    let report = old.restore_backup(backup.clone(), false, vec![another.clone(), book_id()]).unwrap();
+    assert_eq!((report.open_book_kept_place, place(&old)), (true, Some(1)));
+    let report = old.restore_backup(backup.clone(), false, vec![another]).unwrap();
+    assert_eq!((report.open_book_kept_place, place(&old)), (false, Some(2)));
+    assert_eq!(error_of(old.restore_backup(backup, false, vec!["no book".into()])), "DocumentNotFound");
+}
+
+#[test]
+fn the_library_says_how_much_of_a_book_is_left() {
+    let core = phone(true);
+    let reading = || core.list_recent(10, 0).unwrap().items[0].reading.unwrap();
+    let chars = |texts: &[&str]| texts.iter().map(|text| text.chars().count() as u64).sum::<u64>();
+    let new = reading();
+    assert_eq!((new.is_finished, new.left.text.chars, new.left.text.sentence_breaks), (false, chars(&TEXTS), 3));
+    assert_eq!((new.left.cues.chars, new.left.skipped.chars, new.left.footnotes.chars), (0, 0, 0));
+
+    core.save_position(book_id(), 2, true).unwrap();
+    assert_eq!((reading().is_finished, reading().left.text.chars), (false, chars(&TEXTS[2..])));
+    core.save_position(book_id(), 3, true).unwrap();
+    assert!(reading().is_finished);
+    assert_eq!(core.document_overview(book_id()).unwrap().summary.reading, Some(reading()));
+}
+
+#[test]
+fn an_entry_of_the_list_is_switched_off_for_good_and_goes_into_a_backup() {
+    let old = phone(true);
+    let off = |phone: &Phone| phone.list_corrections().unwrap().into_iter().filter(|entry| !entry.on).map(|entry| entry.id).collect::<Vec<_>>();
+    let list = old.list_corrections().unwrap();
+    assert!(list.iter().all(|entry| !entry.name.is_empty() && !entry.explanation.is_empty() && !entry.examples.is_empty() && entry.on));
+    let has = |kind| list.iter().any(|entry| entry.kind == kind);
+    assert!(has(CorrectionKindRecord::Rule) && has(CorrectionKindRecord::Word));
+
+    let switched = old.switch_correction("money".into(), false).unwrap();
+    assert_eq!((switched.id.as_str(), switched.on, off(&old)), ("money", false, vec!["money".to_string()]));
+    assert_eq!(error_of(old.switch_correction("of-tomorrow".into(), false)), "CorrectionNotFound");
+
+    let backup = old.make_backup(settings(), "0.3.0".into(), None).unwrap().bytes;
+    let new = phone(true);
+    new.restore_backup(backup.clone(), false, Vec::new()).unwrap();
+    assert!(off(&new).is_empty(), "the settings weren't wanted");
+    new.restore_backup(backup, true, Vec::new()).unwrap();
+    assert_eq!(off(&new), ["money"]);
+    assert!(new.switch_correction("money".into(), true).unwrap().on && off(&new).is_empty());
 }
 
 #[test]
@@ -332,7 +414,7 @@ fn a_restore_says_which_of_two_different_notes_gave_way() {
     let later = noted("Quay");
     let backup_of = |phone: &Phone| phone.make_backup(settings(), "0.2.0".into(), None).unwrap().bytes;
     let restored = |phone: &Phone, backup| {
-        let report = phone.restore_backup(backup, false, None).unwrap();
+        let report = phone.restore_backup(backup, false, Vec::new()).unwrap();
         (report.notes_replaced, report.notes_not_used, phone.list_bookmarks(book_id()).unwrap()[0].note.clone())
     };
     assert_eq!(restored(&later, backup_of(&earlier)), (0, 1, Some("Quay".into())), "the one here is newer");
@@ -347,7 +429,7 @@ fn a_book_that_is_not_here_waits_and_goes_on_into_the_next_backup() {
     let made = old.make_backup(settings(), "0.2.0".into(), None).unwrap();
 
     let empty = phone(false);
-    assert_eq!(empty.restore_backup(made.bytes, false, None).unwrap().books_waiting, 1);
+    assert_eq!(empty.restore_backup(made.bytes, false, Vec::new()).unwrap().books_waiting, 1);
     assert_eq!((empty.count_waiting().unwrap(), old.count_waiting().unwrap()), (1, 0));
     let passed_on = empty.make_backup(settings(), "0.2.0".into(), None).unwrap();
     assert_eq!(passed_on.books, 0, "it is not in this library");
@@ -365,7 +447,7 @@ fn a_book_that_was_only_opened_is_counted_as_one_with_nothing_to_bring_back() {
     let empty = phone(false);
 
     let summary = empty.inspect_backup(made.bytes.clone()).unwrap();
-    let report = empty.restore_backup(made.bytes, false, None).unwrap();
+    let report = empty.restore_backup(made.bytes, false, Vec::new()).unwrap();
 
     assert_eq!((summary.books_missing, summary.books_with_nothing), (0, 1));
     assert_eq!((report.books_waiting, report.books_with_nothing), (0, 1));
@@ -375,7 +457,7 @@ fn a_book_that_was_only_opened_is_counted_as_one_with_nothing_to_bring_back() {
 fn a_file_that_is_no_backup_or_a_newer_one_is_refused_by_name() {
     let core = phone(true);
     assert_eq!(error_of(core.inspect_backup(b"[[[[".to_vec())), "BackupInvalid");
-    assert_eq!(error_of(core.restore_backup(vec![b' '; lectrice_ffi::max_backup_bytes() as usize + 1], true, None)), "BackupInvalid");
+    assert_eq!(error_of(core.restore_backup(vec![b' '; lectrice_ffi::max_backup_bytes() as usize + 1], true, Vec::new())), "BackupInvalid");
     assert_eq!(error_of(core.inspect_backup(br#"{"format":"lectrice-backup","version":2}"#.to_vec())), "BackupTooNew");
 }
 

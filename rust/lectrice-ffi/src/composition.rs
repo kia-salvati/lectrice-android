@@ -12,9 +12,9 @@ use lectrice_app::speech::ReadAheadSettings;
 use lectrice_domain::cleaning::RuleBasedCleaner;
 use lectrice_domain::{AppResult, PdfPageSource, SpeechEngine, SpeechHelper, Voice, VoiceId};
 use lectrice_infra::{
-    CachedLibrary, DeferredSpeechEngine, FsAudioCache, FsDocumentRepository, FsExportRecordStore, FsVoiceSampleCache, FsWaitingPlaces, IsolatedPdfReader,
-    KokoroSettings, KokoroSpeechEngine, PdfLimits, PdfReader, PdfiumTextSource, SentencexSplitter, Sha256ContentHasher, SonicTimeStretch, SystemClock,
-    WavDecoder, WavEncoder,
+    CachedLibrary, DeferredSpeechEngine, FsAudioCache, FsCorrectionStore, FsDocumentRepository, FsExportRecordStore, FsVoiceSampleCache, FsWaitingPlaces,
+    IsolatedPdfReader, KokoroSettings, KokoroSpeechEngine, PdfLimits, PdfReader, PdfiumTextSource, SentencexSplitter, Sha256ContentHasher, SonicTimeStretch,
+    SystemClock, WavDecoder, WavEncoder,
 };
 use tracing::{info, warn};
 
@@ -46,6 +46,8 @@ pub struct Storage {
     voice_samples: Arc<FsVoiceSampleCache>,
     export_records: Arc<FsExportRecordStore>,
     waiting_places: Arc<FsWaitingPlaces>,
+    /// "Words from Lectrice". It reads its file only once.
+    corrections: Arc<FsCorrectionStore>,
     pub exporter: Arc<ExporterSlot>,
 }
 
@@ -68,6 +70,7 @@ impl Storage {
             voice_samples: Arc::new(FsVoiceSampleCache::new(&cache_dir)),
             export_records: Arc::new(FsExportRecordStore::new(&data_dir)),
             waiting_places: Arc::new(FsWaitingPlaces::new(&data_dir)),
+            corrections: Arc::new(FsCorrectionStore::new(&data_dir)),
             exporter: Arc::new(ExporterSlot::default()),
         })
     }
@@ -161,6 +164,7 @@ pub fn assemble_services(config: &CoreConfig, storage: &Storage, engine: Option<
         exporter: storage.exporter.clone(),
         export_records: storage.export_records.clone(),
         waiting_places: storage.waiting_places.clone(),
+        corrections: storage.corrections.clone(),
         time_stretch: Some(Arc::new(SonicTimeStretch)),
     };
     let settings = Settings {

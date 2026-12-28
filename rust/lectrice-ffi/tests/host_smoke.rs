@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use lectrice_ffi::{CoreConfig, EngineConfig, EngineStatus, KokoroVariant, LectriceCore, LogLevel, LogSink, ReadAloudRecord, SpeakArgs};
+use lectrice_ffi::{CoreConfig, EngineConfig, EngineStatus, KokoroVariant, LectriceCore, LogLevel, LogSink, PauseStyleRecord, ReadAloudRecord, SpeakArgs};
 
 const TEXT_ONLY: ReadAloudRecord = ReadAloudRecord { skipped_blocks: false, footnotes: false };
 
@@ -109,8 +109,15 @@ fn imports_an_invented_pdf_and_speaks_its_first_sentence() {
     assert!(matches!(status, EngineStatus::Ready { .. }), "{status:?}");
     assert_eq!(core.list_voices().unwrap().voices.len(), 28);
 
-    let args =
-        SpeakArgs { document_id: imported.summary.id, sentence_id: order[1], voice_id: "af_heart".into(), rate: 1.0, read_aloud: TEXT_ONLY, plan_ahead: true };
+    let args = SpeakArgs {
+        document_id: imported.summary.id,
+        sentence_id: order[1],
+        voice_id: "af_heart".into(),
+        rate: 1.0,
+        read_aloud: TEXT_ONLY,
+        pauses: PauseStyleRecord::Natural,
+        plan_ahead: true,
+    };
     let spoken = core.speak_sentence(args).unwrap();
     assert!(spoken.duration_ms > 1000, "got {} ms", spoken.duration_ms);
     assert_eq!(&spoken.wav[..4], b"RIFF");

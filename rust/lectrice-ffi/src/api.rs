@@ -9,7 +9,7 @@ use lectrice_app::documents::{DocumentOverview, GetDocumentArgs, GetFigureImageA
 use lectrice_app::exports::{EstimateAudioExportArgs, MarkExportSavedArgs, PauseAudioExportArgs, StartAudioExportArgs};
 use lectrice_app::library::PurgeRemovedDocumentsArgs;
 use lectrice_app::services::{Services, delete_unfinished_at_start, purge_removed_at_start};
-use lectrice_app::speech::{PrepareArgs, PrepareStatus, SpeakSentenceArgs, playback_order};
+use lectrice_app::speech::{PrepareArgs, PrepareStatus, SpeakSentenceArgs, SpokenSentence, VoiceSampleArgs, playback_order};
 use lectrice_app::{Cancellation, RequestContext, UseCase};
 use lectrice_domain::{
     AppError, AppResult, AudioDecoder, AudiobookInfo, AudiobookMismatch, AudiobookMode, Document, DocumentId, DocumentReader, ErrorName, ExportFormat,
@@ -29,11 +29,13 @@ use crate::log_bridge::{self, LogSink};
 use crate::pdf_worker::PdfWorkerHost;
 use crate::records::{
     CoreConfig, DamagedBookRecord, DocumentOverviewRecord, DocumentRecord, DocumentSummaryRecord, EngineConfig, EngineStatus, EvictionRecord, ImportResult,
-    PurgeReportRecord, ReadAloudRecord, SpeakArgs, SpeechStatsRecord, SpokenAudio, StorageUsageRecord, SummaryPage, VoiceList,
+    PauseStyleRecord, PurgeReportRecord, ReadAloudRecord, SpeakArgs, SpeechStatsRecord, SpokenAudio, StorageUsageRecord, SummaryPage, VoiceList,
 };
 
 const TARGET: &str = "lectrice_ffi";
 const MS_PER_SECOND: u64 = 1000;
+/// The player gets its clips without a gap between them, so the core has nothing to take off a pause.
+const CLIP_GAP_MS: u32 = 0;
 
 /// What changes when the engine is reloaded: the engine and the services built around it.
 pub(crate) struct Loaded {
@@ -198,7 +200,8 @@ impl LectriceCore {
         Ok(self.services().documents.figure_image.run(&self.context(), args)?)
     }
 
-    /// One book's summary, and whether opening it will clean it again first, without opening it.
+    /// One book's summary, and whether opening it will clean it again first, without opening it. Counts and keeps how much of it is left, if nobody
+    /// has yet.
     pub fn document_overview(&self, document_id: String) -> CoreResult<DocumentOverviewRecord> {
         Ok(self.services().documents.summary.run(&self.context(), DocumentId::parse(&document_id)?)?.into())
     }
@@ -220,7 +223,7 @@ impl LectriceCore {
 
     /// Blocks until the clip is ready (from the cache or made now), and moves the read-ahead to this sentence.
     pub fn speak_sentence(&self, args: SpeakArgs) -> CoreResult<SpokenAudio> {
-        let SpeakArgs { document_id, sentence_id, voice_id, rate, read_aloud, plan_ahead } = args;
+        let SpeakArgs { document_id, sentence_id, voice_id, rate, read_aloud, pauses, plan_ahead } = args;
         let speech = self.services().speech()?;
         let args = SpeakSentenceArgs {
             document_id: DocumentId::parse(&document_id)?,
@@ -228,10 +231,11 @@ impl LectriceCore {
             voice_id: VoiceId::new(voice_id),
             rate,
             read_aloud: read_aloud.into(),
+            pauses: pauses.into(),
+            clip_gap_ms: CLIP_GAP_MS,
             plan_ahead,
         };
-        let spoken = speech.speak_sentence.run(&self.context(), args)?;
-        spoken_audio(spoken.bytes, spoken.ready_ahead_ms)
+        spoken_audio(speech.speak_sentence.run(&self.context(), args)?)
     }
 
     /// Drops the engine (idle for 5 minutes, or the system asked for memory); `reload_engine` brings it back.
@@ -315,10 +319,11 @@ impl LectriceCore {
         Ok(self.services().speech()?.set_read_ahead_minutes.run(&self.context(), minutes)?)
     }
 
-    /// The fixed sample sentence in this voice, made on demand and kept on disk.
-    pub fn speak_voice_sample(&self, voice_id: String) -> CoreResult<SpokenAudio> {
-        let spoken = self.services().speech()?.voice_sample.run(&self.context(), VoiceId::new(voice_id))?;
-        spoken_audio(spoken.bytes, spoken.ready_ahead_ms)
+    /// Without `pauses` one fixed sentence, to hear the voice; with them a title and three sentences, to hear the pauses. Made on demand and kept
+    /// on disk. `cancel` withdraws what isn't made yet and ends it with `RequestCancelled`.
+    pub fn speak_voice_sample(&self, voice_id: String, pauses: Option<PauseStyleRecord>, cancel: Option<Arc<CancelSignal>>) -> CoreResult<SpokenAudio> {
+        let args = VoiceSampleArgs { voice_id: VoiceId::new(voice_id), pauses: pauses.map(Into::into) };
+        spoken_audio(self.services().speech()?.voice_sample.run(&self.cancellable_context(cancel), args)?)
     }
 
     pub fn speech_stats(&self) -> CoreResult<SpeechStatsRecord> {
@@ -340,6 +345,7 @@ impl LectriceCore {
             voice_id: VoiceId::new(request.voice_id),
             format: ExportFormat::M4b,
             read_aloud: request.read_aloud.into(),
+            pauses: request.pauses.into(),
             speed: ExportSpeed::from_percent(request.speed_percent)?,
             engine_id: request.engine_id,
             range: export_range(request.range_from, request.range_to),
@@ -354,6 +360,7 @@ impl LectriceCore {
             voice_id: VoiceId::new(request.voice_id),
             engine_id: request.engine_id,
             read_aloud: request.read_aloud.into(),
+            pauses: request.pauses.into(),
             speed: ExportSpeed::from_percent(request.speed_percent)?,
             range: export_range(request.range_from, request.range_to),
         };
@@ -375,7 +382,7 @@ impl LectriceCore {
         Ok(self.services().exports()?.pause_all.run(&self.context(), pause_reason(reason))?.into_iter().map(Into::into).collect())
     }
 
-    /// Continues what the system or an engine switch paused.
+    /// Continues what the system or an engine switch paused, also those that lost their voice.
     pub fn resume_exports(&self) -> CoreResult<Vec<AudioExportRecord>> {
         Ok(self.services().exports()?.resume.run(&self.context(), ())?.into_iter().map(Into::into).collect())
     }
@@ -609,15 +616,27 @@ pub fn core_version() -> String {
     lectrice_app::CORE_VERSION.to_string()
 }
 
-fn spoken_audio(wav: Vec<u8>, ready_ahead_ms: u32) -> CoreResult<SpokenAudio> {
+fn spoken_audio(spoken: SpokenSentence) -> CoreResult<SpokenAudio> {
+    let SpokenSentence { bytes: wav, ready_ahead_ms, pause_ms, .. } = spoken;
     let audio = WavDecoder.decode(&wav)?;
     let duration_ms = (audio.samples.len() as u64 * MS_PER_SECOND).checked_div(u64::from(audio.sample_rate)).unwrap_or_default();
-    Ok(SpokenAudio { wav, duration_ms: u32::try_from(duration_ms).unwrap_or(u32::MAX), ready_ahead_ms })
+    Ok(SpokenAudio { wav, duration_ms: u32::try_from(duration_ms).unwrap_or(u32::MAX), ready_ahead_ms, pause_ms })
 }
 
 fn failed(error: AppError) -> EngineStatus {
     warn!(target: TARGET, error = %error, "engine services failed to start");
     EngineStatus::Failed { error: CoreErrorInfo::from(error.primary()) }
+}
+
+#[cfg(test)]
+impl LectriceCore {
+    /// As after [`Self::reload_engine`], with a voice of the test.
+    pub(crate) fn use_engine(&self, engine: Arc<dyn lectrice_domain::SpeechEngine>) {
+        let status = EngineStatus::Ready { engine_id: engine.id().to_string(), load_ms: 0 };
+        let engine = LoadedEngine { engine, load_ms: 0 };
+        let services = assemble_services(&self.config, &self.storage, Some(&engine), None).unwrap();
+        *self.write() = Loaded { status, engine: Some(engine), ..Loaded::without_engine(services) };
+    }
 }
 
 impl LectriceCore {

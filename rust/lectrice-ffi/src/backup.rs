@@ -3,11 +3,11 @@
 
 use lectrice_app::UseCase;
 use lectrice_app::backup::{BackupSummary, MAX_BACKUP_BYTES, MadeBackup, MakeBackupArgs, RestoreBackupArgs, RestoreReport};
-use lectrice_domain::{BackupApp, BackupDevice, BackupSettings, DocumentId};
+use lectrice_domain::{BackupApp, BackupDevice, BackupPageLook, BackupSettings, DocumentId};
 
 use crate::api::LectriceCore;
 use crate::errors::CoreResult;
-use crate::records::to_u32;
+use crate::records::{PauseStyleRecord, to_u32};
 
 /// What the backup doesn't say, or the device doesn't have, is `None`.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -17,8 +17,10 @@ pub struct BackupSettingsRecord {
     pub read_skipped: Option<bool>,
     pub read_footnotes: Option<bool>,
     pub text_size: Option<u32>,
-    /// "system", "light", "dark" or "black".
+    /// "system", "light", "dark" or "black": the nearest one to the page's paper, for older versions.
     pub theme: Option<String>,
+    pub page: Option<BackupPageRecord>,
+    pub pauses: Option<PauseStyleRecord>,
     pub step_back: Option<bool>,
     /// The computer's own, like the next one. Kotlin has no use for them and hands them on.
     pub stay_awake: Option<bool>,
@@ -27,15 +29,49 @@ pub struct BackupSettingsRecord {
 
 impl From<BackupSettingsRecord> for BackupSettings {
     fn from(record: BackupSettingsRecord) -> Self {
-        let BackupSettingsRecord { voice_id, speed_percent, read_skipped, read_footnotes, text_size, theme, step_back, stay_awake, letter_keys } = record;
-        Self { voice_id, speed_percent, read_skipped, read_footnotes, text_size, theme, step_back, stay_awake, letter_keys }
+        let BackupSettingsRecord { voice_id, speed_percent, read_skipped, read_footnotes, text_size, theme, page, pauses, step_back, stay_awake, letter_keys } =
+            record;
+        let (page, pauses) = (page.map(Into::into), pauses.map(Into::into));
+        // The core knows the corrections itself, and writes them into every backup.
+        let corrections = None;
+        Self { voice_id, speed_percent, read_skipped, read_footnotes, text_size, theme, page, pauses, step_back, stay_awake, letter_keys, corrections }
     }
 }
 
 impl From<BackupSettings> for BackupSettingsRecord {
     fn from(settings: BackupSettings) -> Self {
-        let BackupSettings { voice_id, speed_percent, read_skipped, read_footnotes, text_size, theme, step_back, stay_awake, letter_keys } = settings;
-        Self { voice_id, speed_percent, read_skipped, read_footnotes, text_size, theme, step_back, stay_awake, letter_keys }
+        // The corrections of a backup are in use already.
+        let BackupSettings {
+            voice_id, speed_percent, read_skipped, read_footnotes, text_size, theme, page, pauses, step_back, stay_awake, letter_keys, ..
+        } = settings;
+        let (page, pauses) = (page.map(Into::into), pauses.map(Into::into));
+        Self { voice_id, speed_percent, read_skipped, read_footnotes, text_size, theme, page, pauses, step_back, stay_awake, letter_keys }
+    }
+}
+
+/// How the page looks, each as one of the names in the contract of core 0.6, section 4. Others are left out.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BackupPageRecord {
+    pub paper: Option<String>,
+    pub letters: Option<String>,
+    pub lines: Option<String>,
+    pub spacing: Option<String>,
+    pub width: Option<String>,
+    pub quiet: Option<bool>,
+    pub screen_on: Option<bool>,
+}
+
+impl From<BackupPageRecord> for BackupPageLook {
+    fn from(record: BackupPageRecord) -> Self {
+        let BackupPageRecord { paper, letters, lines, spacing, width, quiet, screen_on } = record;
+        Self { paper, letters, lines, spacing, width, quiet, screen_on }
+    }
+}
+
+impl From<BackupPageLook> for BackupPageRecord {
+    fn from(page: BackupPageLook) -> Self {
+        let BackupPageLook { paper, letters, lines, spacing, width, quiet, screen_on } = page;
+        Self { paper, letters, lines, spacing, width, quiet, screen_on }
     }
 }
 
@@ -118,6 +154,7 @@ pub struct RestoreReportRecord {
     pub notes_replaced: u32,
     /// Notes of the backup that gave way to a different one here.
     pub notes_not_used: u32,
+    /// The backup has a newer place for one of the open books.
     pub open_book_kept_place: bool,
     /// For Kotlin to use; `None` when they weren't asked for.
     pub settings: Option<BackupSettingsRecord>,
@@ -162,10 +199,11 @@ impl LectriceCore {
         Ok(self.services().library.inspect_backup.run(&self.context(), bytes)?.into())
     }
 
-    /// Joins the backup with the library; of two different notes at one bookmark the older one goes, and nothing else. Twice is the same as once. `open_book`: its place stays under the listener.
-    pub fn restore_backup(&self, bytes: Vec<u8>, with_settings: bool, open_book: Option<String>) -> CoreResult<RestoreReportRecord> {
-        let open_book = open_book.map(|id| DocumentId::parse(&id)).transpose()?;
-        Ok(self.services().library.restore_backup.run(&self.context(), RestoreBackupArgs { bytes, with_settings, open_book })?.into())
+    /// Joins the backup with the library; of two different notes at one bookmark the older one goes, and nothing else. Twice is the same as once.
+    /// `open_books`: the heard one and the shown one keep their places. `with_settings` also puts the backup's corrections to use.
+    pub fn restore_backup(&self, bytes: Vec<u8>, with_settings: bool, open_books: Vec<String>) -> CoreResult<RestoreReportRecord> {
+        let open_books = open_books.iter().map(|id| DocumentId::parse(id)).collect::<Result<Vec<_>, _>>()?;
+        Ok(self.services().library.restore_backup.run(&self.context(), RestoreBackupArgs { bytes, with_settings, open_books })?.into())
     }
 
     /// How many books of restored backups wait for their PDF.

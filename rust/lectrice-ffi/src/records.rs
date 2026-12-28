@@ -74,6 +74,8 @@ pub struct DocumentSummaryRecord {
     pub last_sentence_id: Option<u32>,
     /// When the last sentence was read aloud; `None` when the person only moved there.
     pub listened_at_epoch_ms: Option<i64>,
+    /// `None` until the text was counted, which `document_overview` does for a book of an older version. `None` there, too: it can't be read.
+    pub reading: Option<ReadingProgressRecord>,
 }
 
 impl From<DocumentSummary> for DocumentSummaryRecord {
@@ -89,7 +91,51 @@ impl From<DocumentSummary> for DocumentSummaryRecord {
             last_opened_at_epoch_s: summary.last_opened_at.timestamp(),
             last_sentence_id: summary.last_sentence_id.map(|id| id.0),
             listened_at_epoch_ms: summary.listened_at.map(|at| at.timestamp_millis()),
+            reading: summary.reading.map(ReadingProgressRecord::from),
         }
+    }
+}
+
+/// How much some sentences are to read, whatever the pauses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct ReadingLengthRecord {
+    /// Of the spoken text, in code points.
+    pub chars: u64,
+    /// The breaks after the sentences, by their kind.
+    pub sentence_breaks: u64,
+    pub paragraph_breaks: u64,
+    pub title_breaks: u64,
+}
+
+impl From<domain::ReadingLength> for ReadingLengthRecord {
+    fn from(length: domain::ReadingLength) -> Self {
+        let domain::ReadingLength { chars, sentence_breaks, paragraph_breaks, title_breaks } = length;
+        Self { chars, sentence_breaks, paragraph_breaks, title_breaks }
+    }
+}
+
+/// A length, apart by what "read aloud" turns on and off: `text` always counts, `cues` when code and tables aren't read, `skipped` when they
+/// are, `footnotes` when those are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct ReadingPartsRecord {
+    pub text: ReadingLengthRecord,
+    pub cues: ReadingLengthRecord,
+    pub skipped: ReadingLengthRecord,
+    pub footnotes: ReadingLengthRecord,
+}
+
+/// Where the reader is in a book. `left` counts from the start of the sentence at the place, or the whole book for a new one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct ReadingProgressRecord {
+    /// Nothing of the text comes after the place.
+    pub is_finished: bool,
+    pub left: ReadingPartsRecord,
+}
+
+impl From<domain::ReadingProgress> for ReadingProgressRecord {
+    fn from(progress: domain::ReadingProgress) -> Self {
+        let domain::ReadingProgress { is_finished, left: domain::ReadingParts { text, cues, skipped, footnotes } } = progress;
+        Self { is_finished, left: ReadingPartsRecord { text: text.into(), cues: cues.into(), skipped: skipped.into(), footnotes: footnotes.into() } }
     }
 }
 
@@ -333,6 +379,34 @@ impl From<ReadAloudRecord> for domain::ReadAloud {
     }
 }
 
+/// How long it is quiet between sentences, paragraphs and titles. `Short` is as in v0.2.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum PauseStyleRecord {
+    Short,
+    Natural,
+    Long,
+}
+
+impl From<PauseStyleRecord> for domain::PauseStyle {
+    fn from(style: PauseStyleRecord) -> Self {
+        match style {
+            PauseStyleRecord::Short => Self::Short,
+            PauseStyleRecord::Natural => Self::Natural,
+            PauseStyleRecord::Long => Self::Long,
+        }
+    }
+}
+
+impl From<domain::PauseStyle> for PauseStyleRecord {
+    fn from(style: domain::PauseStyle) -> Self {
+        match style {
+            domain::PauseStyle::Short => Self::Short,
+            domain::PauseStyle::Natural => Self::Natural,
+            domain::PauseStyle::Long => Self::Long,
+        }
+    }
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct SpeakArgs {
     pub document_id: String,
@@ -341,6 +415,7 @@ pub struct SpeakArgs {
     /// The listener's speed; audio is always made at 1x, the speed sizes the read-ahead.
     pub rate: f32,
     pub read_aloud: ReadAloudRecord,
+    pub pauses: PauseStyleRecord,
     /// False while the read-ahead governor is Off, and for the player's own preloads (spec 08 §3.3).
     pub plan_ahead: bool,
 }
@@ -352,6 +427,8 @@ pub struct SpokenAudio {
     pub duration_ms: u32,
     /// Estimated 1x audio already cached right after this sentence.
     pub ready_ahead_ms: u32,
+    /// So much of the clip's end is the pause after it, at 1x; the last word ends that much before. 0: none was added.
+    pub pause_ms: u32,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]

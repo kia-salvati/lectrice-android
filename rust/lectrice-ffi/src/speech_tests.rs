@@ -1,0 +1,151 @@
+//! What Kotlin asks of the voice: pauses, samples, corrected words, audiobooks.
+
+use std::sync::Arc;
+
+use lectrice_domain::{ErrorName, PauseKind, PauseStyle};
+use tempfile::TempDir;
+
+use crate::test_phone::{CLIP_MS, InventedEncoder, InventedVoice, VOICE, id, open, save_book, wait_until};
+use crate::{
+    AudioExportRecord, CancelSignal, CoreError, ExportRequest, ExportStatusRecord, LectriceCore, PauseReasonRecord, PauseStyleRecord, ReadAloudRecord,
+    SpeakArgs, SpokenAudio,
+};
+
+const STYLES: [PauseStyleRecord; 3] = [PauseStyleRecord::Short, PauseStyleRecord::Natural, PauseStyleRecord::Long];
+const TEXT_ONLY: ReadAloudRecord = ReadAloudRecord { skipped_blocks: false, footnotes: false };
+const TITLE: u32 = 0;
+const DOCTOR: u32 = 1;
+
+struct Phone {
+    core: Arc<LectriceCore>,
+    voice: Arc<InventedVoice>,
+    folder: TempDir,
+}
+
+fn phone() -> Phone {
+    let folder = tempfile::tempdir().unwrap();
+    save_book(folder.path(), &id("5e"), "The Quay");
+    let (core, voice) = (open(folder.path()), Arc::new(InventedVoice::default()));
+    core.use_engine(voice.clone());
+    Phone { core, voice, folder }
+}
+
+impl Phone {
+    fn speak(&self, sentence_id: u32, pauses: PauseStyleRecord, rate: f32) -> SpokenAudio {
+        let args = SpeakArgs { document_id: id("5e"), sentence_id, voice_id: VOICE.into(), rate, read_aloud: TEXT_ONLY, pauses, plan_ahead: false };
+        self.core.speak_sentence(args).unwrap()
+    }
+
+    /// The first four sentences that are read.
+    fn request(&self, pauses: PauseStyleRecord) -> ExportRequest {
+        ExportRequest {
+            document_id: id("5e"),
+            voice_id: VOICE.into(),
+            read_aloud: TEXT_ONLY,
+            pauses,
+            speed_percent: 100,
+            engine_id: None,
+            range_from: Some(0),
+            range_to: Some(4),
+            range_label: None,
+        }
+    }
+
+    fn export(&self) -> AudioExportRecord {
+        self.core.list_all_exports().unwrap().remove(0)
+    }
+
+    fn wait_for(&self, status: ExportStatusRecord) -> AudioExportRecord {
+        wait_until("the audiobook's status", || self.export().status == status);
+        self.export()
+    }
+}
+
+#[test]
+fn a_clip_ends_with_the_pause_of_the_setting_at_any_speed_and_is_made_once() {
+    let phone = phone();
+    for (style, rate) in STYLES.into_iter().zip([1.0, 2.0, 1.5]) {
+        for (sentence, kind) in [(TITLE, PauseKind::Title), (DOCTOR, PauseKind::Sentence)] {
+            let spoken = phone.speak(sentence, style, rate);
+            let pause_ms = PauseStyle::from(style).added_ms(kind);
+            assert_eq!((spoken.pause_ms, spoken.duration_ms), (pause_ms, CLIP_MS + pause_ms), "{style:?} {kind:?}");
+        }
+    }
+    assert_eq!(phone.voice.said().len(), 2);
+}
+
+#[test]
+fn a_sample_is_one_sentence_or_a_page_to_hear_the_pauses_on() {
+    let phone = phone();
+    let sample = |pauses| phone.core.speak_voice_sample(VOICE.into(), pauses, None).unwrap().duration_ms;
+    assert_eq!((sample(None), phone.voice.said().len()), (CLIP_MS, 1));
+    let [short, natural, long] = STYLES.map(|style| sample(Some(style)));
+    assert_eq!(short, 4 * CLIP_MS);
+    assert!(short < natural && natural < long);
+    assert_eq!(phone.voice.said().len(), 1 + 4, "each sentence once");
+}
+
+#[test]
+fn a_sample_that_nobody_waits_for_is_given_up() {
+    let phone = phone();
+    phone.voice.stop_before("When the last boat");
+    let cancel = CancelSignal::new();
+    let sample = std::thread::spawn({
+        let (core, cancel) = (phone.core.clone(), cancel.clone());
+        move || core.speak_voice_sample(VOICE.into(), Some(PauseStyleRecord::Long), Some(cancel))
+    });
+    wait_until("the title is made", || phone.voice.said().len() == 1);
+    cancel.cancel();
+    wait_until("the call has ended", || sample.is_finished());
+    assert!(matches!(sample.join().unwrap(), Err(CoreError::Failed { name, .. }) if name == "RequestCancelled"));
+    phone.voice.go_on();
+}
+
+#[test]
+fn a_switched_correction_counts_from_the_next_sentence_and_after_the_voice_was_loaded_anew() {
+    let phone = phone();
+    phone.speak(DOCTOR, PauseStyleRecord::Short, 1.0);
+    phone.core.switch_correction("titles".into(), false).unwrap();
+    phone.speak(DOCTOR, PauseStyleRecord::Short, 1.0);
+    assert_eq!(phone.voice.said(), ["Doctor Smith counted the boats.", "Dr. Smith counted the boats."]);
+
+    let is_on = |core: &LectriceCore| core.list_corrections().unwrap().iter().find(|entry| entry.id == "titles").unwrap().on;
+    phone.core.use_engine(phone.voice.clone());
+    assert!(!is_on(&phone.core));
+    assert!(!is_on(&open(phone.folder.path())));
+}
+
+#[test]
+fn an_audiobook_has_the_pauses_it_is_started_with_and_its_estimate_counts_them() {
+    let made = STYLES.map(|style| {
+        let (phone, encoder) = (phone(), Arc::new(InventedEncoder::default()));
+        phone.core.set_encoder_sink(encoder.clone());
+        let estimate = phone.core.estimate_export(phone.request(style)).unwrap().audio_ms_1x;
+        phone.core.start_export(phone.request(style)).unwrap();
+        phone.wait_for(ExportStatusRecord::Done);
+        (estimate, *encoder.pcm_bytes.lock().unwrap())
+    });
+    let [short, natural, long] = made;
+    assert_eq!(short.1, 4 * 2 * 8 * u64::from(CLIP_MS));
+    assert!(short.0 < natural.0 && natural.0 < long.0 && short.1 < natural.1 && natural.1 < long.1, "{made:?}");
+}
+
+#[test]
+fn an_audiobook_says_which_sentences_it_left_out_and_why_it_waits() {
+    let phone = phone();
+    phone.core.set_encoder_sink(Arc::new(InventedEncoder::default()));
+    phone.voice.fail_at("The ninth", ErrorName::SpeechSynthesisFailed);
+    phone.core.start_export(phone.request(PauseStyleRecord::Short)).unwrap();
+    let done = phone.wait_for(ExportStatusRecord::Done);
+    assert_eq!((done.sentences_left_out, done.error_name), (1, None));
+    phone.core.delete_export(done.id).unwrap();
+
+    phone.voice.fail_at("The ninth", ErrorName::SpeechEngineUnavailable);
+    phone.core.start_export(phone.request(PauseStyleRecord::Natural)).unwrap();
+    let paused = phone.wait_for(ExportStatusRecord::Paused);
+    assert_eq!((paused.paused_by, paused.error_name.as_deref()), (Some(PauseReasonRecord::EngineSwitch), Some("SpeechEngineUnavailable")));
+
+    phone.voice.get_well();
+    phone.core.resume_exports().unwrap();
+    assert_eq!(phone.wait_for(ExportStatusRecord::Done).error_name, None);
+}

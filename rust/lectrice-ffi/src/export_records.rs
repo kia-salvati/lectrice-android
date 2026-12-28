@@ -1,6 +1,6 @@
 //! uniffi records for exports (file 10) and their mappers.
 
-use crate::records::ReadAloudRecord;
+use crate::records::{PauseStyleRecord, ReadAloudRecord};
 use lectrice_app::exports::{ExportEstimate, PartOffset, TocOffset};
 use lectrice_domain::{AudioExport, ExportLocation, ExportStage, ExportStatus, PauseReason};
 
@@ -37,6 +37,8 @@ pub struct AudioExportRecord {
     pub paused_by: Option<PauseReasonRecord>,
     /// True while joining the parts.
     pub assembling: bool,
+    /// Why it failed; while paused, `StorageFull` for space, `SpeechEngineUnavailable` (paused by `EngineSwitch`) when the voice doesn't work and
+    /// `SpeechSynthesisFailed` (paused by `User`) when it couldn't read three sentences in a row.
     pub error_name: Option<String>,
     pub sentences_done: u32,
     pub sentences_total: u32,
@@ -51,6 +53,8 @@ pub struct AudioExportRecord {
     pub waiting_for_engine: bool,
     /// Running, but other speech has gone first for ten seconds.
     pub waiting_for_other_speech: bool,
+    /// Sentences of the finished parts that the voice couldn't read.
+    pub sentences_left_out: u32,
 }
 
 impl From<AudioExport> for AudioExportRecord {
@@ -96,6 +100,7 @@ impl From<AudioExport> for AudioExportRecord {
             shared_uri,
             waiting_for_engine: export.waiting_for_engine,
             waiting_for_other_speech: export.waiting_for_other_speech,
+            sentences_left_out: export.sentences_left_out,
         }
     }
 }
@@ -172,6 +177,8 @@ pub struct ExportRequest {
     pub document_id: String,
     pub voice_id: String,
     pub read_aloud: ReadAloudRecord,
+    /// An unfinished export of the same file goes on with those it was started with.
+    pub pauses: PauseStyleRecord,
     pub speed_percent: u16,
     /// `None` = the loaded engine.
     pub engine_id: Option<String>,
