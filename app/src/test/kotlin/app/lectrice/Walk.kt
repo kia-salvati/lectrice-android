@@ -163,7 +163,12 @@ internal class Walk(val random: Random) {
     fun closeForGood(isSwiped: Boolean) {
         // A voice sample ends with that, and the book that has waited for it goes on.
         expected.endWait(::leaveForHome)
-        if (state.isPlaying) closeWindow(isSwiped) else expected.silence { closeWindow(isSwiped) }
+        when {
+            state.isPlaying -> closeWindow(isSwiped)
+            // In a call the end of the sample starts nothing yet, but the end of the call will, unless a note was left with the window.
+            endCall != null && state.isWaiting -> expected.either("it waits for the end of a call") { closeWindow(isSwiped) }
+            else -> expected.silence { closeWindow(isSwiped) }
+        }
     }
 
     private fun closeWindow(isSwiped: Boolean) {

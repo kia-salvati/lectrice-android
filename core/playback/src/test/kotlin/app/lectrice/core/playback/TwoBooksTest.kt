@@ -387,6 +387,24 @@ internal class TwoBooksTest : PlayerTest() {
 
     // ---- Going back ---------------------------------------------------------------------------------------------
 
+    /** The voice begins at once in the book that is still there, and isn't taken away again by the one that comes. */
+    @Test
+    fun `Play on the way back to a paused book is meant for that book, too`() {
+        play("a", 10)
+        controller.pause()
+        play("b", 20)
+        controller.pause()
+        val order = slow("a")
+        controller.goBackToWaiting()
+        assertEquals(OnItsWay("a", plays = false), state.onItsWay)
+        controller.play()
+        settle()
+        val plays = recordPlays()
+        order.complete(Unit)
+        playsAt("a", 10)
+        assertEquals(emptyList<Boolean>(), plays)
+    }
+
     @Test
     fun `back to the book before - it goes on, once, and a restart would bring it`() {
         play("a", 10)

@@ -36,7 +36,7 @@ class EngineHostSpeakTest {
 
     private fun choose(spec: ModelSpec) {
         settings.choose(spec)
-        runBlocking { host.modelChanged() }
+        runBlocking { host.modelChosen() }
     }
 
     private fun modelInUse(): ModelSpec = checkNotNull(host.loadedModel())
@@ -64,12 +64,34 @@ class EngineHostSpeakTest {
             // It waits for this load to end.
             CompletableFuture.runAsync {
                 change.countDown()
-                runBlocking { host.modelChanged() }
+                runBlocking { host.modelChosen() }
             }
             change.await()
             Thread.sleep(50)
         }
         assertEquals(ModelSpec.Full, host.speak(::modelInUse))
+    }
+
+    @Test
+    fun `a model that a sentence has loaded before the choice is told isn't loaded once more`() {
+        install(ModelSpec.Fast, ModelSpec.Full)
+        host.speak {}
+        settings.choose(ModelSpec.Full)
+        host.speak {}
+        runBlocking { host.modelChosen() }
+        assertEquals(ModelSpec.Full, host.speak(::modelInUse))
+        assertEquals(listOf(ModelSpec.Fast, ModelSpec.Full), engine.loads)
+    }
+
+    @Test
+    fun `nothing is loaded while another model takes the place of the one before`() {
+        install(ModelSpec.Fast, ModelSpec.Full)
+        host.speak {}
+        settings.choose(ModelSpec.Full)
+        val meanwhile = mutableListOf<ModelSpec?>()
+        engine.whileLoading = { meanwhile += host.loadedModel() }
+        host.speak {}
+        assertEquals(listOf<ModelSpec?>(null), meanwhile)
     }
 
     @Test
