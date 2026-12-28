@@ -121,6 +121,19 @@ data class PlaybackState(
 
     /** The book whose removal stops a voice. Not one that waits for its way back: the voice that is heard is another book's. */
     val listenedToId: String? get() = documentId.takeIf { isListenedTo }
+
+    /** Nobody listens, or the voice is well ahead: the phone can read another book's text now without a gap in the reading. */
+    val hasTimeToSpare: Boolean
+        get() = when {
+            onItsWay != null -> false
+            !isListenedTo -> true
+            else -> status == PlaybackStatus.Playing && (source == AudioSource.Audiobook || readyAheadMs / speed.rate >= WELL_AHEAD_MS)
+        }
+
+    private companion object {
+        /** Reading a thick book takes a slow phone some tenths of a second. */
+        const val WELL_AHEAD_MS = 60_000
+    }
 }
 
 /**
