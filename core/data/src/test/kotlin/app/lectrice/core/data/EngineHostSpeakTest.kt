@@ -117,6 +117,29 @@ class EngineHostSpeakTest {
         assertTrue(engine.isLoaded)
     }
 
+    /** The core keeps the link to a computer with its engine. */
+    @Test
+    fun `for another computer the same model is loaded anew, once, and after the sentence that is being made`() {
+        install(ModelSpec.Fast)
+        val begun = CountDownLatch(1)
+        val made = CountDownLatch(1)
+        val sentence = CompletableFuture.supplyAsync {
+            host.speak {
+                begun.countDown()
+                made.await()
+            }
+        }
+        begun.await()
+        runBlocking { host.modelChanged() }
+        val next = List(2) { CompletableFuture.supplyAsync { host.speak(::modelInUse) } }
+        Thread.sleep(100)
+        assertEquals("the engine that speaks was taken away", listOf(ModelSpec.Fast), engine.loads)
+        made.countDown()
+        sentence.get(WAIT_S, TimeUnit.SECONDS)
+        assertEquals(listOf(ModelSpec.Fast, ModelSpec.Fast), next.map { it.get(WAIT_S, TimeUnit.SECONDS) })
+        assertEquals(listOf(ModelSpec.Fast, ModelSpec.Fast), engine.loads)
+    }
+
     /** Loading takes seconds, and that would be heard. */
     @Test
     fun `a model that is installed beside the one in use doesn't have that one loaded again`() {
