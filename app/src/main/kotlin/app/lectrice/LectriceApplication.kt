@@ -8,7 +8,6 @@ import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import app.lectrice.core.data.EngineHost
 import app.lectrice.core.data.PdfWorkerService
-import app.lectrice.core.model.SystemPauseCause
 import app.lectrice.core.model.suspendRunCatching
 import app.lectrice.core.work.WorkCenter
 import app.lectrice.core.work.WorkHost
@@ -24,8 +23,6 @@ class LectriceApplication : Application(), PlaybackHost, WorkHost {
     override val playbackController: Media3PlaybackController get() = container.media3
     override val workCenter: WorkCenter get() = container.work
     override val engineHost: EngineHost get() = container.engine
-
-    override fun systemPauseCause(): SystemPauseCause? = container.systemPauseCause()
 
     override fun launchIntent(): Intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
 

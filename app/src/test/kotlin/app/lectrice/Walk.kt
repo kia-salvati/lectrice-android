@@ -23,6 +23,7 @@ import app.lectrice.core.model.IncomingKind
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.PlaybackState
+import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.SleepTimer
 import app.lectrice.core.model.suspendRunCatching
 import app.lectrice.core.playback.PlaybackService
@@ -80,6 +81,7 @@ internal class Walk(val random: Random) {
     /** Android's own, for what it does without a window. */
     private val android = CoroutineScope(Dispatchers.Main.immediate)
     private var endCall: (() -> Unit)? = null
+    private var hearing: Player.Listener? = null
     private val gates = mutableListOf<CompletableDeferred<Unit>>()
     private val answers = mutableListOf<Job>()
     private var backups = 0
@@ -87,6 +89,9 @@ internal class Walk(val random: Random) {
     /** The sentences of each book that were the heard one's, by their numbers then. */
     private val heard = mutableMapOf<String, MutableSet<Int>>()
     private var placesSeen = 0
+
+    private var last = PlaybackState()
+    private var readsOnlyItsEnd: String? = null
 
     /** Where each book has to be found, unless it is heard. One that isn't in here was moved by the core. */
     private val left = ConcurrentHashMap<String, Int>()
@@ -132,17 +137,21 @@ internal class Walk(val random: Random) {
         // Some sentences are the last of a paragraph.
         app.speech.pauseMs = { if (it.sentenceId % 3u == 0u) it.pauses.ordinal * 400 else it.pauses.ordinal * 250 }
         app.main.launch(Dispatchers.Unconfined) { app.player.state.collect(::onState) }
-        player.addListener(object : Player.Listener {
-            private var plays = false
-            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                if (playWhenReady != plays) expected.onPlays(playWhenReady, reason)
-                plays = playWhenReady
-            }
-        })
+        player.addListener(Hearing().also { hearing = it })
+    }
+
+    private inner class Hearing : Player.Listener {
+        private var plays = false
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (playWhenReady != plays) expected.onPlays(playWhenReady, reason)
+            plays = playWhenReady
+        }
     }
 
     private fun onState(now: PlaybackState) {
         expected.onState(now)
+        if (last.status == PlaybackStatus.Finished && now.isPlaying && now.isAt(last) && now.currentSentenceId != 0) readsOnlyItsEnd = "$now"
+        last = now
         val id = now.documentId ?: return
         val sentence = now.currentSentenceId ?: return
         heard.getOrPut(id, ::mutableSetOf) += sentence
@@ -151,6 +160,8 @@ internal class Walk(val random: Random) {
         // Its number can be one of the text before.
         if (id !in moved) left[id] = sentence
     }
+
+    private fun PlaybackState.isAt(other: PlaybackState) = documentId == other.documentId && currentSentenceId == other.currentSentenceId
 
     private fun openWindow(saved: Bundle?) {
         activity = Robolectric.buildActivity(WalkingActivity::class.java).run { if (saved == null) setup() else setup(saved) }
@@ -212,6 +223,8 @@ internal class Walk(val random: Random) {
         state.documentId?.let { left -= it }
         endCall?.invoke()
         endCall = null
+        // What it still says while it ends reaches nobody.
+        hearing?.let(player::removeListener)
         app.kill()
         activity?.destroy()
         activity = null
@@ -230,6 +243,8 @@ internal class Walk(val random: Random) {
         openGates()
         eventually("the book that was heard before") { state.documentId == before }
         assertTrue("it isn't back as the one that was played: $state", state.wasPlayed && !state.isListenedTo)
+        // An audiobook can end before the text does.
+        if (state.source == AudioSource.Generated) assertEquals("read to its end: $state", state.currentSentenceId == lastSentenceOf(before), state.status == PlaybackStatus.Finished)
     }
 
     /** What Compose still wants to draw is drawn, else it waits for that in every test after this one, too, and draws nothing. */
@@ -303,8 +318,13 @@ internal class Walk(val random: Random) {
         }
     }
 
-    fun pressSentence() {
-        val press = { reader.jumpToSentence(anySentence()) }
+    /** Of the book in the reader. */
+    fun lastSentence() = readerId()?.let(::lastSentenceOf) ?: 0
+
+    private fun lastSentenceOf(id: String) = phone.library.books.texts.getValue(id).blocks.size - 1
+
+    fun pressSentence(which: () -> Int = ::anySentence) {
+        val press = { reader.jumpToSentence(which()) }
         if (reader.uiState.value.stand == Stand.OnlyShown) expected.ask(press) else press()
     }
 
@@ -400,11 +420,21 @@ internal class Walk(val random: Random) {
         backup.restore(withSettings = random.nextBoolean())
     }
 
-    /** Nobody opens the book in the same moment, before the core has kept its name. */
+    /** Nobody presses so fast that the page of a book that was gone is still going, and is there again when the book is opened. */
+    fun undo() {
+        library.undoRemove()
+        waitForLeftPage()
+    }
+
+    private fun waitForLeftPage() = eventually("the page that was left is gone") { app.readers.isEmpty() }
+
+    /** Nobody types so fast that the page he left is still going. A restore can have given the books other names than the list has, so what he types is new there. */
     fun rename() {
         val id = anyBook() ?: return
-        val name = "Invented $id ${random.nextInt(9)}"
+        waitForLeftPage()
         library.askRename(id)
+        val listed = library.uiState.value.rename?.title
+        val name = generateSequence { "Invented $id ${random.nextInt(9)}" }.first { it != listed }
         library.rename(name)
         eventually("the name is kept") { phone.library.names[id] == name }
     }
@@ -415,6 +445,8 @@ internal class Walk(val random: Random) {
     /** In the library, or on the page about storage. */
     fun remove(id: String) = expected.remove(id) {
         if (isPossible(Needs.Library)) {
+            // A book that was just added is in the list a moment later.
+            eventually("$id in the list") { library.uiState.value.run { recent.any { it.documentId == id } || continueCard?.documentId == id } }
             library.askRemove(id)
             eventually("the question") { library.uiState.value.removeConfirm != null }
             library.confirmRemove(deleteExports = false)
@@ -460,8 +492,9 @@ internal class Walk(val random: Random) {
         return { found.config[SemanticsActions.OnClick].action?.invoke() }
     }
 
-    /** What is called one of [names] on a page of the settings, once it is there. */
-    private fun pressOnPage(vararg names: String) = eventually("${names.first()} on the page") { buttonOf(pageNodes()) { it in names }?.invoke() != null }
+    /** What is called one of [names] on a page of the settings, once it is there. Nothing when a PDF that was sent has opened over the page. */
+    private fun pressOnPage(vararg names: String) =
+        eventually("${names.first()} on the page") { navigator.top is Screen.Reader || buttonOf(pageNodes()) { it in names }?.invoke() != null }
 
     fun press(words: String) {
         button(words)?.invoke()
@@ -526,6 +559,7 @@ internal class Walk(val random: Random) {
 
     private fun checkNow() {
         assertNull(expected.fault, expected.fault)
+        assertNull("Play on a finished book reads only its last sentence", readsOnlyItsEnd)
         val now = state
         val id = now.documentId
         val items = (0 until player.mediaItemCount).map(player::getMediaItemAt)

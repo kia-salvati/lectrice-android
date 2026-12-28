@@ -18,6 +18,7 @@ import org.junit.Assert.assertEquals
 import org.junit.rules.ExternalResource
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowView
 import org.robolectric.shadows.ShadowViewRootImpl
@@ -43,7 +44,8 @@ internal data class DrawnParagraph(
  */
 internal class DrawnFrames : ExternalResource() {
     private lateinit var root: RootForTest
-    private lateinit var activity: ComponentActivity
+    private lateinit var controller: ActivityController<ComponentActivity>
+    private val activity: ComponentActivity get() = controller.get()
     private val drawn = mutableListOf<List<DrawnParagraph>>()
 
     override fun before() {
@@ -53,13 +55,16 @@ internal class DrawnFrames : ExternalResource() {
         ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(FRAME_MS))
         latest = this
-        activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+        controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
     }
 
-    /** A test that failed in the middle leaves work in the queue. Compose would wait for it in every test after that, and draw nothing. */
+    /**
+     * Compose must have nothing left to do when the test ends. A task of it that Robolectric throws away with the queue is waited for in every
+     * later test of the process, and nothing is drawn there. While a screen reader is on, the window itself wakes up every 100 ms, by the real clock.
+     */
     override fun after() {
         latest = null
-        during { activity.setContent { } }
+        during { controller.pause().stop().destroy() }
     }
 
     val now: List<DrawnParagraph>

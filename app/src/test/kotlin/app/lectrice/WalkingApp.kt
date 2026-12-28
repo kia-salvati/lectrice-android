@@ -62,6 +62,7 @@ import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.RemovalController
 import app.lectrice.core.model.RestoreReport
 import app.lectrice.core.model.SummaryPage
+import app.lectrice.core.model.UncountedBooks
 import app.lectrice.core.model.UnsavedNote
 import app.lectrice.core.model.UnsavedNotes
 import app.lectrice.core.model.UnsavedNotesFile
@@ -432,7 +433,7 @@ internal class WalkingProcess(private val context: WalkingApplication, private v
             override fun openBook(documentId: String) = navigator.showBook(documentId, ReaderWish.Look)
             override fun listenTo(documentId: String) = navigator.showBook(documentId, ReaderWish.Listen)
         }
-        val page = viewModel { LibraryViewModel(library, player, imports, removal, phone.settings, engine, navigation, phone.audiobooks, incoming, LibraryNotices(), exports) }
+        val page = viewModel { LibraryViewModel(library, player, imports, removal, phone.settings, engine, navigation, phone.audiobooks, incoming, LibraryNotices(), exports, UncountedBooks()) }
         SideEffect { libraryPage = page }
         LaunchedEffect(page) { page.reload() }
     }

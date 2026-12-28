@@ -30,6 +30,7 @@ import app.lectrice.core.designsystem.LectriceTheme
 import app.lectrice.core.designsystem.LocalBottomRoom
 import app.lectrice.core.model.AppSettings
 import app.lectrice.core.model.BlockKind
+import app.lectrice.core.model.BookProgress
 import app.lectrice.core.model.Correction
 import app.lectrice.core.model.CorrectionExample
 import app.lectrice.core.model.CorrectionKind
@@ -53,6 +54,7 @@ import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.RemovalController
+import app.lectrice.core.model.RoughTime
 import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.SleepTimer
 import app.lectrice.core.model.StatusPart
@@ -226,9 +228,9 @@ internal class AppForTests(val player: PlayerWithOneBook = PlayerWithOneBook()) 
         )
         val found = listOf(FoundComputer("2", "Mia's desktop", "192.0.2.9:8080", paired = false))
 
-        private val card = ContinueCard("a", "The Invented Book", 38, location = null, timeLeft = "4 h 12 min left", finished = false, CardPlayLabel.Book("The Invented Book"))
+        private val card = ContinueCard("a", "The Invented Book", BookProgress.Started(38), location = null, timeLeft = "4 h 12 min left", CardPlayLabel.Book("The Invented Book"))
 
-        private fun row(index: Int) = RecentRow("row-$index", "Invented Book ${index + 1}", "IB", index % 6, "18 pages · opened 2 hours ago", percent = 34, finished = false)
+        private fun row(index: Int) = RecentRow("row-$index", "Invented Book ${index + 1}", "IB", index % 6, BookProgress.Started(34), RoughTime.of(BookProgress.Started(34), 13 * 60.0), "18 pages", "opened 2 hours ago")
 
         private fun book(index: Int) = StorageBookRow("row-$index", "Invented Book ${index + 1}", "IB", index % 6, 4_000_000, 60_000_000, "4 MB · 60 MB of audio", exportCount = 0)
 

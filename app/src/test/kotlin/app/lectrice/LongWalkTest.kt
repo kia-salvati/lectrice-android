@@ -80,6 +80,7 @@ internal class LongWalkTest {
             Step("reader: play from here", 3, Needs.Reader) { expected.ask { reader.playFrom(anySentence()) } },
             Step("reader: chapter", 4, Needs.Reader) { reader.goToChapter(listOf(0, 50, 120).random(random)) },
             Step("reader: place found", 3, Needs.Reader, isQuiet = true) { reader.lookAtPlace(anySentence()) },
+            Step("reader: its last sentence", 2, Needs.Reader) { pressSentence { lastSentence() } },
             Step("reader: slider", 1, Needs.Reader) { reader.seekTo(random.nextFloat()) },
             Step("reader: back after a jump", 2, Needs.Reader) { reader.goBack() },
             Step("reader: next section", 1, Needs.Reader) { reader.nextSection() },
@@ -118,7 +119,7 @@ internal class LongWalkTest {
             Step("yes to the PDF", 8, Needs.Library, isQuiet = true) { library.uiState.value.incomingConfirm?.let { library.acceptIncoming(it.key) } },
             Step("the heard book is removed", 1) { state.documentId?.let(::remove) },
             Step("another book is removed", 2, isQuiet = true) { anyOtherBook()?.let(::remove) },
-            Step("Undo", 8, Needs.Library, isQuiet = true) { library.undoRemove() },
+            Step("Undo", 8, Needs.Library, isQuiet = true) { undo() },
         )
         val TIME = listOf(
             Step("some time", 10, Needs.Nothing, isQuiet = true) { pass(frames = random.nextInt(2, 20)) },

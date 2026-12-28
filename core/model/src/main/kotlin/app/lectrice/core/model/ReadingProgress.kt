@@ -1,7 +1,7 @@
 package app.lectrice.core.model
 
-/** What decides how long a text takes to hear. */
-data class ListeningPace(val speed: PlaybackSpeed = PlaybackSpeed.DEFAULT, val pauses: PauseStyle = PauseStyle.DEFAULT)
+/** What decides how long a text takes to hear. [file]: it is heard from an audiobook, which says it itself, whatever the [pauses]. */
+data class ListeningPace(val speed: PlaybackSpeed = PlaybackSpeed.DEFAULT, val pauses: PauseStyle = PauseStyle.DEFAULT, val file: FileTimes? = null)
 
 /** How much there is to read, whatever the pauses: [chars] of the spoken text in code points, and the breaks after its sentences by their kind. */
 data class ReadingLength(val chars: Long = 0, val sentenceBreaks: Long = 0, val paragraphBreaks: Long = 0, val titleBreaks: Long = 0) {

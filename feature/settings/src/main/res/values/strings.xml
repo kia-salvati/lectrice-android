@@ -149,11 +149,8 @@
     <string name="settings_pauses">Pauses</string>
     <string name="settings_pauses_value">%1$s · between sentences and titles</string>
     <string name="settings_pauses_explain">Between sentences, paragraphs and titles.</string>
-    <string name="settings_pauses_short">Short</string>
     <string name="settings_pauses_short_sub">As in earlier versions</string>
-    <string name="settings_pauses_natural">Natural</string>
     <string name="settings_pauses_natural_sub">Like a person who reads to you</string>
-    <string name="settings_pauses_long">Long</string>
     <string name="settings_pauses_long_sub">More time to take it in</string>
     <string name="settings_step_back">Step back after a long pause</string>
     <string name="settings_step_back_sub">After 5 minutes, Play starts a sentence earlier</string>

@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -72,6 +73,7 @@ import app.lectrice.core.designsystem.CheckboxRow
 import app.lectrice.core.designsystem.CoverTile
 import app.lectrice.core.designsystem.Divider
 import app.lectrice.core.designsystem.Equalizer
+import app.lectrice.core.designsystem.FirstThatFits
 import app.lectrice.core.designsystem.LectriceCard
 import app.lectrice.core.designsystem.LectriceDialog
 import app.lectrice.core.designsystem.LectriceIcon
@@ -96,6 +98,7 @@ import app.lectrice.core.designsystem.StatusBarScrim
 import app.lectrice.core.designsystem.Text
 import app.lectrice.core.designsystem.UsesScreen
 import app.lectrice.core.model.BookNames
+import app.lectrice.core.model.BookProgress
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.Sizes
 import kotlinx.coroutines.delay
@@ -193,6 +196,12 @@ private fun LibraryList(state: LibraryUiState, actions: LibraryActions) {
             .distinctUntilChanged()
             .collect { (last, total) -> if (last != null && last >= total - 1 - LOAD_MORE_AHEAD) actions.loadMore() }
     }
+    LaunchedEffect(listState) {
+        snapshotFlow { if (listState.isScrollInProgress) emptySet() else listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }.toSet() }
+            .distinctUntilChanged()
+            .collect(actions::rowsSeen)
+    }
+    DisposableEffect(actions) { onDispose { actions.rowsSeen(emptySet()) } }
     KeepRowsInPlace(listState, state)
     val stacked = LocalDensity.current.fontScale >= STACK_FONT_SCALE
     val bottomSpace = maxOf(LIST_BOTTOM_SPACE, WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + LocalBottomRoom.current)
@@ -286,11 +295,11 @@ private fun ContinueCardView(card: ContinueCard, actions: LibraryActions, stacke
             }
             val text: @Composable () -> Unit = {
                 Column {
-                    Text(stringResource(if (card.finished) R.string.library_finished else R.string.library_continue), style = LectriceTheme.type.caption.copy(fontWeight = FontWeight.Medium), color = c.fg2)
+                    Text(stringResource(if (card.progress == BookProgress.Finished) R.string.library_finished else R.string.library_continue), style = LectriceTheme.type.caption.copy(fontWeight = FontWeight.Medium), color = c.fg2)
                     Text(card.title, Modifier.padding(top = LectriceTheme.space.xs), style = LectriceTheme.type.titleM, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     card.location?.let { StatusLine(it) }
-                    LinearProgress(card.percent / PERCENT, Modifier.padding(top = LectriceTheme.space.m))
-                    Text(if (card.timeLeft != null) "${card.percent} % · ${card.timeLeft}" else "${card.percent} %", Modifier.padding(top = LectriceTheme.space.xs), style = LectriceTheme.type.caption, color = c.fg2)
+                    LinearProgress(card.progress.percent / PERCENT, Modifier.padding(top = LectriceTheme.space.m))
+                    Text(if (card.timeLeft != null) "${card.progress.percent} % · ${card.timeLeft}" else "${card.progress.percent} %", Modifier.padding(top = LectriceTheme.space.xs), style = LectriceTheme.type.caption, color = c.fg2)
                 }
             }
             val playLabel = when (val label = card.playLabel) {
@@ -315,43 +324,58 @@ private fun ContinueCardView(card: ContinueCard, actions: LibraryActions, stacke
     }
 }
 
-/** At [stacked] font sizes the "Continue · 34 %" action moves under the title, start-aligned, so the text keeps the full width. */
+/** At [stacked] font sizes "34 %" moves under the title, start-aligned, so the text keeps the full width. */
 @Composable
 private fun RecentRowView(row: RecentRow, actions: LibraryActions, stacked: Boolean) {
     val c = LectriceTheme.colors
-    val progressText = when {
-        row.finished -> stringResource(R.string.library_finished)
-        row.percent != null -> stringResource(R.string.library_row_continue, row.percent)
-        else -> stringResource(R.string.library_row_start)
-    }
-    val description = when {
-        row.inPlayer != null -> stringResource(R.string.library_row_a11y_in_player, row.title, row.percent ?: 0, row.meta)
-        row.percent != null -> stringResource(R.string.library_row_a11y_started, row.title, row.percent, row.meta)
-        else -> stringResource(R.string.library_row_a11y_not_started, row.title, row.meta)
-    }
     val action: @Composable (Modifier, Alignment.Horizontal) -> Unit = { modifier, align ->
         Column(modifier, horizontalAlignment = align, verticalArrangement = Arrangement.spacedBy(LectriceTheme.space.xs)) {
-            if (row.inPlayer == null) Text(progressText, style = LectriceTheme.type.label, color = c.accent) else Equalizer(tint = c.accent, still = row.inPlayer == InPlayer.Silent)
-            ProgressBarSmall((row.percent ?: 0) / PERCENT)
+            if (row.inPlayer == null) Text(row.progress.text(), style = LectriceTheme.type.label, color = c.accent) else Equalizer(tint = c.accent, still = row.inPlayer == InPlayer.Silent)
+            ProgressBarSmall(row.progress.percent / PERCENT)
         }
     }
     BoxWithConstraints {
         val trailingMax = maxWidth * TRAILING_MAX_SHARE
         ListRow(
             title = row.title,
-            subtitle = row.meta,
             minHeight = 72.dp,
             titleMaxLines = 1,
             onClick = { actions.openBook(row.documentId) },
             onLongClick = { actions.openBookSheet(row.documentId) },
-            contentDescription = description,
+            contentDescription = row.spoken(),
             customActions = bookActions(row.documentId, actions),
             leading = { CoverTile(row.initials, row.hue) },
-            extra = if (stacked) ({ action(Modifier.padding(top = LectriceTheme.space.s), Alignment.Start) }) else null,
+            extra = {
+                FirstThatFits(factLines(row.pages, row.time?.shown, row.opened), style = LectriceTheme.type.rowMeta, color = c.fg2)
+                if (stacked) action(Modifier.padding(top = LectriceTheme.space.s), Alignment.Start)
+            },
             trailing = if (stacked) null else ({ action(Modifier.widthIn(max = trailingMax), Alignment.End) }),
         )
     }
 }
+
+@Composable
+private fun BookProgress.text(): String = when (this) {
+    BookProgress.New -> stringResource(R.string.library_row_new)
+    is BookProgress.Started -> stringResource(R.string.library_row_percent, percent)
+    BookProgress.Finished -> stringResource(R.string.library_row_finished)
+}
+
+/** "Harbour Notes, 34 percent read, 3 hours 55 minutes left, 589 pages, opened yesterday" */
+@Composable
+private fun RecentRow.spoken(): String {
+    val stands = when (val progress = progress) {
+        BookProgress.New -> stringResource(R.string.library_row_a11y_new)
+        is BookProgress.Started -> stringResource(R.string.library_row_a11y_started, progress.percent)
+        BookProgress.Finished -> stringResource(R.string.library_row_a11y_finished)
+    }
+    val player = if (inPlayer != null) stringResource(R.string.library_row_a11y_in_player) else null
+    return listOfNotNull(title, player, stands, time?.spoken, pages, opened).joinToString(", ")
+}
+
+/** Where room is short the date goes first, and then the rest stands in two lines. Without a time the date stays. */
+private fun factLines(pages: String, time: String?, opened: String): List<String> =
+    if (time == null) listOf("$pages · $opened", "$pages\n$opened") else listOf("$pages · $time · $opened", "$pages · $time", "$pages\n$time")
 
 /** What holding a book offers, for TalkBack. */
 @Composable

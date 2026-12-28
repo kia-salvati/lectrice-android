@@ -79,6 +79,7 @@ class PlaybackOrder(val sentenceIds: List<Int>, document: Document) {
 
     /** Listening seconds from the start of [fromSentenceId] to the start of [toSentenceId] (null = the end of the book); 0 when that isn't after it. */
     fun secondsBetween(fromSentenceId: Int, toSentenceId: Int?, pace: ListeningPace): Double {
+        pace.file?.let { return it.secondsBetween(fromSentenceId, toSentenceId, pace.speed) }
         val from = positionNear(fromSentenceId)
         val to = toSentenceId?.let(::positionNear) ?: sentenceIds.size
         return if (to > from) (lengthFrom[from] - lengthFrom[to]).seconds(pace) else 0.0

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.BlockKind
+import app.lectrice.core.model.BookProgress
 import app.lectrice.core.model.BookSearch
 import app.lectrice.core.model.BookmarkRepository
 import app.lectrice.core.model.Document
@@ -345,8 +346,8 @@ class ReaderViewModel(
         if (readAloud == state.value.readAloud) return
         val ids = suspendRunCatching { library.playbackOrder(documentId, readAloud) }.getOrNull() ?: return
         val inOrder = withContext(computation) { PlaybackOrder(ids, opened) }
-        // Another text came meanwhile.
-        if (document !== opened) return
+        // Another text came meanwhile. Another name doesn't matter here.
+        if (document?.blocks !== opened.blocks) return
         order = inOrder
         state.update { it.copy(readAloud = readAloud) }
         refresh()
@@ -378,7 +379,7 @@ class ReaderViewModel(
         val sentenceId = playing.currentSentenceId ?: return
         val labels = PlaceLabels.of(opened, currentOrder, sentenceId, playing.pace, pageLabels)
         val blockIndex = currentOrder.blockIndexOf(sentenceId)
-        val bookPercent = Progress.percentRead(sentenceId, opened.sentenceIdEnd) ?: 0
+        val bookPercent = BookProgress.of(playing, opened.sentenceIdEnd, isLast = currentOrder.isFinishedAt(sentenceId)).percent
         val hasToc = opened.toc.isNotEmpty()
         val sleepShort = sleepShort(playing.sleep)
         val player = PlayerInfo(

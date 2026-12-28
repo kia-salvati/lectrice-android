@@ -2,19 +2,23 @@ package app.lectrice.feature.library
 
 import app.lectrice.core.model.AppSettings
 import app.lectrice.core.model.AudioExport
-import app.lectrice.core.model.AudiobookImport
-import app.lectrice.core.model.AudiobookRepository
 import app.lectrice.core.model.AudioSource
+import app.lectrice.core.model.AudiobookImport
+import app.lectrice.core.model.AudiobookMode
+import app.lectrice.core.model.AudiobookRepository
+import app.lectrice.core.model.AudiobookTimeline
 import app.lectrice.core.model.Block
 import app.lectrice.core.model.BlockKind
-import app.lectrice.core.model.Document
+import app.lectrice.core.model.BookProgress
 import app.lectrice.core.model.DamagedBook
+import app.lectrice.core.model.Document
 import app.lectrice.core.model.DocumentOverview
 import app.lectrice.core.model.DocumentSummary
 import app.lectrice.core.model.DocumentUsage
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.ExportRepository
 import app.lectrice.core.model.ExportStatus
+import app.lectrice.core.model.FileTimes
 import app.lectrice.core.model.ImportQueue
 import app.lectrice.core.model.ImportResult
 import app.lectrice.core.model.IncomingFiles
@@ -23,32 +27,37 @@ import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.LibraryNotice
 import app.lectrice.core.model.LibraryNotices
 import app.lectrice.core.model.LibraryRepository
+import app.lectrice.core.model.OnItsWay
 import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.PdfInfo
 import app.lectrice.core.model.PdfSource
-import app.lectrice.core.model.OnItsWay
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackState
 import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.ReadAloud
-import app.lectrice.core.model.Progress
+import app.lectrice.core.model.ReadingLength
+import app.lectrice.core.model.ReadingParts
+import app.lectrice.core.model.ReadingProgress
 import app.lectrice.core.model.RemovalController
 import app.lectrice.core.model.Sentence
 import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.StorageUsage
 import app.lectrice.core.model.SummaryPage
+import app.lectrice.core.model.TimedSentence
+import app.lectrice.core.model.UncountedBooks
 import app.lectrice.core.model.VoiceAvailability
 import app.lectrice.core.model.VoiceState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -74,6 +83,7 @@ class LibraryViewModelTest {
     private val sources = mutableListOf<Pair<String, AudioSource>>()
     private val player = MutableStateFlow(PlaybackState())
     private lateinit var removal: RemovalController
+    private val uncounted = UncountedBooks()
 
     /** One that is older than the library's screen. */
     private var imports: ImportQueue? = null
@@ -105,7 +115,7 @@ class LibraryViewModelTest {
         removal = RemovalController(library, playback, settings, backgroundScope)
         val model = LibraryViewModel(
             library, playback, imports ?: ImportQueue(library, backgroundScope), removal, settings, voice,
-            navigation, FakeAudiobooks, incoming, notices, exports, now = { 0L },
+            navigation, FakeAudiobooks, incoming, notices, exports, uncounted, dispatcher, now = { 0L },
         )
         backgroundScope.launch { model.uiState.collect(seen::add) }
         advanceUntilIdle()
@@ -135,7 +145,7 @@ class LibraryViewModelTest {
         assertNull(model.uiState.value.continueCard)
         assertEquals(listOf("c", BOOK, "b", "d"), model.rows())
         assertEquals(listOf("c" to InPlayer.Sounds), model.marked())
-        assertEquals("where the reading is now", 50, model.uiState.value.recent.first().percent)
+        assertEquals("where the reading is now", BookProgress.Started(50), model.uiState.value.recent.first().progress)
 
         player.value = played("b")
         advanceUntilIdle()
@@ -372,6 +382,283 @@ class LibraryViewModelTest {
             assertEquals("$state: from its audiobook", listOf(BOOK to AudioSource.Audiobook), sources)
             assertEquals("$state", listOf(BOOK, BOOK), navigation.listenedTo)
         }
+    }
+
+    // ---- Where the books stand, and how long is left -----------------------------------------------------------
+
+    private fun LibraryViewModel.row(id: String) = uiState.value.recent.first { it.documentId == id }
+
+    /** What a row says of its book: where it stands, and how long is left. */
+    private fun LibraryViewModel.said(id: String) = row(id).let { it.progress to it.time?.shown }
+
+    private fun started(percent: Int) = BookProgress.Started(percent)
+
+    @Test
+    fun `a row says where its book stands and how long is left`() = runTest(dispatcher) {
+        library.lastSentenceId = 3
+        library.others = listOf(
+            invented("new").copy(reading = reading(6 * HOUR)),
+            invented("begun").copy(lastSentenceId = 33, reading = reading(3 * HOUR + 53 * MINUTE)),
+            invented("nearly").copy(lastSentenceId = 98, reading = reading(20)),
+            invented("read").copy(lastSentenceId = 97, reading = reading(9, isFinished = true)),
+            invented("older").copy(lastSentenceId = 33),
+            invented("older-read").copy(lastSentenceId = 99),
+        )
+        val model = viewModel()
+        assertEquals(BookProgress.New to "about 6 h", model.said("new"))
+        assertEquals(started(34) to "3 h 55 min left", model.said("begun"))
+        assertEquals(started(99) to "under a minute left", model.said("nearly"))
+        assertEquals("only what isn't read comes after it", BookProgress.Finished to null, model.said("read"))
+        assertEquals("nobody has counted it", started(34) to null, model.said("older"))
+        assertEquals(BookProgress.Finished to null, model.said("older-read"))
+        assertEquals("1 page" to "opened just now", model.row("begun").run { pages to opened })
+    }
+
+    @Test
+    fun `the times go by the speed, the pauses and what is read aloud, at once`() = runTest(dispatcher) {
+        library.lastSentenceId = 3
+        library.others = listOf(invented("b").copy(lastSentenceId = 33, reading = reading(4 * HOUR, skipped = 2 * HOUR, footnotes = HOUR, paragraphBreaks = 3_600)))
+        val model = viewModel()
+        val changes = listOf<Pair<(AppSettings) -> AppSettings, String>>(
+            { it: AppSettings -> it } to "4 h 35 min left",
+            { it: AppSettings -> it.copy(speed = PlaybackSpeed.fromPercent(200)) } to "2 h 15 min left",
+            { it: AppSettings -> it.copy(speed = PlaybackSpeed.X1, pauses = PauseStyle.Short) } to "3 h 55 min left",
+            { it: AppSettings -> it.copy(readAloud = ReadAloud(footnotes = true)) } to "4 h 50 min left",
+            { it: AppSettings -> it.copy(readAloud = ReadAloud(skippedBlocks = true)) } to "5 h 50 min left",
+        )
+        for ((change, time) in changes) {
+            settings.update(change)
+            runCurrent()
+            assertEquals(started(34) to time, model.said("b"))
+        }
+    }
+
+    @Test
+    fun `books that nobody has counted are asked for while their rows are seen, one after the other`() = runTest(dispatcher) {
+        library.others = listOf("b", "c", "d", "e").map(::invented)
+        library.counted = listOf("b", "c", "d", "e").associateWith { reading(2 * HOUR) }
+        val model = viewModel()
+        assertEquals("nothing is seen yet", emptyList<String>(), library.overviews)
+
+        library.counting = CompletableDeferred()
+        model.rowsSeen(setOf("header", "b", "c"))
+        advanceUntilIdle()
+        assertEquals(listOf("b"), library.overviews)
+        assertEquals("the list doesn't wait for it", listOf(BOOK, "b", "c", "d", "e"), model.rows())
+        model.rowsSeen(setOf("d", "e"))
+        library.counting!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("what has left the screen meanwhile isn't asked for", listOf("b", "d", "e"), library.overviews)
+        assertEquals(listOf("about 2 h", null, "about 2 h", "about 2 h"), listOf("b", "c", "d", "e").map { model.said(it).second })
+
+        model.rowsSeen(emptySet())
+        advanceUntilIdle()
+        model.rowsSeen(setOf("b", "c"))
+        advanceUntilIdle()
+        assertEquals("back again", listOf("b", "d", "e", "c"), library.overviews)
+    }
+
+    @Test
+    fun `a book that can't be counted has no time, and is asked for once as long as the app runs`() = runTest(dispatcher) {
+        library.others = listOf("b", "gone").map(::invented)
+        library.overviewFails = setOf("gone")
+        repeat(2) {
+            val model = viewModel()
+            model.rowsSeen(setOf("b", "gone"))
+            advanceUntilIdle()
+            model.reload()
+            advanceUntilIdle()
+            assertEquals(BookProgress.New to null, model.said("b"))
+            assertEquals(BookProgress.New to null, model.said("gone"))
+        }
+        assertEquals(listOf("b", "gone"), library.overviews)
+    }
+
+    @Test
+    fun `no other book is read while the voice needs the phone`() = runTest(dispatcher) {
+        library.others = listOf(invented("b"))
+        library.document = tenSentences()
+        player.value = played(BOOK).copy(readyAheadMs = 5_000)
+        val model = viewModel()
+        model.rowsSeen(setOf(BOOK, "b"))
+        advanceUntilIdle()
+        assertFalse("b" in library.overviews)
+        player.value = played(BOOK).copy(readyAheadMs = 90_000)
+        advanceUntilIdle()
+        assertTrue("b" in library.overviews)
+    }
+
+    /** Each of its ten sentences takes a minute. */
+    @Test
+    fun `the heard book's row goes with the voice, up to the end and from the start again`() = runTest(dispatcher) {
+        library.sentenceCount = 10
+        library.lastSentenceId = 1
+        library.reading = reading(9 * MINUTE)
+        library.document = tenSentences()
+        player.value = played(BOOK, sentenceId = 1)
+        val model = viewModel()
+        model.rowsSeen(setOf(BOOK))
+        advanceUntilIdle()
+        assertEquals(started(20) to "9 min left", model.said(BOOK))
+
+        player.value = played(BOOK, sentenceId = 5)
+        advanceUntilIdle()
+        assertEquals(started(60) to "5 min left", model.said(BOOK))
+        settings.update { it.copy(speed = PlaybackSpeed.fromPercent(200)) }
+        advanceUntilIdle()
+        assertEquals("3 min left", model.said(BOOK).second)
+        settings.update { it.copy(speed = PlaybackSpeed.X1) }
+
+        player.value = played(BOOK, sentenceId = 9)
+        advanceUntilIdle()
+        assertEquals("its last sentence is still heard", started(100) to "under a minute left", model.said(BOOK))
+        player.value = played(BOOK, PlaybackStatus.Finished, sentenceId = 9)
+        advanceUntilIdle()
+        assertEquals(BookProgress.Finished to null, model.said(BOOK))
+        player.value = played(BOOK, PlaybackStatus.CatchingUp, sentenceId = 9)
+        advanceUntilIdle()
+        assertEquals("its bars stand still, and it goes on by itself", started(100) to InPlayer.Silent, model.row(BOOK).run { progress to inPlayer })
+        player.value = played(BOOK, PlaybackStatus.Finished, sentenceId = 9)
+        advanceUntilIdle()
+        assertEquals("the last sentence couldn't be read", BookProgress.Finished to InPlayer.Silent, model.row(BOOK).run { progress to inPlayer })
+        player.value = played(BOOK, sentenceId = 0)
+        advanceUntilIdle()
+        assertEquals("begun again", started(10) to "10 min left", model.said(BOOK))
+        player.value = played(BOOK, PlaybackStatus.Paused, sentenceId = 9)
+        advanceUntilIdle()
+        assertEquals("paused there it is finished, as the core says", BookProgress.Finished to null, model.said(BOOK))
+        assertEquals("its text was read once", 1, library.opened)
+
+        library.lastSentenceId = 9
+        library.reading = reading(MINUTE, isFinished = true)
+        model.reload()
+        player.value = PlaybackState()
+        advanceUntilIdle()
+        assertEquals("the card says the same", BookProgress.Finished to null, model.uiState.value.continueCard!!.let { it.progress to it.timeLeft })
+        assertEquals(1, library.opened)
+    }
+
+    /** Made with other pauses, or by another voice: each sentence takes a minute and a half in it. */
+    @Test
+    fun `the row of a book that is heard from its audiobook goes by the file, with its text or without`() = runTest(dispatcher) {
+        library.sentenceCount = 10
+        library.document = tenSentences()
+        val file = FileTimes(AudiobookTimeline(AudiobookMode.Sentences, 100, 900_000, List(10) { TimedSentence(it, it * 90_000L, (it + 1) * 90_000L) }))
+        player.value = played(BOOK, PlaybackStatus.Preparing, sentenceId = 5).copy(source = AudioSource.Audiobook, fileTimes = file)
+        val model = viewModel()
+        model.rowsSeen(setOf(BOOK))
+        advanceUntilIdle()
+        assertEquals("without its text", "8 min left" to 0, model.said(BOOK).second to library.opened)
+
+        player.value = player.value.copy(status = PlaybackStatus.Playing)
+        advanceUntilIdle()
+        assertEquals("8 min left" to 1, model.said(BOOK).second to library.opened)
+        settings.update { it.copy(speed = PlaybackSpeed.fromPercent(200)) }
+        advanceUntilIdle()
+        assertEquals("4 min left", model.said(BOOK).second)
+    }
+
+    @Test
+    fun `until the heard book's text is there, a time is only said of the place that was counted`() = runTest(dispatcher) {
+        library.sentenceCount = 10
+        library.lastSentenceId = 4
+        library.reading = reading(6 * MINUTE)
+        library.document = tenSentences()
+        player.value = played(BOOK, PlaybackStatus.Preparing, sentenceId = 4)
+        val model = viewModel()
+        model.rowsSeen(setOf(BOOK))
+        advanceUntilIdle()
+        assertEquals("the voice comes first", started(50) to "6 min left", model.said(BOOK))
+        assertEquals(0, library.opened)
+        player.value = played(BOOK, PlaybackStatus.CatchingUp, sentenceId = 6)
+        advanceUntilIdle()
+        assertEquals(started(70) to null, model.said(BOOK))
+
+        model.rowsSeen(emptySet())
+        player.value = played(BOOK, sentenceId = 6)
+        advanceUntilIdle()
+        assertEquals("nobody sees it", 0, library.opened)
+        model.rowsSeen(setOf(BOOK))
+        advanceUntilIdle()
+        assertEquals(started(70) to "4 min left", model.said(BOOK))
+    }
+
+    @Test
+    fun `a book that is brought back at its end is finished, also without its text`() = runTest(dispatcher) {
+        library.sentenceCount = 12
+        library.lastSentenceId = 9
+        library.reading = reading(MINUTE, isFinished = true)
+        player.value = played(BOOK, PlaybackStatus.Paused, sentenceId = 9)
+        val model = viewModel()
+        assertEquals(BookProgress.Finished to null, model.said(BOOK))
+        player.value = played(BOOK, sentenceId = 9)
+        advanceUntilIdle()
+        assertEquals("Play was pressed", started(83) to "under a minute left", model.said(BOOK))
+    }
+
+    @Test
+    fun `a heard book whose text can't be read isn't asked for again and again while it goes on`() = runTest(dispatcher) {
+        library.others = List(30) { invented("book-${it + 2}") }
+        library.movesOn = true
+        player.value = played("book-30")
+        val model = viewModel()
+        model.rowsSeen(setOf("book-30"))
+        advanceUntilIdle()
+        assertEquals("book-30", model.rows().first())
+        assertEquals("for the row, and for the text", listOf("book-30", "book-30") to 1, library.overviews to library.opened)
+    }
+
+    /** As with code read aloud, and a listing at the end of the book. */
+    @Test
+    fun `the card's book is finished when nothing that is read comes after its place`() = runTest(dispatcher) {
+        library.sentenceCount = 20
+        library.lastSentenceId = 9
+        library.reading = reading(MINUTE)
+        library.document = tenSentences()
+        val card = viewModel().uiState.value.continueCard!!
+        assertEquals(BookProgress.Finished to null, card.progress to card.timeLeft)
+        assertEquals(CardPlayLabel.Again("Copper Lamps"), card.playLabel)
+    }
+
+    @Test
+    fun `the card's place and time come from its text, which is read once, and again when it is another one`() = runTest(dispatcher) {
+        library.sentenceCount = 10
+        library.lastSentenceId = 4
+        library.reading = reading(6 * MINUTE + 50)
+        library.document = tenSentences()
+        val seen = mutableListOf<LibraryUiState>()
+        val model = viewModel(seen)
+        fun said() = model.uiState.value.continueCard!!.let { it.progress to it.timeLeft }
+        assertEquals(started(50) to "6 min left", said())
+        assertEquals("not another time first", listOf(null, "6 min left"), seen.mapNotNull { it.continueCard }.map { it.timeLeft }.distinct())
+        assertEquals("p. 1", model.uiState.value.continueCard!!.location?.single()?.text)
+
+        library.lastSentenceId = 7
+        model.reload()
+        advanceUntilIdle()
+        assertEquals(started(80) to "3 min left", said())
+        assertEquals(1, library.opened)
+
+        settings.update { it.copy(readAloud = ReadAloud(footnotes = true)) }
+        advanceUntilIdle()
+        assertEquals("with the footnote at the end", started(80) to "4 min left", said())
+        assertEquals("only the order was asked for", 1, library.opened)
+
+        library.sentenceCount = 11
+        model.reload()
+        advanceUntilIdle()
+        assertEquals("cleaned anew", 2, library.opened)
+    }
+
+    @Test
+    fun `a card whose text doesn't come says what the core has counted`() = runTest(dispatcher) {
+        library.lastSentenceId = 33
+        library.isOutdated = true
+        library.counted = mapOf(BOOK to reading(3 * HOUR + 53 * MINUTE))
+        val model = viewModel()
+        assertEquals(started(34) to "3 h 53 min left", model.uiState.value.continueCard!!.let { it.progress to it.timeLeft })
+        assertEquals("once", listOf(BOOK), library.overviews)
+        assertEquals(0, library.opened)
     }
 
     // ---- Removing -----------------------------------------------------------------------------------------------
@@ -703,7 +990,7 @@ class LibraryViewModelTest {
 
     @Test
     fun `one page is counted in the singular`() = runTest(dispatcher) {
-        assertTrue(viewModel().uiState.value.recent.single().meta.startsWith("1 page ·"))
+        assertTrue(viewModel().uiState.value.recent.single().pages == "1 page")
     }
 }
 
@@ -728,7 +1015,10 @@ private class FakeLibrary : LibraryRepository by unused() {
     val names = mutableListOf<String?>()
     var renameFails: ErrorName? = null
 
-    private fun book() = DocumentSummary(BOOK, "Copper Lamps", "lamps.pdf", 1, 100, 0, 0, lastSentenceId, pdfTitle = "Copper Lamps")
+    var sentenceCount = 100
+    var reading: ReadingProgress? = null
+
+    private fun book() = DocumentSummary(BOOK, "Copper Lamps", "lamps.pdf", 1, sentenceCount, 0, 0, lastSentenceId, pdfTitle = "Copper Lamps", reading = reading)
     override suspend fun rename(documentId: String, title: String?): DocumentSummary {
         renameFails?.let { throw LectriceError(it) }
         names += title
@@ -752,7 +1042,21 @@ private class FakeLibrary : LibraryRepository by unused() {
     /** Reading the list lasts until it completes. */
     var listing: CompletableDeferred<Unit>? = null
 
-    fun all() = (listOf(book()) + others).filter { it.id !in removed }.map { it.copy(title = newNames[it.id] ?: it.title) }
+    /** What comes out when a book is counted that nobody has counted yet; it is kept. The others can't be counted. */
+    var counted = emptyMap<String, ReadingProgress>()
+
+    /** Counting a book lasts until it completes. */
+    var counting: CompletableDeferred<Unit>? = null
+    var overviewFails = emptySet<String>()
+
+    /** Each time that somebody asks for a book its reading has gone on by a sentence. */
+    var movesOn = false
+
+    /** The books that were asked for. */
+    val overviews = mutableListOf<String>()
+    private val kept = mutableSetOf<String>()
+
+    fun all() = (listOf(book()) + others).filter { it.id !in removed }.map { it.copy(title = newNames[it.id] ?: it.title, reading = it.reading ?: counted[it.id].takeIf { _ -> it.id in kept }) }
 
     override suspend fun listRecent(limit: Int, offset: Int): SummaryPage {
         listed++
@@ -760,7 +1064,16 @@ private class FakeLibrary : LibraryRepository by unused() {
         listing?.await()
         return page
     }
-    override suspend fun overview(documentId: String) = DocumentOverview(all().first { it.id == documentId }, isOutdated)
+    override suspend fun overview(documentId: String): DocumentOverview {
+        overviews += documentId
+        // Whoever asks without an end would never let a test end.
+        if (overviews.size > 50) awaitCancellation()
+        counting?.await()
+        if (documentId in overviewFails) throw LectriceError(ErrorName.DocumentNotFound)
+        kept += documentId
+        val book = all().first { it.id == documentId }
+        return DocumentOverview(if (movesOn) book.copy(lastSentenceId = overviews.size) else book, isOutdated)
+    }
     override suspend fun listDamaged() = damaged
     override suspend fun countWaiting() = waiting
     override suspend fun removeDocument(documentId: String) {
@@ -778,7 +1091,8 @@ private class FakeLibrary : LibraryRepository by unused() {
         opened++
         return document ?: throw LectriceError(ErrorName.DocumentNotFound)
     }
-    override suspend fun playbackOrder(documentId: String, readAloud: ReadAloud) = document!!.blocks.flatMap { block -> block.sentences.map { it.id } }
+    override suspend fun playbackOrder(documentId: String, readAloud: ReadAloud) =
+        document!!.blocks.filter { it.kind != BlockKind.Footnote || readAloud.footnotes }.flatMap { block -> block.sentences.map { it.id } }
     override suspend fun storageUsage() = StorageUsage(1, 20, 10, 0, 0, 0, 0, listOf(DocumentUsage(BOOK, 20, 10)))
     override suspend fun describe(source: PdfSource): PdfInfo {
         described += source
@@ -826,6 +1140,22 @@ private class FakeSettings : SettingsStore by unused() {
 private fun longDocument(): Document {
     val sentences = listOf(Sentence(0, "Lamps.", 1), Sentence(1, "x".repeat((598 * PauseStyle.DEFAULT.charsPerSecond).toInt()), 1))
     return Document(BOOK, "Copper Lamps", 1, 1, emptyList(), emptyList(), listOf(Block(0, BlockKind.Paragraph, null, 1, true, null, sentences, null)), 0)
+}
+
+private const val MINUTE = 60
+private const val HOUR = 3_600
+
+/** So many seconds at 1× with Natural pauses, but for the breaks. */
+private fun reading(seconds: Int, isFinished: Boolean = false, skipped: Int = 0, footnotes: Int = 0, paragraphBreaks: Long = 0): ReadingProgress {
+    fun length(seconds: Int) = ReadingLength((seconds * PauseStyle.DEFAULT.charsPerSecond).toLong())
+    return ReadingProgress(isFinished, ReadingParts(length(seconds).copy(paragraphBreaks = paragraphBreaks), skipped = length(skipped), footnotes = length(footnotes)))
+}
+
+/** A minute each with Natural pauses, in one paragraph. The footnote under it is number 10. */
+private fun tenSentences(): Document {
+    val text = "x".repeat(((MINUTE - 0.25) * PauseStyle.DEFAULT.charsPerSecond).toInt())
+    val blocks = listOf(BlockKind.Paragraph to List(10) { Sentence(it, text, 1) }, BlockKind.Footnote to listOf(Sentence(10, text, 1)))
+    return Document(BOOK, "Copper Lamps", 1, 1, emptyList(), emptyList(), blocks.mapIndexed { id, (kind, sentences) -> Block(id, kind, null, 1, true, null, sentences, null) }, null)
 }
 
 private class FakeExports : ExportRepository by unused() {

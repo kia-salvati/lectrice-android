@@ -9,6 +9,16 @@
     <string name="work_export_ready">Audiobook ready · %1$s</string>
     <string name="work_export_failed">The export stopped · %1$s</string>
     <string name="work_export_paused">Export paused · %1$s</string>
+    <string name="work_export_unreadable">The voice could not read three sentences in a row. The finished parts are kept. Continue it in Lectrice.</string>
+    <string name="work_export_no_voice">The voice stopped or can’t be loaded. It continues by itself when a voice works again.</string>
+    <string name="work_export_storage_full">The phone ran out of space. Free up space, then continue it in Lectrice.</string>
+    <string name="work_export_heat">The phone is hot. It continues when it cools down.</string>
+    <string name="work_export_battery">Saving battery. It continues while charging.</string>
+    <string name="work_export_system">It continues when you open Lectrice.</string>
+    <plurals name="work_export_left_out">
+        <item quantity="one">%1$,d sentence could not be read.</item>
+        <item quantity="other">%1$,d sentences could not be read.</item>
+    </plurals>
     <string name="work_voice_ready">The voice is ready</string>
     <string name="work_importing">Adding a PDF</string>
     <plurals name="work_import_failed">

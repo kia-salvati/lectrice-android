@@ -9,7 +9,9 @@ class ProgressTest {
     fun percentRead() {
         assertNull(Progress.percentRead(null, 10))
         assertEquals(10, Progress.percentRead(0, 10))
-        assertEquals(100, Progress.percentRead(12, 10))
+        assertEquals(100, Progress.percentRead(9, 10))
+        assertEquals("a text that has become shorter", 100, Progress.percentRead(12, 10))
+        assertEquals("two sentences are left", 99, Progress.percentRead(997, 1_000))
     }
 
     @Test

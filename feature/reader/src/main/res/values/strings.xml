@@ -152,6 +152,12 @@
     <string name="export_speed">Speed</string>
     <string name="export_speed_note_1x">Normal speed. Your audiobook app can still change it.</string>
     <string name="export_speed_note">Baked into the file: it plays at %1$s everywhere, at the same pitch.</string>
+    <string name="export_pauses">The pauses are those of your settings: %1$s.</string>
+    <string name="export_keeps_pauses">This audiobook keeps the pauses it was made with.</string>
+    <plurals name="export_left_out">
+        <item quantity="one">%1$,d sentence could not be read.</item>
+        <item quantity="other">%1$,d sentences could not be read.</item>
+    </plurals>
     <string name="export_reassure">Keep using your phone. The export runs in the background, and if Android pauses it, it picks up where it stopped.</string>
     <string name="export_space_title">Not enough space for the whole book.</string>
     <string name="export_space_needs">It needs about %1$s free. The phone has %2$s.</string>
@@ -167,17 +173,19 @@
     <string name="export_exporting">Exporting · %1$d %%</string>
     <string name="export_paused">Paused · %1$d %%</string>
     <string name="export_waiting_other">Waiting for another export to finish.</string>
+    <string name="export_waiting_voice">Waiting for the voice · %1$d %%</string>
     <string name="export_waiting_engine">This export waits while you listen and continues when you stop.</string>
     <string name="export_note">Listening comes first: the export slows down while you listen.</string>
     <string name="export_pause">Pause</string>
     <string name="export_continue">Continue</string>
     <string name="export_continue_now">Continue now</string>
     <string name="export_cancel">Cancel export</string>
-    <string name="export_paused_android">Paused by Android. Long background jobs have a daily time limit. It continues while charging, or when you open Lectrice.</string>
+    <string name="export_paused_android">Paused by Android. Long background jobs have a daily time limit. It continues when you open Lectrice.</string>
     <string name="export_battery">Samsung phones may stop it sooner: allow unrestricted battery</string>
     <string name="export_paused_heat">Paused while the phone is hot. It continues when it cools down.</string>
     <string name="export_paused_battery">Paused to save battery. It continues while charging.</string>
-    <string name="export_paused_no_voice">Paused: the voice for this export can’t be loaded. Look in Settings if its voice model is still installed, or close other apps. It continues when the voice is there.</string>
+    <string name="export_paused_unreadable">The voice could not read three sentences in a row. The finished parts are kept.</string>
+    <string name="export_paused_no_voice">The voice for this export stopped or can’t be loaded. Look in Settings if its voice model is still installed, or close other apps. It continues by itself when the voice is there.</string>
     <string name="export_space_parts">The export stopped: the phone ran out of space. %1$d of %2$d parts are kept, so nothing is lost. Free up space and continue.</string>
     <string name="export_space_assemble">All %1$d parts are made, but there isn’t room to put them together. Free up about %2$s and continue.</string>
     <string name="export_space_line">Needs about %1$s free · %2$s free now</string>

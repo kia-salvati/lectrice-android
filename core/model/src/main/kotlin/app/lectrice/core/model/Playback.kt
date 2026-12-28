@@ -96,6 +96,8 @@ data class PlaybackState(
     val rtf: Float? = null,
     /** File 23: where this book's audio comes from. */
     val source: AudioSource = AudioSource.Generated,
+    /** Of the audiobook that it plays from, else null. */
+    val fileTimes: FileTimes? = null,
     /** The book is set to its audiobook but the file can't be read. */
     val audiobookMissing: Boolean = false,
     /** The way back after a jump. */
@@ -114,13 +116,26 @@ data class PlaybackState(
 ) {
     val isPlaying: Boolean get() = status == PlaybackStatus.Playing || status == PlaybackStatus.Preparing || status == PlaybackStatus.CatchingUp
 
-    val pace: ListeningPace get() = ListeningPace(speed, pauses)
+    val pace: ListeningPace get() = ListeningPace(speed, pauses, fileTimes)
 
     /** It plays, or goes on by itself: nobody who only looks at another book ends that ([HeardBookRules]). */
     val isListenedTo: Boolean get() = isPlaying || isWaiting
 
     /** The book whose removal stops a voice. Not one that waits for its way back: the voice that is heard is another book's. */
     val listenedToId: String? get() = documentId.takeIf { isListenedTo }
+
+    /** Nobody listens, or the voice is well ahead: the phone can read another book's text now without a gap in the reading. */
+    val hasTimeToSpare: Boolean
+        get() = when {
+            onItsWay != null -> false
+            !isListenedTo -> true
+            else -> status == PlaybackStatus.Playing && (source == AudioSource.Audiobook || readyAheadMs / speed.rate >= WELL_AHEAD_MS)
+        }
+
+    private companion object {
+        /** Reading a thick book takes a slow phone some tenths of a second. */
+        const val WELL_AHEAD_MS = 60_000
+    }
 }
 
 /**

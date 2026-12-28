@@ -181,7 +181,7 @@ class MainActivity : ComponentActivity() {
     private fun debugExport(documentId: String, speedPercent: Int) {
         lifecycleScope.launch {
             val model = container.engine.activeModel() ?: return@launch
-            val request = app.lectrice.core.model.ExportRequest(documentId, app.lectrice.core.model.Voices.DEFAULT_VOICE_ID, model.info.id, container.settings.settings.value.readAloud, app.lectrice.core.model.PauseStyle.Short, app.lectrice.core.model.PlaybackSpeed.fromPercent(speedPercent))
+            val request = app.lectrice.core.model.ExportRequest(documentId, app.lectrice.core.model.Voices.DEFAULT_VOICE_ID, model.info.id, container.settings.settings.value.readAloud, container.settings.settings.value.pauses, app.lectrice.core.model.PlaybackSpeed.fromPercent(speedPercent))
             suspendRunCatching { container.exports.start(request) }.onFailure { app.lectrice.core.data.Log.w(SCOPE, "debug export failed", it) }
             container.work.onExportsChanged()
         }
@@ -255,7 +255,7 @@ private fun LibraryRoute(navigator: Navigator, container: AppContainer) {
         }
     }
     val viewModel: LibraryViewModel = viewModel {
-        LibraryViewModel(container.library, container.playback, container.imports, container.removal, container.settings, container.engine, navigation, container.audiobooks, container.incoming, container.libraryNotices, container.exports)
+        LibraryViewModel(container.library, container.playback, container.imports, container.removal, container.settings, container.engine, navigation, container.audiobooks, container.incoming, container.libraryNotices, container.exports, container.uncounted)
     }
     LaunchedEffect(viewModel) {
         viewModel.reload()

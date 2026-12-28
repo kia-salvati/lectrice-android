@@ -4,6 +4,7 @@ import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.AudiobookMode
 import app.lectrice.core.model.AudiobookRepository
 import app.lectrice.core.model.Document
+import app.lectrice.core.model.FileTimes
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.LibraryRepository
 import app.lectrice.core.model.Pages
@@ -25,6 +26,8 @@ internal class LoadedBook(
     val source: AudioSource,
     /** Null: its speech is made. */
     val slices: AudiobookSlices?,
+    /** Those of [slices]. */
+    val fileTimes: FileTimes?,
     val fileSpeedPercent: Int,
 ) {
     /** It is set to its audiobook, and the file can't be read. */
@@ -55,6 +58,7 @@ internal class BookLoader(
             readAloud = readAloud,
             source = source,
             slices = slices,
+            fileTimes = timeline?.takeIf { slices != null }?.let(::FileTimes),
             fileSpeedPercent = timeline?.fileSpeedPercent ?: NORMAL_SPEED_PERCENT,
         )
     }

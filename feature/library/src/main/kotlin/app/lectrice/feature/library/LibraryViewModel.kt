@@ -6,7 +6,9 @@ import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.AudiobookImport
 import app.lectrice.core.model.AudiobookRepository
 import app.lectrice.core.model.BookNames
+import app.lectrice.core.model.BookProgress
 import app.lectrice.core.model.Covers
+import app.lectrice.core.model.DocumentOverview
 import app.lectrice.core.model.DocumentSummary
 import app.lectrice.core.model.ExportRepository
 import app.lectrice.core.model.ExportStatus
@@ -21,27 +23,35 @@ import app.lectrice.core.model.LibraryRepository
 import app.lectrice.core.model.NameChange
 import app.lectrice.core.model.Pages
 import app.lectrice.core.model.PdfSource
-import app.lectrice.core.model.PlaceLabels
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.PlaybackOrder
 import app.lectrice.core.model.PlaybackState
+import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.Progress
+import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.RemovalController
+import app.lectrice.core.model.RoughTime
 import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.SmallPlayerWords
+import app.lectrice.core.model.UncountedBooks
 import app.lectrice.core.model.VoiceAvailability
 import app.lectrice.core.model.VoiceState
 import app.lectrice.core.model.suspendRunCatching
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Where the Library sends the user; the app's navigator implements it. */
 interface LibraryNavigation {
@@ -71,6 +81,8 @@ class LibraryViewModel(
     private val incoming: IncomingFiles,
     private val notices: LibraryNotices,
     private val exports: ExportRepository,
+    private val uncounted: UncountedBooks,
+    private val computation: CoroutineDispatcher = Dispatchers.Default,
     private val now: () -> Long = { System.currentTimeMillis() / MS_PER_SECOND },
 ) : ViewModel(), LibraryActions {
     private val state = MutableStateFlow(LibraryUiState())
@@ -78,9 +90,15 @@ class LibraryViewModel(
 
     private val summaries = mutableListOf<DocumentSummary>()
     private var total = 0
-    private var cardSummary: DocumentSummary? = null
     /** The book in the small player, while it isn't among the loaded [summaries]. */
     private var heardSummary: DocumentSummary? = null
+    /** Of the card's book or the heard one. */
+    private var text: BookText? = null
+    /** What [text] was last asked for, whether it came or not. It isn't asked for again before something is different. */
+    private var textAsked: TextWish? = null
+    private val seen = MutableStateFlow(emptySet<String>())
+    /** Goes up whenever the list is made anew. */
+    private val published = MutableStateFlow(0)
     /** Their removal isn't done yet; for the user they are gone. */
     private val leaving = mutableSetOf<String>()
     /** Since the list is read, which can still have them. */
@@ -144,8 +162,12 @@ class LibraryViewModel(
                 }
             }
         }
-        // The time left on the card is at the listening speed, which can change in Settings and in the reader.
-        viewModelScope.launch { settings.settings.map { it.pace }.distinctUntilChanged().drop(1).collect { cardSummary?.let(::fillCard) } }
+        // All that the times go by. It can change in Settings and in the reader.
+        viewModelScope.launch { settings.settings.map { it.pace to it.readAloud }.distinctUntilChanged().drop(1).collect { publishList() } }
+        viewModelScope.launch {
+            // One book at a time: the core reads the whole text for each.
+            while (true) combine(seen, published, playback.state) { _, _, playing -> nextToRead(playing) }.filterNotNull().first().read()
+        }
         reload()
     }
 
@@ -193,76 +215,131 @@ class LibraryViewModel(
 
     private fun PlaybackState.heard(): Heard? {
         val id = documentId?.takeIf { wasPlayed } ?: return null
-        return Heard(id, currentSentenceId, if (SmallPlayerWords.of(this) == SmallPlayerWords.Plays) InPlayer.Sounds else InPlayer.Silent)
+        val mark = if (SmallPlayerWords.of(this) == SmallPlayerWords.Plays) InPlayer.Sounds else InPlayer.Silent
+        return Heard(id, currentSentenceId, mark, isPlaying)
     }
 
     /** After a restart: the small player will be there in a moment, so a card would only be seen to go. */
     private val PlaybackState.isBringingBack: Boolean get() = onItsWay?.isBroughtBack == true
 
+    /** For the card: only without a small player. */
+    private fun cardBook(playing: PlaybackState): DocumentSummary? =
+        if (playing.heard() == null && !playing.isBringingBack) summaries.firstOrNull { it.id !in leaving && it.lastSentenceId != null } else null
+
+    private fun heardBook(playing: PlaybackState): DocumentSummary? = playing.heard()?.documentId?.takeIf { it !in leaving }?.let(::find)
+
     private fun publishList() {
         val playing = playback.state.value
-        val heard = playing.heard()
-        val books = summaries.filter { it.id !in leaving }
-        val card = if (heard == null && !playing.isBringingBack) books.firstOrNull { it.lastSentenceId != null } else null
-        val first = heard?.takeIf { it.documentId !in leaving }?.let { find(it.documentId) }?.let { row(it.copy(lastSentenceId = heard.sentenceId)).copy(inPlayer = heard.mark) }
-        val onTop = card?.id ?: heard?.documentId
-        val previousCard = state.value.continueCard
+        val card = cardBook(playing)
+        val onTop = card?.id ?: playing.heard()?.documentId
         state.update { current ->
             current.copy(
-                continueCard = card?.let { summary ->
-                    val percent = Progress.percentRead(summary.lastSentenceId, summary.sentenceCount) ?: 0
-                    val keep = previousCard?.takeIf { it.documentId == summary.id }
-                    ContinueCard(
-                        documentId = summary.id,
-                        title = summary.title,
-                        percent = percent,
-                        location = keep?.location,
-                        timeLeft = keep?.timeLeft,
-                        finished = keep?.finished ?: Progress.isFinished(percent),
-                        playLabel = keep?.playLabel ?: CardPlayLabel.Book(summary.title),
-                    )
-                },
-                recent = listOfNotNull(first) + books.filter { it.id != onTop }.map(::row),
+                continueCard = card?.let(::card),
+                recent = listOfNotNull(heardBook(playing)?.let { heardRow(it, playing) }) + summaries.filter { it.id !in leaving && it.id != onTop }.map(::row),
             )
         }
-        // Again when the book moved on (back from the reader), so the card shows the place it is at now.
-        if (card != null && card != cardSummary) fillCard(card)
-        cardSummary = card
+        published.update { it + 1 }
     }
 
-    /** Loads the card's document only, for its location and time left (file 02 §3.2). */
-    private fun fillCard(summary: DocumentSummary) {
-        viewModelScope.launch {
-            // Loading an outdated book cleans it again, which takes long: that waits until the person opens it.
-            val overview = suspendRunCatching { library.overview(summary.id) }.getOrNull()
-            if (overview == null || overview.isOutdated) return@launch
-            val document = suspendRunCatching { library.getDocument(summary.id, markOpened = false) }.getOrNull() ?: return@launch
-            val pace = settings.settings.value.pace
-            val order = PlaybackOrder(library.playbackOrder(summary.id, settings.settings.value.readAloud), document)
-            val finished = order.isFinishedAt(summary.lastSentenceId) || Progress.isFinished(Progress.percentRead(summary.lastSentenceId, summary.sentenceCount))
-            // A finished book shows where it ended (its saved place can be past the last sentence that is read).
-            val sentence = (if (finished) order.lastSentenceId else order.startingSentenceId(summary.lastSentenceId)) ?: return@launch
-            val labels = PlaceLabels.of(document, order, sentence, pace, Pages.labelLookup(document.pages))
-            state.update { current ->
-                current.copy(continueCard = current.continueCard?.takeIf { it.documentId == summary.id }?.copy(
-                    location = labels.cardLocation(),
-                    timeLeft = if (finished) null else Progress.formatTimeLeft(order.secondsLeft(sentence, pace)),
-                    finished = finished,
-                    playLabel = if (finished) CardPlayLabel.Again(summary.title) else CardPlayLabel.FromPage(summary.title, labels.pageLabel),
-                ))
-            }
+    // ---- Texts and numbers that are read for the list ----------------------------------------------------------
+
+    private fun nextToRead(playing: PlaybackState): Wish? {
+        val onTop = cardBook(playing) ?: heardBook(playing)?.takeIf { it.id in seen.value && !playing.isPreparing }
+        val wish = onTop?.let { TextWish(it, settings.settings.value.readAloud) }
+        if (wish != null && wish != textAsked && text?.let { it.isOf(wish.book) && it.readAloud == wish.readAloud } != true) return wish
+        if (!playing.hasTimeToSpare) return null
+        return summaries.firstOrNull { it.id in seen.value && uncounted.isWanted(it) }?.let { CountWish(it.id) }
+    }
+
+    /** The voice needs the phone for itself, or will in a moment. */
+    private val PlaybackState.isPreparing: Boolean get() = onItsWay != null || (isListenedTo && status != PlaybackStatus.Playing)
+
+    private suspend fun Wish.read() = when (this) {
+        is TextWish -> readText(this)
+        is CountWish -> {
+            overview(documentId)
+            publishList()
         }
     }
 
-    private fun row(summary: DocumentSummary) = Progress.percentRead(summary.lastSentenceId, summary.sentenceCount).let { percent -> RecentRow(
-        documentId = summary.id,
-        title = summary.title,
-        initials = Covers.initials(summary.title),
-        hue = Covers.hue(summary.title),
-        meta = "${Pages.count(summary.pageCount)} · opened ${Progress.formatRelativeTime(summary.lastOpenedAtEpochS, now())}",
-        percent = percent,
-        finished = Progress.isFinished(percent),
-    ) }
+    private suspend fun overview(documentId: String): DocumentOverview? {
+        uncounted.onAsked(documentId)
+        val overview = suspendRunCatching { library.overview(documentId) }.getOrNull() ?: return null
+        summaries.replaceAll { if (it.id == documentId) overview.summary else it }
+        if (heardSummary?.id == documentId) heardSummary = overview.summary
+        return overview
+    }
+
+    private suspend fun readText(wish: TextWish) {
+        val before = text?.takeIf { it.isOf(wish.book) }
+        val overview = if (before == null) overview(wish.book.id) else null
+        val book = overview?.summary ?: wish.book
+        // Loading an outdated book cleans it again, which takes long: that waits until the person opens it.
+        if (before != null || overview?.isOutdated == false) {
+            suspendRunCatching {
+                val document = before?.document ?: library.getDocument(book.id, markOpened = false)
+                val sentenceIds = library.playbackOrder(book.id, wish.readAloud)
+                text = withContext(computation) { BookText(document, book.sentenceCount, wish.readAloud, PlaybackOrder(sentenceIds, document)) }
+            }
+        }
+        textAsked = wish.copy(book = book)
+        publishList()
+    }
+
+    // ---- What the list says of a book --------------------------------------------------------------------------
+
+    private fun card(book: DocumentSummary): ContinueCard {
+        val pace = settings.settings.value.pace
+        val text = text?.takeIf { it.isOf(book) }
+        val progress = BookProgress.of(book, text?.order)
+        val isFinished = progress == BookProgress.Finished
+        // A finished book shows where it ended (its saved place can be past the last sentence that is read).
+        val sentence = text?.order?.run { if (isFinished) lastSentenceId else startingSentenceId(book.lastSentenceId) }
+        val labels = sentence?.let { text.labelsAt(it, pace) }
+        // Only once it is clear that the text doesn't come: else another time would stand there for a moment.
+        val isTextMissing = text == null && textAsked?.book == book
+        val seconds = sentence?.let { text.order.secondsLeft(it, pace) } ?: book.reading?.takeIf { isTextMissing }?.secondsLeft(settings.settings.value)
+        return ContinueCard(
+            documentId = book.id,
+            title = book.title,
+            progress = progress,
+            location = labels?.cardLocation(),
+            timeLeft = seconds?.takeIf { !isFinished }?.let(Progress::formatTimeLeft),
+            playLabel = when {
+                isFinished -> CardPlayLabel.Again(book.title)
+                labels != null -> CardPlayLabel.FromPage(book.title, labels.pageLabel)
+                else -> CardPlayLabel.Book(book.title)
+            },
+        )
+    }
+
+    private fun row(book: DocumentSummary): RecentRow = row(book, BookProgress.of(book), book.reading?.secondsLeft(settings.settings.value))
+
+    /** By the player's sentence. The saved place follows it, and what the core said of that one counts only while it is the same. */
+    private fun heardRow(book: DocumentSummary, playing: PlaybackState): RecentRow {
+        val sentence = playing.currentSentenceId
+        val order = text?.takeIf { it.isOf(book) }?.order
+        val saved = book.reading?.takeIf { sentence == book.lastSentenceId }
+        val isLast = order?.isFinishedAt(sentence) ?: saved?.isFinished
+        val pace = settings.settings.value.pace.copy(file = playing.fileTimes)
+        val seconds = sentence?.let { order?.secondsLeft(it, pace) ?: pace.file?.secondsBetween(it, null, pace.speed) } ?: saved?.secondsLeft(settings.settings.value)
+        return row(book, BookProgress.of(playing, book.sentenceCount, isLast), seconds).copy(inPlayer = playing.heard()?.mark)
+    }
+
+    private fun row(book: DocumentSummary, progress: BookProgress, seconds: Double?) = RecentRow(
+        documentId = book.id,
+        title = book.title,
+        initials = Covers.initials(book.title),
+        hue = Covers.hue(book.title),
+        progress = progress,
+        time = RoughTime.of(progress, seconds),
+        pages = Pages.count(book.pageCount),
+        opened = "opened ${Progress.formatRelativeTime(book.lastOpenedAtEpochS, now())}",
+    )
+
+    override fun rowsSeen(documentIds: Set<String>) {
+        seen.value = documentIds
+    }
 
     override fun openBook(documentId: String) = navigation.openBook(documentId)
 
@@ -496,7 +573,14 @@ class LibraryViewModel(
     }
 
     /** What the list shows of the book in the small player. */
-    private data class Heard(val documentId: String, val sentenceId: Int?, val mark: InPlayer)
+    private data class Heard(val documentId: String, val sentenceId: Int?, val mark: InPlayer, val isPlaying: Boolean)
+
+    /** What the core is to read a whole book for. */
+    private sealed interface Wish
+
+    private data class TextWish(val book: DocumentSummary, val readAloud: ReadAloud) : Wish
+
+    private data class CountWish(val documentId: String) : Wish
 
     private companion object {
         const val PAGE_SIZE = 20

@@ -4,8 +4,10 @@ import app.lectrice.core.model.DownloadNetwork
 import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.CopyNotSaved
 import app.lectrice.core.model.ErrorName
+import app.lectrice.core.model.ExportSpace
 import app.lectrice.core.model.ExportStatus
 import app.lectrice.core.model.PauseReason
+import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.SystemPauseCause
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackState
@@ -300,6 +302,82 @@ class ExportViewModelTest {
         model.confirmMobileData(DownloadNetwork.WifiOnly)
         assertEquals(listOf<Pair<String, DownloadNetwork?>>("fast" to DownloadNetwork.WifiOnly), models.started)
         assertNull(model.uiState.value.askMobileData)
+    }
+
+    @Test
+    fun `an export and its size take the pauses of the settings, also when they change while the page is open`() = runTest(dispatcher) {
+        settings.update { it.copy(pauses = PauseStyle.Short) }
+        val exports = FakeExports(free = 2 * ExportSpace.finalBytes(3_700.0) + ExportSpace.MIN_MARGIN_BYTES)
+        val model = viewModel(exports)
+        val shown = { model.uiState.value.run { listOf(pauses, footer!!.summary, footer.fits) } }
+        assertEquals(listOf(PauseStyle.Short, "about 1 h · about 30 MB", true), shown())
+
+        settings.update { it.copy(pauses = PauseStyle.Long) }
+        advanceUntilIdle()
+        assertEquals("the longer one has no room", listOf(PauseStyle.Long, "about 1 h 12 min · about 36 MB", false), shown())
+
+        settings.update { it.copy(pauses = PauseStyle.Short) }
+        advanceUntilIdle()
+        model.start()
+        advanceUntilIdle()
+        assertEquals(PauseStyle.Short, exports.started.single().pauses)
+    }
+
+    @Test
+    fun `other pauses ask nothing of the voice while an export runs`() = runTest(dispatcher) {
+        val exports = FakeExports()
+        exports.list.value = listOf(export(document.id, ExportStatus.Running, done = 40))
+        val model = viewModel(exports)
+        exports.estimated.clear()
+
+        settings.update { it.copy(pauses = PauseStyle.Long) }
+        advanceUntilIdle()
+
+        assertTrue(exports.estimated.isEmpty())
+        assertTrue(model.uiState.value.page is ExportPage.Progress)
+    }
+
+    @Test
+    fun `a file that was begun already goes on with its own pauses, so none are promised`() = runTest(dispatcher) {
+        val exports = FakeExports()
+        val begun = export(document.id, ExportStatus.Paused, done = 30).copy(id = "e0", pausedBy = PauseReason.User)
+        exports.list.value = listOf(export(document.id, ExportStatus.Done, done = 100).copy(voiceId = "bf_emma"), begun)
+        val model = viewModel(exports)
+        val isBegun = { model.uiState.value.goesOnWithFile }
+        model.makeAnother()
+        advanceUntilIdle()
+        assertTrue(isBegun())
+
+        model.setSpeed(PlaybackSpeed.fromPercent(150))
+        advanceUntilIdle()
+        assertFalse("another speed is another file", isBegun())
+
+        model.setSpeed(PlaybackSpeed.X1)
+        exports.list.value = listOf(exports.list.value.first(), begun.copy(range = 0..3))
+        advanceUntilIdle()
+        assertFalse("a part of the book is, too", isBegun())
+    }
+
+    @Test
+    fun `a pause says why`() = runTest(dispatcher) {
+        fun kind(pausedBy: PauseReason, error: ErrorName? = null, cause: SystemPauseCause? = null, assembling: Boolean = false): ProgressKind {
+            val exports = FakeExports()
+            exports.list.value = listOf(export(document.id, ExportStatus.Paused, done = 30).copy(pausedBy = pausedBy, error = error, assembling = assembling))
+            exports.systemPauseCause.value = listOfNotNull(cause?.let { "e1" to it }).toMap()
+            return (viewModel(exports).uiState.value.page as ExportPage.Progress).kind
+        }
+        assertEquals(ProgressKind.PausedByUser, kind(PauseReason.User))
+        assertEquals("he paused it while it waited for the voice", ProgressKind.PausedByUser, kind(PauseReason.User, ErrorName.SpeechEngineUnavailable))
+        assertEquals(ProgressKind.PausedUnreadable, kind(PauseReason.User, ErrorName.SpeechSynthesisFailed))
+        assertEquals(ProgressKind.PausedNoVoice, kind(PauseReason.EngineSwitch, ErrorName.SpeechEngineUnavailable))
+        assertEquals(ProgressKind.PausedNoVoice, kind(PauseReason.System, cause = SystemPauseCause.NoVoice))
+        assertEquals(ProgressKind.WaitingEngine, kind(PauseReason.EngineSwitch))
+        assertEquals(ProgressKind.PausedHeat, kind(PauseReason.System, cause = SystemPauseCause.Heat))
+        assertEquals(ProgressKind.PausedBattery, kind(PauseReason.System, cause = SystemPauseCause.Battery))
+        assertEquals(ProgressKind.PausedTimeLimit, kind(PauseReason.System, cause = SystemPauseCause.TimeLimit))
+        assertEquals("the app was closed", ProgressKind.PausedTimeLimit, kind(PauseReason.System))
+        assertEquals(ProgressKind.OutOfSpaceParts, kind(PauseReason.StorageFull, ErrorName.StorageFull))
+        assertEquals(ProgressKind.OutOfSpaceAssemble, kind(PauseReason.StorageFull, ErrorName.StorageFull, assembling = true))
     }
 
     @Test

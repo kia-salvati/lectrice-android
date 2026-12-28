@@ -7,19 +7,17 @@ import kotlin.math.floor
 object Progress {
     private const val SECONDS_PER_MINUTE = 60
     private const val MINUTES_PER_HOUR = 60
-    private const val PERCENT = 100
+    internal const val ALL_PERCENT = 100
 
-    /** Share read, 0–100, from the saved sentence id; null if never started. */
-    fun percentRead(lastSentenceId: Int?, sentenceCount: Int): Int? {
-        if (lastSentenceId == null || sentenceCount <= 0) return null
-        return minOf(PERCENT, Math.round((lastSentenceId + 1).toDouble() / sentenceCount * PERCENT).toInt())
+    /** Share read, 0–100, from a sentence id; null if never started. 100 only at the last sentence. Who shows it asks [BookProgress]. */
+    internal fun percentRead(sentenceId: Int?, sentenceCount: Int): Int? {
+        if (sentenceId == null || sentenceCount <= 0) return null
+        val read = sentenceId + 1
+        return if (read >= sentenceCount) ALL_PERCENT else minOf(ALL_PERCENT - 1, Math.round(read.toDouble() / sentenceCount * ALL_PERCENT).toInt())
     }
 
     /** Share of a download that is on the phone, 0–100: one number for the screen, the banner and the notification. */
-    fun percentDone(doneBytes: Long, totalBytes: Long): Int = if (totalBytes > 0) (doneBytes * PERCENT / totalBytes).toInt() else 0
-
-    /** A finished book in the library: read to 100 % (rows know only the summary; the card also asks the playback order). */
-    fun isFinished(percent: Int?): Boolean = percent == PERCENT
+    fun percentDone(doneBytes: Long, totalBytes: Long): Int = if (totalBytes > 0) (doneBytes * ALL_PERCENT / totalBytes).toInt() else 0
 
     /** "under a minute left", "12 min left", "4 h 5 min left". */
     fun formatTimeLeft(seconds: Double): String {

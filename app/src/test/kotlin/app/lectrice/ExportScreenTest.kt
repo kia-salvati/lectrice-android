@@ -9,13 +9,17 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.core.graphics.Insets
 import app.lectrice.core.model.Paper
+import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.PlaybackState
 import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.feature.library.BookSheet
 import app.lectrice.feature.library.LibraryBanner
 import app.lectrice.feature.reader.ExportBookState
+import app.lectrice.feature.reader.ExportPage
+import app.lectrice.feature.reader.ProgressKind
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -96,6 +100,56 @@ class ExportScreenTest {
         then { app.exportBook = ExportBookState("Another Invented Book", isUpdating = true) }
         assertEquals(true to true, isSeen("Another Invented Book") to isSeen("Updating this book’s text"))
         compose.onRoot().picture("export-updating")
+    }
+
+    @Test
+    fun `it says which pauses a new file gets, and that a finished one keeps its own`() {
+        open()
+        then { app.navigator.push(Screen.Export("b")) }
+        for ((pauses, words) in mapOf(PauseStyle.Short to "Short", PauseStyle.Natural to "Natural", PauseStyle.Long to "Long")) {
+            then { app.export = ExportPagesForTests.choose.copy(pauses = pauses) }
+            assertTrue(words, isSeen("The pauses are those of your settings: $words."))
+        }
+        then { app.export = ExportPagesForTests.choose.copy(goesOnWithFile = true) }
+        assertFalse("an unfinished file goes on with its own", isSeen("The pauses are"))
+        then { app.export = ExportPagesForTests.all.getValue("ready") }
+        assertTrue(isSeen("This audiobook keeps the pauses it was made with."))
+    }
+
+    @Test
+    fun `a finished file says how many sentences are missing`() {
+        open()
+        then { app.navigator.push(Screen.Export("b")) }
+        val ready = ExportPagesForTests.all.getValue("ready")
+        val page = ready.page as ExportPage.Done
+        for ((count, words) in listOf(0 to null, 1 to "1 sentence could not be read.", 1_200 to "1,200 sentences could not be read.")) {
+            then { app.export = ready.copy(page = page.copy(export = page.export.copy(sentencesLeftOut = count))) }
+            assertEquals("$count", words != null, isSeen(words ?: "could not be read"))
+        }
+    }
+
+    @Test
+    fun `an export that is paused says so and why, and can be cancelled whatever paused it`() {
+        open()
+        then { app.navigator.push(Screen.Export("b")) }
+        val running = ExportPagesForTests.all.getValue("running")
+        val progress = running.page as ExportPage.Progress
+        val words = mapOf(
+            ProgressKind.PausedByUser to listOf("Paused · 42 %"),
+            ProgressKind.PausedUnreadable to listOf("Paused · 42 %", "The voice could not read three sentences in a row. The finished parts are kept."),
+            ProgressKind.PausedNoVoice to listOf("Waiting for the voice · 42 %", "It continues by itself when the voice is there."),
+            ProgressKind.PausedTimeLimit to listOf("Paused · 42 %", "It continues when you open Lectrice."),
+            ProgressKind.PausedHeat to listOf("Paused · 42 %", "It continues when it cools down."),
+            ProgressKind.PausedBattery to listOf("Paused · 42 %", "It continues while charging."),
+        )
+        for ((kind, lines) in words) {
+            then { app.export = running.copy(page = progress.copy(kind = kind)) }
+            assertEquals("$kind", lines.map { true }, lines.map(::isSeen))
+            assertFalse("$kind", isSeen("Exporting"))
+            for (button in listOf("Continue", "Cancel export")) {
+                assertEquals("$kind: $button", 1, compose.onAllNodes(hasText(button, substring = true) and hasClickAction()).fetchSemanticsNodes().size)
+            }
+        }
     }
 
     /** With three buttons at the side of a turned phone. */

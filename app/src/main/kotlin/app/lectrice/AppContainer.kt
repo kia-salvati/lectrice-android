@@ -28,6 +28,7 @@ import app.lectrice.core.model.ImportQueue
 import app.lectrice.core.model.IncomingFiles
 import app.lectrice.core.model.LibraryNotice
 import app.lectrice.core.model.LibraryNotices
+import app.lectrice.core.playback.Conditions
 import app.lectrice.core.playback.CoreSampleClips
 import app.lectrice.core.playback.DeviceConditions
 import app.lectrice.core.playback.ExoSampleSound
@@ -42,9 +43,9 @@ import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.PositionSaver
 import app.lectrice.core.model.RemovalController
 import app.lectrice.core.model.SettingsStore
+import app.lectrice.core.model.UncountedBooks
 import app.lectrice.core.model.UnsavedNotes
 import app.lectrice.core.model.VoiceRepository
-import app.lectrice.core.model.SystemPauseCause
 import app.lectrice.core.model.VoiceSamplePlayer
 import app.lectrice.core.model.VoiceModelRepository
 import app.lectrice.core.work.AacEncoderSink
@@ -63,6 +64,8 @@ import app.lectrice.feature.settings.LectriceWords
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
@@ -93,11 +96,13 @@ class AppContainer(context: Context, debug: Boolean) {
     val models = ModelStore(appContext.filesDir)
     val engine = EngineHost(RustEngine(core), models, EngineFactory(models), settings, scope) { availableMemory(appContext) }
     val positions = PositionSaver(library, scope)
-    val audiobooks: AudiobookRepository = AndroidAudiobookRepository(appContext, core)
+    private val androidAudiobooks = AndroidAudiobookRepository(appContext, core)
+    val audiobooks: AudiobookRepository = androidAudiobooks
 
     /** Files from "Open with" / "Share", waiting for the user's yes on the library screen. */
     val incoming = IncomingFiles()
     val libraryNotices = LibraryNotices()
+    val uncounted = UncountedBooks()
     private val unsavedNotesFile = ReservedNotesFile(appContext.noBackupFilesDir)
     val unsavedNotes = UnsavedNotes(bookmarks, unsavedNotesFile, scope, Dispatchers.IO) { libraryNotices.post(LibraryNotice.NoteNotSaved) }
     val media3 = Media3PlaybackController(appContext, core, engine, library, voices, settings, positions, scope, PlaybackService::class.java, audiobooks, corrections.changes)
@@ -108,7 +113,7 @@ class AppContainer(context: Context, debug: Boolean) {
     val exports = CoreExportRepository(appContext, core, core.dataDir, engine)
     val prepare = PrepareCenter(PreferencesPrepareStore(appContext), CorePrepareJobs(core), Charger(appContext)::isCharging, engine::canLoad, scope)
     val imports = ImportQueue(library, scope)
-    val work = WorkCenter(appContext, installer, exports, prepare, imports, engine, playback, settings, scope)
+    val work = WorkCenter(appContext, installer, exports, prepare, imports, engine, playback, settings, { conditions.conditions.value.exportPauseCause() }, scope)
     val voiceModels: VoiceModelRepository = AndroidVoiceModels(appContext, models, installer, work, engine, settings, playback, { media3.modelChanged() }, scope)
     val removal = RemovalController(library, playback, settings, scope) { documentId ->
         prepare.cancel(documentId)
@@ -127,6 +132,7 @@ class AppContainer(context: Context, debug: Boolean) {
         // Taken while there is room, for the day when there is none.
         scope.launch(Dispatchers.IO) { suspendRunCatching { unsavedNotesFile.reserve() } }
         scope.launch { coreLibrary.removeLeftovers() }
+        scope.launch { androidAudiobooks.removeLeftovers() }
         conditions.start()
         scope.launch { suspendRunCatching { core.call("set_encoder_sink") { it.setEncoderSink(AacEncoderSink()) } } }
         // Prepare runs while charging (file 14): plugging in starts the work service if a book waits for it.
@@ -138,6 +144,13 @@ class AppContainer(context: Context, debug: Boolean) {
         val filter = android.content.IntentFilter(android.content.Intent.ACTION_POWER_CONNECTED)
         ContextCompat.registerReceiver(appContext, powerConnected, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         scope.launch(Dispatchers.Main) { conditions.conditions.collect(media3.readAhead::onConditions) }
+        scope.launch {
+            conditions.conditions.map(Conditions::isCalm).distinctUntilChanged().collectLatest { isCalm ->
+                if (!isCalm) return@collectLatest
+                delay(CALM_MS)
+                work.onPhoneCalm()
+            }
+        }
         startComputerHelper()
     }
 
@@ -173,19 +186,5 @@ class AppContainer(context: Context, debug: Boolean) {
     fun openAppSettings() {
         val intent = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", appContext.packageName, null))
         appContext.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-    }
-
-    /** File 10 §3.7: exports pause at thermal CRITICAL, and in battery saver or at ≤ 15 % while not charging. */
-    fun systemPauseCause(): SystemPauseCause? {
-        val now = conditions.conditions.value
-        return when {
-            now.thermalStatus >= THERMAL_CRITICAL -> SystemPauseCause.Heat
-            now.batterySaver || now.batteryLow(wasLow = false) -> SystemPauseCause.Battery
-            else -> null
-        }
-    }
-
-    private companion object {
-        const val THERMAL_CRITICAL = 4
     }
 }

@@ -34,9 +34,6 @@ interface WorkHost {
     val workCenter: WorkCenter
     val engineHost: EngineHost
 
-    /** Heat or battery reasons to pause exports now (file 10 §3.7), else null. */
-    fun systemPauseCause(): SystemPauseCause?
-
     /** Opens the app (notification taps). */
     fun launchIntent(): Intent
 }
@@ -68,12 +65,14 @@ class BackgroundWorkService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
-        goForeground(notification(working = true))
+        if (!goForeground(notification(working = true))) {
+            endForTimeLimit()
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
             ACTION_PAUSE_DOWNLOAD -> host.workCenter.pauseDownload()
             ACTION_PAUSE_EXPORT -> intent.getStringExtra(EXTRA_EXPORT_ID)?.let { id -> scope.launch { suspendRunCatching { host.workCenter.exports.pause(id) } } }
             ACTION_CANCEL_EXPORT -> intent.getStringExtra(EXTRA_EXPORT_ID)?.let { id -> scope.launch { suspendRunCatching { host.workCenter.exports.cancel(id) } } }
-            ACTION_CONTINUE_EXPORTS -> scope.launch { host.workCenter.exports.resumeSystemPaused() }
         }
         if (loop?.isActive != true) loop = scope.launch { run() }
         return START_NOT_STICKY
@@ -86,13 +85,16 @@ class BackgroundWorkService : Service() {
         var ranBefore = emptySet<String>()
         var engineBefore = host.engineHost.assembled.value
         while (true) {
-            suspendRunCatching { center.exports.refresh() }
-            val engineNow = host.engineHost.assembled.value
+            val engineNow = host.engineHost.betweenLoads {
+                suspendRunCatching { center.exports.refresh() }
+                host.engineHost.assembled.value
+            }
             if (engineNow != engineBefore) resumeAfterEngineRebuild(ranBefore)
             engineBefore = engineNow
             val running = center.exports.exports.value.filter { it.status == ExportStatus.Queued || it.status == ExportStatus.Running }
             ranBefore = running.mapTo(mutableSetOf()) { it.id }
-            running.mapTo(exportsThisRun) { it.id }
+            // What was told of it is over.
+            ranBefore.filter(exportsThisRun::add).forEach { notifications.cancel(it, RESULT_NOTIFICATION_ID) }
             if (center.isDownloading) downloadedThisRun = true
             // The engine first: the core starts a prepare job only on a loaded engine (B7: SpeechEngineUnavailable).
             if (center.prepare.hasWork()) {
@@ -102,7 +104,7 @@ class BackgroundWorkService : Service() {
             center.prepare.tick(System.currentTimeMillis())
             if (running.isNotEmpty()) {
                 holdEngine()
-                host.systemPauseCause()?.let { cause ->
+                center.systemPauseCause()?.let { cause ->
                     Log.i(SCOPE, "exports paused for the system ($cause)")
                     center.exports.pauseAllForSystem(cause)
                 }
@@ -127,7 +129,7 @@ class BackgroundWorkService : Service() {
         val ids = pausedByEngineRebuild(ranBefore, exports.exports.value, exports.systemPauseCause.value.keys)
         if (ids.isEmpty()) return
         Log.i(SCOPE, "exports continued after an engine rebuild count=${ids.size}")
-        ids.forEach { id -> suspendRunCatching { exports.resume(id) } }
+        ids.forEach { id -> suspendRunCatching { exports.goOn(id) } }
     }
 
     /**
@@ -174,12 +176,16 @@ class BackgroundWorkService : Service() {
     /** Android 15+: the foreground time limit for these types ran out (6 h a day). Exports pause until the app opens. */
     override fun onTimeout(startId: Int, fgsType: Int) {
         Log.i(SCOPE, "foreground time limit reached")
-        scope.launch {
-            host.workCenter.exports.pauseAllForSystem(SystemPauseCause.TimeLimit)
-            host.workCenter.pauseDownload()
-            ServiceCompat.stopForeground(this@BackgroundWorkService, ServiceCompat.STOP_FOREGROUND_DETACH)
-            stopSelf()
-        }
+        endForTimeLimit()
+    }
+
+    private fun endForTimeLimit() = scope.launch {
+        host.workCenter.exports.pauseAllForSystem(SystemPauseCause.TimeLimit)
+        host.workCenter.pauseDownload()
+        // Not left behind: it would show a progress that has ended.
+        ServiceCompat.stopForeground(this@BackgroundWorkService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        notifyResult()
+        stopSelf()
     }
 
     override fun onDestroy() {
@@ -188,19 +194,26 @@ class BackgroundWorkService : Service() {
         super.onDestroy()
     }
 
-    private fun goForeground(notification: Notification) {
+    /** False: the time limit was reached before, and nobody has opened the app since. */
+    private fun goForeground(notification: Notification): Boolean {
         val type = when {
             host.workCenter.isDownloading || host.workCenter.isImporting -> ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
             else -> ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
         }
         // Not ServiceCompat: its API 34 path masks out mediaProcessing (an API 35 type), which Android then refuses as "none".
-        startForeground(NOTIFICATION_ID, notification, type)
+        return try {
+            startForeground(NOTIFICATION_ID, notification, type)
+            true
+        } catch (error: IllegalStateException) {
+            Log.w(SCOPE, "not allowed in the foreground", error)
+            false
+        }
     }
 
-    private fun notify(notification: Notification) {
-        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
-    }
+    private val notifications get() = getSystemService(NotificationManager::class.java)
+
+    private fun notify(notification: Notification) = notifications.notify(NOTIFICATION_ID, notification)
 
     /** File 10 §3.10 and file 01 (N3, N4). Shown on the device only; never logged. */
     private fun notification(working: Boolean): Notification {
@@ -235,30 +248,24 @@ class BackgroundWorkService : Service() {
         return builder.build()
     }
 
-    /** When the work ends: "Audiobook ready" / "The voice is ready" / paused, on the results channel. */
+    /** When the work ends: "Audiobook ready" / "The voice is ready" / paused, on the results channel. Each export has its own. */
     private fun notifyResult() {
         val center = host.workCenter
         val installed = center.download.value?.takeIf { downloadedThisRun && it.state == ModelInstallState.Installed }?.spec
-        val text = when {
-            installed != null -> getString(R.string.work_voice_ready)
-            else -> {
-                val latest = center.exports.exports.value.firstOrNull { it.id in exportsThisRun } ?: return
-                when (latest.status) {
-                    ExportStatus.Done -> getString(R.string.work_export_ready, latest.title)
-                    ExportStatus.Failed -> getString(R.string.work_export_failed, latest.title)
-                    ExportStatus.Paused -> getString(R.string.work_export_paused, latest.title)
-                    else -> return
-                }
-            }
+        val latest = if (installed == null) center.exports.exports.value.firstOrNull { it.id in exportsThisRun } ?: return else null
+        val (title, text) = when {
+            latest != null -> exportResult(resources, latest, center.exports.systemPauseCause.value[latest.id]) ?: return
+            else -> getString(R.string.work_voice_ready) to installed?.info?.title
         }
         val notification = NotificationCompat.Builder(this, CHANNEL_RESULTS)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle(text)
-            .setContentText(installed?.info?.title)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(this, 0, host.launchIntent(), PendingIntent.FLAG_IMMUTABLE))
             .build()
-        getSystemService(NotificationManager::class.java).notify(RESULT_NOTIFICATION_ID, notification)
+        notifications.notify(latest?.id, RESULT_NOTIFICATION_ID, notification)
     }
 
     private fun action(action: String, exportId: String?): PendingIntent {
@@ -278,7 +285,6 @@ class BackgroundWorkService : Service() {
         private const val ACTION_PAUSE_DOWNLOAD = "app.lectrice.work.PAUSE_DOWNLOAD"
         private const val ACTION_PAUSE_EXPORT = "app.lectrice.work.PAUSE_EXPORT"
         private const val ACTION_CANCEL_EXPORT = "app.lectrice.work.CANCEL_EXPORT"
-        const val ACTION_CONTINUE_EXPORTS = "app.lectrice.work.CONTINUE_EXPORTS"
         private const val EXTRA_EXPORT_ID = "exportId"
 
         fun createChannels(context: Context) {

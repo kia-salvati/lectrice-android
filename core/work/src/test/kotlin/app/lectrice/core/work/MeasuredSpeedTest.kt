@@ -34,7 +34,6 @@ import org.robolectric.annotation.Config
 import uniffi.lectrice_ffi.EngineConfig
 import uniffi.lectrice_ffi.EngineStatus
 import java.io.File
-import java.lang.reflect.Proxy
 
 /** How fast each voice model is on this phone, as the reading tells it. */
 @RunWith(RobolectricTestRunner::class)
@@ -60,7 +59,7 @@ class MeasuredSpeedTest {
             override fun load() = emptyMap<String, PrepareRequest>()
             override fun save(requests: Map<String, PrepareRequest>) = Unit
         }
-        val work = WorkCenter(app, installer, CoreExportRepository(app, core, core.dataDir, engine), PrepareCenter(requests, notUsed(), { false }, { false }, scope), ImportQueue(notUsed<LibraryRepository>(), scope), engine, playback, settings, scope)
+        val work = WorkCenter(app, installer, CoreExportRepository(app, core, core.dataDir, engine), PrepareCenter(requests, notUsed(), { false }, { false }, scope), ImportQueue(notUsed<LibraryRepository>(), scope), engine, playback, settings, { null }, scope)
         return AndroidVoiceModels(app, store, installer, work, engine, settings, playback, onModelChanged = { runBlocking { engine.modelChosen() } }, scope)
     }
 
@@ -96,7 +95,3 @@ class MeasuredSpeedTest {
         override fun unload() = Unit
     }
 }
-
-/** For the members a test never reaches. */
-private inline fun <reified T : Any> notUsed(): T =
-    Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, _ -> error("${method.name} is not used here") } as T
