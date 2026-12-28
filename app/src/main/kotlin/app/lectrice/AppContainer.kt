@@ -28,6 +28,7 @@ import app.lectrice.core.model.ImportQueue
 import app.lectrice.core.model.IncomingFiles
 import app.lectrice.core.model.LibraryNotice
 import app.lectrice.core.model.LibraryNotices
+import app.lectrice.core.playback.Conditions
 import app.lectrice.core.playback.CoreSampleClips
 import app.lectrice.core.playback.DeviceConditions
 import app.lectrice.core.playback.ExoSampleSound
@@ -63,6 +64,8 @@ import app.lectrice.feature.settings.BackupWork
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
@@ -138,6 +141,13 @@ class AppContainer(context: Context, debug: Boolean) {
         val filter = android.content.IntentFilter(android.content.Intent.ACTION_POWER_CONNECTED)
         ContextCompat.registerReceiver(appContext, powerConnected, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         scope.launch(Dispatchers.Main) { conditions.conditions.collect(media3.readAhead::onConditions) }
+        scope.launch {
+            conditions.conditions.map(Conditions::isCalm).distinctUntilChanged().collectLatest { isCalm ->
+                if (!isCalm) return@collectLatest
+                delay(CALM_MS)
+                work.onPhoneCalm()
+            }
+        }
         startComputerHelper()
     }
 
@@ -175,17 +185,5 @@ class AppContainer(context: Context, debug: Boolean) {
         appContext.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    /** File 10 §3.7: exports pause at thermal CRITICAL, and in battery saver or at ≤ 15 % while not charging. */
-    fun systemPauseCause(): SystemPauseCause? {
-        val now = conditions.conditions.value
-        return when {
-            now.thermalStatus >= THERMAL_CRITICAL -> SystemPauseCause.Heat
-            now.batterySaver || now.batteryLow(wasLow = false) -> SystemPauseCause.Battery
-            else -> null
-        }
-    }
-
-    private companion object {
-        const val THERMAL_CRITICAL = 4
-    }
+    fun systemPauseCause(): SystemPauseCause? = conditions.conditions.value.exportPauseCause()
 }

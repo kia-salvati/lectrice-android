@@ -22,6 +22,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import uniffi.lectrice_ffi.AudioExportRecord
 import uniffi.lectrice_ffi.ExportStatusRecord
@@ -30,13 +32,25 @@ import java.io.File
 import java.io.IOException
 import uniffi.lectrice_ffi.ExportRequest as RecordRequest
 
+/** What only the work in the background does with exports. */
+interface BackgroundExports : ExportRepository {
+    /** Pauses every running export for the system (time limit, heat, battery). */
+    suspend fun pauseAllForSystem(cause: SystemPauseCause)
+
+    /** [resume] without its user: not if he paused or cancelled it since the list was read. */
+    suspend fun goOn(exportId: String)
+}
+
 /** Exports through the core (file 10), plus the Android-only move to `Audiobooks/Lectrice/` (file 20 §3.4). */
-class CoreExportRepository(private val context: Context, private val core: RustCore, private val dataDir: File, private val engine: EngineHost) : ExportRepository {
+class CoreExportRepository(private val context: Context, private val core: RustCore, private val dataDir: File, private val engine: EngineHost) : BackgroundExports {
     private val state = MutableStateFlow<List<AudioExport>>(emptyList())
     override val exports: StateFlow<List<AudioExport>> = state.asStateFlow()
 
     private val causes = MutableStateFlow<Map<String, SystemPauseCause>>(emptyMap())
     override val systemPauseCause: StateFlow<Map<String, SystemPauseCause>> = causes.asStateFlow()
+
+    /** Held from the look at who paused an export to its end, so that a pause by hand can't come in between. */
+    private val changing = Mutex()
 
     private fun setSystemPauseCause(exportId: String, cause: SystemPauseCause?) {
         causes.value = if (cause == null) causes.value - exportId else causes.value + (exportId to cause)
@@ -74,29 +88,29 @@ class CoreExportRepository(private val context: Context, private val core: RustC
 
     override suspend fun pause(exportId: String) {
         withEngine()
-        core.call("pause_export") { it.pauseExport(exportId, PauseReasonRecord.USER) }
+        changing.withLock { core.call("pause_export") { it.pauseExport(exportId, PauseReasonRecord.USER) } }
         refresh()
     }
 
     override suspend fun resume(exportId: String) {
-        setSystemPauseCause(exportId, null)
         withEngine()
         core.call("resume_export") { it.resumeExport(exportId) }
+        setSystemPauseCause(exportId, null)
         refresh()
     }
 
-    /** Pauses every running export for the system (time limit, heat, battery). */
-    suspend fun pauseAllForSystem(cause: SystemPauseCause) {
+    override suspend fun goOn(exportId: String) {
+        withEngine()
+        changing.withLock {
+            refresh()
+            val export = state.value.firstOrNull { it.id == exportId }
+            if (export?.status == ExportStatus.Paused && export.pausedBy != PauseReason.User) resume(exportId)
+        }
+    }
+
+    override suspend fun pauseAllForSystem(cause: SystemPauseCause) {
         val paused = suspendRunCatching { core.call("pause_all_exports") { it.pauseAllExports(PauseReasonRecord.SYSTEM) } }.getOrDefault(emptyList())
         paused.forEach { setSystemPauseCause(it.id, cause) }
-        refresh()
-    }
-
-    /** Continues what the system or an engine switch paused. */
-    suspend fun resumeSystemPaused() {
-        suspendRunCatching { withEngine() }
-        suspendRunCatching { core.call("resume_exports") { it.resumeExports() } }
-        causes.value = emptyMap()
         refresh()
     }
 

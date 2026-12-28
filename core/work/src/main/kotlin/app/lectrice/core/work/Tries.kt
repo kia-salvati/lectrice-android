@@ -2,10 +2,10 @@ package app.lectrice.core.work
 
 /**
  * Tries in a row that led to nothing. Some reasons pass within seconds (an engine that is being built, memory that Android
- * frees), so the first [MAX] may follow each other. After that nothing is tried until something has changed: a try a second
+ * frees), so the first [max] may follow each other. After that nothing is tried until something has changed: a try a second
  * for hours costs battery.
  */
-internal class Tries {
+internal class Tries(private val max: Int = MAX) {
     private var best = 0
     private var count = 0
 
@@ -17,7 +17,7 @@ internal class Tries {
     }
 
     /** Asked before each try. */
-    fun isOver(): Boolean = ++count > MAX
+    fun isOver(): Boolean = ++count > max
 
     companion object {
         const val MAX = 30

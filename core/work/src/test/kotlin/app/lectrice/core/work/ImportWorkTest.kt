@@ -51,7 +51,6 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLog
 import java.io.File
-import java.lang.reflect.Proxy
 import java.time.Duration
 
 /** A PDF that is added goes on when the app is swiped away: Android leaves an app with a foreground service alone. */
@@ -217,7 +216,3 @@ class ImportWorkTest {
         const val SETTLE_MS = 300L
     }
 }
-
-/** For the members a test never reaches. */
-private inline fun <reified T : Any> notUsed(): T =
-    Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, _ -> error("${method.name} is not used here") } as T

@@ -73,7 +73,6 @@ class BackgroundWorkService : Service() {
             ACTION_PAUSE_DOWNLOAD -> host.workCenter.pauseDownload()
             ACTION_PAUSE_EXPORT -> intent.getStringExtra(EXTRA_EXPORT_ID)?.let { id -> scope.launch { suspendRunCatching { host.workCenter.exports.pause(id) } } }
             ACTION_CANCEL_EXPORT -> intent.getStringExtra(EXTRA_EXPORT_ID)?.let { id -> scope.launch { suspendRunCatching { host.workCenter.exports.cancel(id) } } }
-            ACTION_CONTINUE_EXPORTS -> scope.launch { host.workCenter.exports.resumeSystemPaused() }
         }
         if (loop?.isActive != true) loop = scope.launch { run() }
         return START_NOT_STICKY
@@ -127,7 +126,7 @@ class BackgroundWorkService : Service() {
         val ids = pausedByEngineRebuild(ranBefore, exports.exports.value, exports.systemPauseCause.value.keys)
         if (ids.isEmpty()) return
         Log.i(SCOPE, "exports continued after an engine rebuild count=${ids.size}")
-        ids.forEach { id -> suspendRunCatching { exports.resume(id) } }
+        ids.forEach { id -> suspendRunCatching { exports.goOn(id) } }
     }
 
     /**
@@ -177,7 +176,9 @@ class BackgroundWorkService : Service() {
         scope.launch {
             host.workCenter.exports.pauseAllForSystem(SystemPauseCause.TimeLimit)
             host.workCenter.pauseDownload()
-            ServiceCompat.stopForeground(this@BackgroundWorkService, ServiceCompat.STOP_FOREGROUND_DETACH)
+            // Not left behind: it would show a progress that has ended.
+            ServiceCompat.stopForeground(this@BackgroundWorkService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            notifyResult()
             stopSelf()
         }
     }
@@ -239,22 +240,18 @@ class BackgroundWorkService : Service() {
     private fun notifyResult() {
         val center = host.workCenter
         val installed = center.download.value?.takeIf { downloadedThisRun && it.state == ModelInstallState.Installed }?.spec
-        val text = when {
-            installed != null -> getString(R.string.work_voice_ready)
+        val (title, text) = when {
+            installed != null -> getString(R.string.work_voice_ready) to installed.info.title
             else -> {
                 val latest = center.exports.exports.value.firstOrNull { it.id in exportsThisRun } ?: return
-                when (latest.status) {
-                    ExportStatus.Done -> getString(R.string.work_export_ready, latest.title)
-                    ExportStatus.Failed -> getString(R.string.work_export_failed, latest.title)
-                    ExportStatus.Paused -> getString(R.string.work_export_paused, latest.title)
-                    else -> return
-                }
+                exportResult(resources, latest, center.exports.systemPauseCause.value[latest.id]) ?: return
             }
         }
         val notification = NotificationCompat.Builder(this, CHANNEL_RESULTS)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle(text)
-            .setContentText(installed?.info?.title)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(this, 0, host.launchIntent(), PendingIntent.FLAG_IMMUTABLE))
             .build()
@@ -278,7 +275,6 @@ class BackgroundWorkService : Service() {
         private const val ACTION_PAUSE_DOWNLOAD = "app.lectrice.work.PAUSE_DOWNLOAD"
         private const val ACTION_PAUSE_EXPORT = "app.lectrice.work.PAUSE_EXPORT"
         private const val ACTION_CANCEL_EXPORT = "app.lectrice.work.CANCEL_EXPORT"
-        const val ACTION_CONTINUE_EXPORTS = "app.lectrice.work.CONTINUE_EXPORTS"
         private const val EXTRA_EXPORT_ID = "exportId"
 
         fun createChannels(context: Context) {

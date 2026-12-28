@@ -3,7 +3,7 @@ package app.lectrice.core.work
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
-import app.lectrice.core.data.CoreExportRepository
+import app.lectrice.core.data.BackgroundExports
 import app.lectrice.core.data.DownloadProgress
 import app.lectrice.core.data.EngineHost
 import app.lectrice.core.data.Log
@@ -16,10 +16,8 @@ import app.lectrice.core.model.ImportOutcome
 import app.lectrice.core.model.ImportQueue
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.ModelInstallState
-import app.lectrice.core.model.PauseReason
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.SettingsStore
-import app.lectrice.core.model.SystemPauseCause
 import app.lectrice.core.model.VoiceState
 import app.lectrice.core.model.suspendRunCatching
 import kotlinx.coroutines.CancellationException
@@ -30,6 +28,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -40,7 +39,7 @@ import kotlinx.coroutines.launch
 class WorkCenter(
     private val context: Context,
     val installer: ModelInstaller,
-    val exports: CoreExportRepository,
+    val exports: BackgroundExports,
     val prepare: PrepareCenter,
     private val imports: ImportQueue,
     private val engine: EngineHost,
@@ -50,6 +49,7 @@ class WorkCenter(
 ) {
     private var downloadJob: Job? = null
     @Volatile private var isAppInFront = false
+    private val pausedExports = PausedExports(exports, exports::goOn)
     private val importFailure = ImportFailureNotice(context)
 
     init {
@@ -60,7 +60,14 @@ class WorkCenter(
         }
         scope.launch { engine.followDownload(installer.progress) }
         scope.launch { engine.state.collect { prepare.showWhatIsMissing() } }
-        scope.launch { engine.voiceChanges.drop(1).collect { goOnWithVoice() } }
+        scope.launch {
+            engine.voiceChanges.drop(1).collect {
+                prepare.tryAgain()
+                goOnAfter(Chance.Voice)
+            }
+        }
+        // Loaded for whatever reason. Preparing loads it, too, so this is no reason to try that again.
+        scope.launch { engine.assembled.drop(1).filterNotNull().collect { goOnAfter(Chance.Voice) } }
         // The app is in front when a file is picked, so the service may start. It outlives a swipe; the app alone doesn't.
         scope.launch { imports.jobs.map { it.isNotEmpty() }.distinctUntilChanged().filter { it }.collect { startService() } }
         scope.launch { imports.results.filterIsInstance<ImportOutcome.Failed>().collect(::onImportFailed) }
@@ -139,12 +146,10 @@ class WorkCenter(
         }
     }
 
-    /** App in front again: continue what the system paused (file 10 §3.7.5). */
+    /** App in front again: continue what nobody paused by hand (file 10 §3.7.5). */
     fun onAppForeground() {
         scope.launch {
-            suspendRunCatching { exports.refresh() }
-            if (exports.exports.value.any { it.status == ExportStatus.Paused && it.pausedBy == PauseReason.System }) exports.resumeSystemPaused()
-            if (hasRunnableExport()) startService()
+            goOnAfter(Chance.AppInFront)
             // The charger may have been plugged in while the app was closed.
             goOnPreparing()
         }
@@ -157,10 +162,13 @@ class WorkCenter(
         if (prepare.hasWork()) startService()
     }
 
-    /** A voice may load that couldn't before. */
-    private suspend fun goOnWithVoice() {
-        prepare.tryAgain()
-        if (SystemPauseCause.NoVoice in exports.systemPauseCause.value.values) exports.resumeSystemPaused()
+    /** The phone has cooled down, or has power again (file 10 §3.7). */
+    fun onPhoneCalm() {
+        scope.launch { goOnAfter(Chance.PhoneIsCalm) }
+    }
+
+    private suspend fun goOnAfter(chance: Chance) {
+        pausedExports.goOnAfter(chance)
         if (hasRunnableExport() || prepare.hasWork()) startService()
     }
 
