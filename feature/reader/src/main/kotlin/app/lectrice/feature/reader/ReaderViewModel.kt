@@ -284,6 +284,22 @@ class ReaderViewModel(
         publishFound(finder.found.value)
     }
 
+    /** A restored backup can have given the book another name. The player is told as well: it can have got the old one with the text. */
+    fun readNameAgain() {
+        viewModelScope.launch {
+            opening.join()
+            val title = suspendRunCatching { library.overview(documentId) }.getOrNull()?.summary?.title
+            val shown = document
+            if (title == null || shown == null || title == shown.title) return@launch
+            document = shown.copy(title = title)
+            val read = text.await()
+            text = CompletableDeferred(OpenedText(read.document.copy(title = title), read.isNew))
+            state.update { it.copy(content = (it.content as? ReaderContent.Ready)?.copy(title = title) ?: it.content) }
+            playback.retitle(documentId, title)
+            refresh()
+        }
+    }
+
     /** The player gave the book up when its text didn't come, so it is asked again, too. No voice starts by that. */
     override fun tryAgain() {
         if (state.value.content !is ReaderContent.Failed) return

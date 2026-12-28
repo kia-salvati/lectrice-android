@@ -288,7 +288,7 @@ private fun ReaderRoute(screen: Screen.Reader, screens: OpenScreens, container: 
         ReaderViewModel(
             screen.documentId, container.library, container.playback, container.settings, container.voices, container.voiceSamples,
             container.engine, container.voiceModels, navigation, preparing, audiobook, container.computerHelper, container.bookmarks, container.bookSearch, container.pages, container.unsavedNotes, container.mainScope,
-        ).also { it.addCloseable(container.imported.isShown(screen.documentId, it::readTextAgain)) }
+        ).also { it.addCloseable(container.imported.isShown(screen.documentId, it::readNameAgain, it::readTextAgain)) }
     }
     screens.HandWish(screen.documentId, viewModel::open)
     val state by viewModel.uiState.collectAsStateWithLifecycle()

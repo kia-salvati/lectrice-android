@@ -334,7 +334,7 @@ internal class WalkingProcess(private val context: WalkingApplication, private v
     val incoming = IncomingFiles()
     val removal = RemovalController(library, player, phone.settings, scope)
     val imported = ImportedBooks(imports, incoming, removal, player, messages, main)
-    val backup = BackupWork(WalkingBackups(library), phone.settings, library, phone.corrections, player, { imported.shownBooks }, imports.results, scope)
+    val backup = BackupWork(WalkingBackups(library), phone.settings, library, phone.corrections, player, { imported.shownBooks }, imported::readNamesAgain, imports.results, scope)
     private val unsavedNotes = UnsavedNotes(library, phone.unsavedNotes, scope, Dispatchers.IO) {}
 
     private val helper = object : ComputerHelperRepository by notUsed() {
@@ -419,7 +419,7 @@ internal class WalkingProcess(private val context: WalkingApplication, private v
         ).also { reader ->
             readers += documentId to reader
             reader.addCloseable(AutoCloseable { readers.removeAll { it.second === reader } })
-            reader.addCloseable(imported.isShown(documentId, reader::readTextAgain))
+            reader.addCloseable(imported.isShown(documentId, reader::readNameAgain, reader::readTextAgain))
         }
     }
 
