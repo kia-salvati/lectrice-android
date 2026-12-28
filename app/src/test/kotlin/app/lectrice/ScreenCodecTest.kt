@@ -10,7 +10,7 @@ class ScreenCodecTest {
     @Test
     fun `every screen survives a round trip`() {
         val stack = listOf(
-            Screen.Library, Screen.Reader(documentId), Screen.Settings, Screen.Welcome, Screen.ChooseModel, Screen.Download,
+            Screen.Library, Screen.Reader(documentId), Screen.Settings, Screen.Words, Screen.Welcome, Screen.ChooseModel, Screen.Download,
             Screen.ModelPage, Screen.Storage(), Screen.Storage(1_234), Screen.Licenses, Screen.ComputerHelper, Screen.Export(otherId),
         )
 

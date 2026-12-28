@@ -6,6 +6,7 @@ import app.lectrice.core.model.ComputerHelperRepository
 import app.lectrice.core.model.HelperLink
 import app.lectrice.core.model.HelperState
 import app.lectrice.core.model.PageLookActions
+import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.ReadAheadMinutes
 import app.lectrice.core.model.SettingsStore
@@ -13,6 +14,8 @@ import app.lectrice.core.model.StoredPageLook
 import app.lectrice.core.model.VoiceModelInfo
 import app.lectrice.core.model.VoiceRepository
 import app.lectrice.core.model.VoiceSamplePlayer
+import app.lectrice.core.model.VoiceSampleState
+import app.lectrice.core.model.Voices
 import app.lectrice.core.model.suspendRunCatching
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -41,6 +44,7 @@ interface SettingsPlatform {
 }
 
 interface SettingsNavigation {
+    fun openWords()
     fun openModelPage()
     fun openStorage()
     fun openLicenses()
@@ -89,10 +93,19 @@ class SettingsViewModel(
 
     override fun setSpeed(speed: PlaybackSpeed) = settings.update { it.copy(speed = speed) }
 
+    override fun setPauses(pauses: PauseStyle) = settings.update { it.copy(pauses = pauses) }
+
+    override fun togglePausesSample(pauses: PauseStyle) {
+        if (samples.state.value.phaseOf(pauses) != VoiceSampleState.Phase.Idle) return samples.stop()
+        samples.play(Voices.usable(settings.settings.value.voiceId, state.value.voices), pauses)
+    }
+
     override fun setStepBack(on: Boolean) = settings.update { it.copy(stepBack = on) }
 
     override fun setReadSkipped(readSkipped: Boolean) = settings.update { it.copy(readAloud = it.readAloud.copy(skippedBlocks = readSkipped)) }
     override fun setReadFootnotes(readFootnotes: Boolean) = settings.update { it.copy(readAloud = it.readAloud.copy(footnotes = readFootnotes)) }
+
+    override fun openWords() = navigation.openWords()
 
     override fun setReadAhead(minutes: ReadAheadMinutes) = settings.update { it.copy(readAhead = minutes) }
 

@@ -3,7 +3,9 @@ package app.lectrice.core.playback
 import app.lectrice.core.data.EngineHost
 import app.lectrice.core.data.Log
 import app.lectrice.core.data.RustCore
+import app.lectrice.core.data.toRecord
 import app.lectrice.core.model.LectriceError
+import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.VoiceSamplePlayer
 import app.lectrice.core.model.VoiceSampleState
 import kotlinx.coroutines.CoroutineDispatcher
@@ -15,18 +17,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
-/** The sample sentence as a clip. */
+/** A sample ([VoiceSamplePlayer.play]) as a clip. */
 fun interface SampleClips {
-    /** Null when it can't be made. */
-    suspend fun clip(voiceId: String): ByteArray?
+    /** Null when it can't be made. Whoever is cancelled ends the making, too. */
+    suspend fun clip(voiceId: String, pauses: PauseStyle?): ByteArray?
 }
 
 /** Made on demand and kept on disk by the core. */
 class CoreSampleClips(private val core: RustCore, private val engine: EngineHost) : SampleClips {
-    override suspend fun clip(voiceId: String): ByteArray? = try {
-        withContext(Dispatchers.IO) { engine.speak { core.blocking("speak_voice_sample") { it.speakVoiceSample(voiceId, pauses = null, cancel = null) } }?.wav }
+    override suspend fun clip(voiceId: String, pauses: PauseStyle?): ByteArray? = try {
+        core.cancellableCall("speak_voice_sample") { core, cancel -> engine.speak { core.speakVoiceSample(voiceId, pauses?.toRecord(), cancel) } }?.wav
     } catch (error: LectriceError) {
         Log.w(SCOPE, "sample failed", error)
         null
@@ -72,17 +73,17 @@ class VoiceSamples(
     private val sampleState = MutableStateFlow(VoiceSampleState())
     override val state: StateFlow<VoiceSampleState> = sampleState.asStateFlow()
 
-    override fun play(voiceId: String) {
+    override fun play(voiceId: String, pauses: PauseStyle?) {
         job?.cancel()
         sound.stop()
-        sampleState.value = VoiceSampleState(voiceId, VoiceSampleState.Phase.Loading)
+        sampleState.value = VoiceSampleState(voiceId, VoiceSampleState.Phase.Loading, pauses)
         job = scope.launch(main) {
-            val wav = clips.clip(voiceId)
-            // The core can't be stopped while it makes one, so another sample can have been asked for, or none any more.
+            val wav = clips.clip(voiceId, pauses)
+            // It can have been made just when another sample was asked for, or none any more.
             ensureActive()
             if (wav == null) return@launch end()
             book.waitForSample()
-            sampleState.value = VoiceSampleState(voiceId, VoiceSampleState.Phase.Playing)
+            sampleState.value = VoiceSampleState(voiceId, VoiceSampleState.Phase.Playing, pauses)
             sound.play(wav, ::stop)
             // The lock screen's play button, for instance.
             book.awaitPlay()

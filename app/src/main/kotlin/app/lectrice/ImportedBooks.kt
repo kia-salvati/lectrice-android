@@ -32,7 +32,7 @@ class ImportedBooks(
     /** [isInUse]: something covers the screen, somebody types or follows the voice. Nobody is taken away from that. */
     private class Window(val navigator: Navigator, val isInUse: () -> Boolean)
 
-    private class Reader(val documentId: String, val readAgain: suspend () -> Unit)
+    private class Reader(val documentId: String, val readNameAgain: () -> Unit, val readAgain: suspend () -> Unit)
 
     /** The one in front. */
     private var window: Window? = null
@@ -78,10 +78,15 @@ class ImportedBooks(
     val shownBooks: Set<String> get() = readers.mapTo(mutableSetOf()) { it.documentId }
 
     /** Until the answer is closed, a reader shows this book. [readAgain] gives the new text to the player as well, because both name a sentence by its number. */
-    fun isShown(documentId: String, readAgain: suspend () -> Unit): AutoCloseable {
-        val reader = Reader(documentId, readAgain)
+    fun isShown(documentId: String, readNameAgain: () -> Unit, readAgain: suspend () -> Unit): AutoCloseable {
+        val reader = Reader(documentId, readNameAgain, readAgain)
         readers += reader
         return AutoCloseable { readers -= reader }
+    }
+
+    /** A restored backup can have given any book another name. From any thread. */
+    fun readNamesAgain() {
+        scope.launch { readers.forEach { it.readNameAgain() } }
     }
 
     /** A new start of the app: what was added since the last window was closed is just there. */

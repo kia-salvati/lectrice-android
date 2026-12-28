@@ -6,6 +6,7 @@ import app.lectrice.core.model.BackupNotSaved
 import app.lectrice.core.model.BackupRepository
 import app.lectrice.core.model.BackupSettings
 import app.lectrice.core.model.BackupSummary
+import app.lectrice.core.model.BookThatWaits
 import app.lectrice.core.model.DocumentOverview
 import app.lectrice.core.model.DocumentSummary
 import app.lectrice.core.model.ErrorName
@@ -13,6 +14,7 @@ import app.lectrice.core.model.FakeCorrections
 import app.lectrice.core.model.ImportOutcome
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.LibraryRepository
+import app.lectrice.core.model.OnItsWay
 import app.lectrice.core.model.OpenedBackup
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.PlaybackState
@@ -51,9 +53,12 @@ class BackupWorkTest {
     private val corrections = FakeCorrections()
     private var waiting = 0
     private var shown = emptySet<String>()
+
+    /** How often the screens were told. */
+    private var renames = 0
     private val imports = MutableSharedFlow<ImportOutcome>()
 
-    private fun TestScope.viewModel(work: CoroutineScope = backgroundScope) = BackupWork(backups, settings, library, corrections, player, { shown }, imports, work)
+    private fun TestScope.viewModel(work: CoroutineScope = backgroundScope) = BackupWork(backups, settings, library, corrections, player, { shown }, { renames++ }, imports, work)
 
     @Test
     fun `saving takes the settings along and tells what is in it`() = runTest {
@@ -85,12 +90,14 @@ class BackupWorkTest {
         assertEquals(listOf(true to setOf("open")), backups.restored)
         assertEquals(REPORT.copy(settings = RESTORED), (model.step.value as BackupStep.Restored).report)
         assertEquals(ReadAloud(footnotes = true), settings.settings.value.readAloud)
-        assertEquals("the open book follows", ReadAloud(footnotes = true) to ("open" to "Lamps"), player.reads to player.retitled)
+        assertEquals("the open book follows", ReadAloud(footnotes = true) to listOf("open" to "Lamps"), player.reads to player.retitled)
+        assertEquals("and so do the screens", 1, renames)
     }
 
     @Test
-    fun `the heard book and the shown one keep their places, and only the heard one gets its name in the player`() = runTest {
-        player.state.value = PlaybackState(documentId = "heard")
+    fun `the heard book and the shown one keep their places, and the player gets the names of its own books`() = runTest {
+        player.state.value = PlaybackState(documentId = "heard", onItsWay = OnItsWay("comes", plays = true))
+        player.waiting.value = BookThatWaits("waits", "Before", "7")
         val model = viewModel()
         for (open in listOf(setOf("shown", "heard"), setOf("heard"))) {
             shown = open - "heard"
@@ -99,7 +106,8 @@ class BackupWorkTest {
             model.restore(withSettings = false)
             advanceTimeBy(1_000)
             assertEquals(open, backups.restored.last().second)
-            assertEquals("heard" to "Lamps", player.retitled)
+            assertEquals(listOf("heard" to "Lamps", "comes" to "Lamps", "waits" to "Lamps"), player.retitled)
+            player.retitled.clear()
             model.dismiss()
         }
     }
@@ -127,6 +135,7 @@ class BackupWorkTest {
         model.restore(withSettings = true)
         advanceTimeBy(1_000)
         assertEquals(1L, corrections.changes.value)
+        assertEquals("nor does anybody know which names it has changed", 1, renames)
         backups.failure = null
         model.restore(withSettings = true)
         advanceTimeBy(1_000)
@@ -359,12 +368,13 @@ private class FakeSettings : SettingsStore by unused() {
 private class FakePlayer : PlaybackController by unused() {
     override val state = MutableStateFlow(PlaybackState())
     var reads: ReadAloud? = null
-    var retitled: Pair<String, String>? = null
+    override val waiting = MutableStateFlow<BookThatWaits?>(null)
+    val retitled = mutableListOf<Pair<String, String>>()
     override fun setReadAloud(readAloud: ReadAloud) {
         reads = readAloud
     }
     override fun retitle(documentId: String, title: String) {
-        retitled = documentId to title
+        retitled += documentId to title
     }
 }
 

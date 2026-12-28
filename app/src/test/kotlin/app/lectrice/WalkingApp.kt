@@ -6,12 +6,16 @@ import android.os.Bundle
 import android.os.Process
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.Player
 import androidx.media3.session.MediaSession
@@ -65,6 +69,7 @@ import app.lectrice.core.model.UnsavedNotesFile
 import app.lectrice.core.model.Voice
 import app.lectrice.core.model.VoiceGender
 import app.lectrice.core.model.VoiceLanguage
+import app.lectrice.core.model.VoiceModelInfo
 import app.lectrice.core.model.VoiceModelRepository
 import app.lectrice.core.model.VoiceRepository
 import app.lectrice.core.playback.FakeAudiobooks
@@ -91,7 +96,17 @@ import app.lectrice.feature.reader.ReaderMessage
 import app.lectrice.feature.reader.ReaderNavigation
 import app.lectrice.feature.reader.ReaderViewModel
 import app.lectrice.feature.reader.ReaderWish
+import app.lectrice.feature.settings.BackupActions
+import app.lectrice.feature.settings.BackupPickers
+import app.lectrice.feature.settings.BackupStep
 import app.lectrice.feature.settings.BackupWork
+import app.lectrice.feature.settings.LectriceWords
+import app.lectrice.feature.settings.SettingsNavigation
+import app.lectrice.feature.settings.SettingsPlatform
+import app.lectrice.feature.settings.SettingsScreen
+import app.lectrice.feature.settings.SettingsViewModel
+import app.lectrice.feature.settings.WordsScreen
+import app.lectrice.feature.settings.WordsViewModel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -297,6 +312,16 @@ internal object WalkingVoices : VoiceRepository {
     override suspend fun listVoices() = ids.map { Voice(it, it, VoiceLanguage.EnUs, VoiceGender.Female) }
 }
 
+private object WalkingSettingsPlatform : SettingsPlatform by notUsed() {
+    override suspend fun modelSummary() = "Fast"
+    override suspend fun activeModel(): VoiceModelInfo? = null
+    override suspend fun storageSummary() = "1.2 GB used"
+    override fun versionLine() = "Version 0"
+}
+
+/** On pages with so much on them that a button is only found by its name, and never by its first word. */
+internal const val PRESSED_BY_NAME = "pressed by name"
+
 /** The clip of a voice sample. It sounds until somebody ends it. */
 internal class WalkingSample : SampleSound {
     private var onEnd: (() -> Unit)? = null
@@ -329,15 +354,17 @@ internal class WalkingProcess(private val context: WalkingApplication, private v
     private val positions = PositionSaver(library, scope)
     val player = testController(context, scope, phone.settings, library, phone.audiobooks, WalkingVoices, speech, engine, phone.corrections.changes, positions) { FakeSlicer().also(slicers::add) }
     val sample = WalkingSample()
-    val samples = VoiceSamples({ byteArrayOf(1) }, sample, player, scope)
+    val samples = VoiceSamples({ _, _ -> byteArrayOf(1) }, sample, player, scope)
     val messages = MessageCenter(player, MutableSharedFlow<HelperNotice>(), positions.problem, main)
     val imports = ImportQueue(library, scope)
     val incoming = IncomingFiles()
     val removal = RemovalController(library, player, phone.settings, scope)
     val imported = ImportedBooks(imports, incoming, removal, player, messages, main)
-    val backup = BackupWork(WalkingBackups(library), phone.settings, library, phone.corrections, player, { imported.shownBooks }, imports.results, scope)
+    val backup = BackupWork(WalkingBackups(library), phone.settings, library, phone.corrections, player, { imported.shownBooks }, imported::readNamesAgain, imports.results, scope)
+    val words = LectriceWords(phone.corrections, main)
     private val unsavedNotes = UnsavedNotes(library, phone.unsavedNotes, scope, Dispatchers.IO) {}
 
+    private val backupActions = object : BackupActions by notUsed() {}
     private val helper = object : ComputerHelperRepository by notUsed() {
         override val state = MutableStateFlow(HelperState())
     }
@@ -391,6 +418,8 @@ internal class WalkingProcess(private val context: WalkingApplication, private v
                     val reader = viewModel(key = screen.documentId) { reader(screen.documentId, screens.navigator) }
                     screens.HandWish(screen.documentId, reader::open)
                 }
+                Screen.Settings -> SettingsPage(screens.navigator)
+                Screen.Words -> WordsPage()
                 else -> Unit
             }
             if (isCovered) CoversScreen()
@@ -409,6 +438,24 @@ internal class WalkingProcess(private val context: WalkingApplication, private v
         LaunchedEffect(page) { page.reload() }
     }
 
+    @Composable
+    private fun SettingsPage(navigator: Navigator) {
+        val navigation = object : SettingsNavigation by notUsed() {
+            override fun openWords() = navigator.push(Screen.Words)
+        }
+        val page = viewModel { SettingsViewModel(phone.settings, WalkingVoices, samples, WalkingSettingsPlatform, navigation) }
+        val state by page.uiState.collectAsState()
+        // The questions about a backup are answered by [Walk], and nothing of them covers the page.
+        Box(Modifier.testTag(PRESSED_BY_NAME)) { SettingsScreen(state, page, onBack = {}, BackupStep.Idle, hasOlderBackup = false, waitingBooks = 0, backupActions, BackupPickers({}, {}, {})) }
+    }
+
+    @Composable
+    private fun WordsPage() {
+        val page = viewModel { WordsViewModel(words) }
+        val state by page.uiState.collectAsState()
+        Box(Modifier.testTag(PRESSED_BY_NAME)) { WordsScreen(state, page, onBack = {}) }
+    }
+
     private fun reader(documentId: String, navigator: Navigator): ReaderViewModel {
         val navigation = object : ReaderNavigation by notUsed() {
             override fun backToLibrary(message: ReaderMessage?) = navigator.resetTo(Screen.Library)
@@ -420,7 +467,7 @@ internal class WalkingProcess(private val context: WalkingApplication, private v
         ).also { reader ->
             readers += documentId to reader
             reader.addCloseable(AutoCloseable { readers.removeAll { it.second === reader } })
-            reader.addCloseable(imported.isShown(documentId, reader::readTextAgain))
+            reader.addCloseable(imported.isShown(documentId, reader::readNameAgain, reader::readTextAgain))
         }
     }
 

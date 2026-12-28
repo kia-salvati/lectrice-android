@@ -83,7 +83,7 @@ class FrameMessagesTest {
 
     private fun isSeen(words: String): Boolean = compose.onAllNodes(hasText(words, substring = true)).fetchSemanticsNodes().isNotEmpty()
 
-    private val everyScreen = listOf(Screen.Library, Screen.Reader("a"), Screen.Reader("b"), Screen.Settings, Screen.ChooseModel, Screen.Download, Screen.ModelPage, Screen.Storage(), Screen.Export("b"), Screen.Licenses, Screen.ComputerHelper)
+    private val everyScreen = listOf(Screen.Library, Screen.Reader("a"), Screen.Reader("b"), Screen.Settings, Screen.Words, Screen.ChooseModel, Screen.Download, Screen.ModelPage, Screen.Storage(), Screen.Export("b"), Screen.Licenses, Screen.ComputerHelper)
 
     // ===== on every screen =====
 

@@ -31,6 +31,9 @@ import app.lectrice.core.designsystem.LocalBottomRoom
 import app.lectrice.core.model.AppSettings
 import app.lectrice.core.model.BlockKind
 import app.lectrice.core.model.BookProgress
+import app.lectrice.core.model.Correction
+import app.lectrice.core.model.CorrectionExample
+import app.lectrice.core.model.CorrectionKind
 import app.lectrice.core.model.DocumentSummary
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.FoundComputer
@@ -84,6 +87,8 @@ import app.lectrice.feature.settings.ComputerHelperScreen
 import app.lectrice.feature.settings.ComputerHelperUiState
 import app.lectrice.feature.settings.DownloadScreen
 import app.lectrice.feature.settings.DownloadUi
+import app.lectrice.feature.settings.LectriceWordsActions
+import app.lectrice.feature.settings.LectriceWordsState
 import app.lectrice.feature.settings.LicensesScreen
 import app.lectrice.feature.settings.ModelCard
 import app.lectrice.feature.settings.ModelPageScreen
@@ -98,6 +103,7 @@ import app.lectrice.feature.settings.StorageBookRow
 import app.lectrice.feature.settings.StorageScreen
 import app.lectrice.feature.settings.StorageUiState
 import app.lectrice.feature.settings.WelcomeScreen
+import app.lectrice.feature.settings.WordsScreen
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -138,6 +144,7 @@ internal class AppForTests(val player: PlayerWithOneBook = PlayerWithOneBook()) 
 
     var library by mutableStateOf(LibraryUiState())
     var storage by mutableStateOf(StorageUiState())
+    var words by mutableStateOf(LectriceWordsState())
     var models by mutableStateOf(ModelSetupUiState())
     var helper by mutableStateOf(ComputerHelperUiState())
     var export by mutableStateOf(ExportPagesForTests.choose)
@@ -154,6 +161,7 @@ internal class AppForTests(val player: PlayerWithOneBook = PlayerWithOneBook()) 
     fun fillPages() {
         library = LibraryUiState(loading = false, continueCard = card, recent = List(14, ::row))
         storage = StorageUiState(loading = false, totalLine = "1.2 GB used", freeLine = "23.4 GB free", booksHeader = "14 books", books = List(14, ::book), cacheLine = "120 MB", cacheFraction = 0.3f)
+        words = LectriceWordsState(List(9, ::correction))
         models = ModelSetupUiState(cards = listOf(model("fast", "Fast"), model("full", "Full quality"), model("small", "Small")), selectedId = "fast", freeLine = "Free space: 23.4 GB")
         helper = ComputerHelperUiState(HelperState(enabled = true, computers = listOf(laptop), active = laptop, link = HelperLink.Connected, onWifi = true))
         export = ExportPagesForTests.choose
@@ -172,6 +180,7 @@ internal class AppForTests(val player: PlayerWithOneBook = PlayerWithOneBook()) 
     val readerAsked = mutableListOf<Pair<String, Any?>>()
     private val readerActions = unused<ReaderActions> { name, argument -> readerAsked += name to argument }
     private val settingsActions = unused<SettingsActions>()
+    private val wordsActions = unused<LectriceWordsActions>()
     private val backupActions = unused<BackupActions>()
     private val modelActions = unused<ModelSetupActions>()
     private val storageActions = unused<StorageActions>()
@@ -191,6 +200,7 @@ internal class AppForTests(val player: PlayerWithOneBook = PlayerWithOneBook()) 
                         ReaderScreen(shownBook.copy(stand = state.standOf(screen.documentId, isDecided = true)).reader(), readerActions, onBack = {}, listenOverLockScreen = false, onOnlyListening = {}, exportPage = {}, isPlayerBelow = isPlayerBelow)
                     }
                     Screen.Settings -> SettingsScreen(SettingsUiState(AppSettings(), storageSummary = "1.2 GB used"), settingsActions, onBack = {}, BackupStep.Idle, hasOlderBackup = false, waitingBooks = 0, backupActions, BackupPickers({}, {}, {}))
+                    Screen.Words -> WordsScreen(words, wordsActions, onBack = {})
                     Screen.Welcome -> WelcomeScreen({}, {})
                     Screen.ChooseModel -> ChooseModelScreen(models, modelActions, onImportFile = {}, onBack = {})
                     Screen.Download -> DownloadScreen(models, modelActions, onOpenPdf = {}, onLibrary = {})
@@ -223,6 +233,9 @@ internal class AppForTests(val player: PlayerWithOneBook = PlayerWithOneBook()) 
         private fun row(index: Int) = RecentRow("row-$index", "Invented Book ${index + 1}", "IB", index % 6, BookProgress.Started(34), RoughTime.of(BookProgress.Started(34), 13 * 60.0), "18 pages", "opened 2 hours ago")
 
         private fun book(index: Int) = StorageBookRow("row-$index", "Invented Book ${index + 1}", "IB", index % 6, 4_000_000, 60_000_000, "4 MB · 60 MB of audio", exportCount = 0)
+
+        private fun correction(index: Int) =
+            Correction("entry-$index", CorrectionKind.Rule, "Invented Entry ${index + 1}", "Its short form is read as a whole word.", listOf(CorrectionExample("Inv. ${index + 1}", "Invented ${index + 1}")), isOn = index % 3 != 1)
 
         private fun model(id: String, name: String) = ModelCard(
             id, name, "$name · Kokoro 82M v1.0", "Kokoro 82M v1.0 · made for phones", "The same voice, made faster for phones.", "Download 111 MB · 140 MB on the phone", "Fast enough for 1× on this phone", recommended = id == "fast",

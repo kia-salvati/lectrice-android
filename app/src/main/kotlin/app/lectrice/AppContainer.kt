@@ -61,6 +61,7 @@ import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.suspendRunCatching
 import app.lectrice.core.playback.ReadAheadGovernor
 import app.lectrice.feature.settings.BackupWork
+import app.lectrice.feature.settings.LectriceWords
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -92,6 +93,7 @@ class AppContainer(context: Context, debug: Boolean) {
     val bookSearch: BookSearch = coreBook
     val pages: PageRepository = coreBook
     val corrections: CorrectionRepository = CoreCorrectionRepository(core)
+    val words by lazy { LectriceWords(corrections, mainScope) }
     val models = ModelStore(appContext.filesDir)
     val engine = EngineHost(RustEngine(core), models, EngineFactory(models), settings, scope) { availableMemory(appContext) }
     val positions = PositionSaver(library, scope)
@@ -118,7 +120,7 @@ class AppContainer(context: Context, debug: Boolean) {
         prepare.cancel(documentId)
         scope.launch { audiobooks.unlink(documentId) }
     }
-    val backup by lazy { BackupWork(AndroidBackupRepository(appContext, core, BuildConfig.VERSION_NAME), settings, library, corrections, playback, { imported.shownBooks }, imports.results, scope) }
+    val backup by lazy { BackupWork(AndroidBackupRepository(appContext, core, BuildConfig.VERSION_NAME), settings, library, corrections, playback, { imported.shownBooks }, { imported.readNamesAgain() }, imports.results, scope) }
     val transfer = PhoneTransfer(AndroidTransferRepository(appContext, core, BuildConfig.VERSION_NAME), library, settings, playback.state.map { it.status }, scope)
     val computerHelper = ComputerHelperHub(appContext, core, engine, media3.state, { settings.settings.value.readAhead.minutes }, scope)
     val messages = MessageCenter(playback, computerHelper.notices, positions.problem, mainScope)

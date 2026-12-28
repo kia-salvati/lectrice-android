@@ -1,18 +1,14 @@
 package app.lectrice.feature.settings
 
-import android.graphics.Bitmap
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -32,7 +28,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.io.File
 import java.lang.reflect.Proxy
 
 /** Settings → Reading has all that the page's sheet has. Pictures are left in `build/screens/`, to be looked at. */
@@ -66,16 +61,13 @@ class SettingsLookTest {
         }
     }
 
-    private fun picture(name: String) {
-        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
-        File("build/screens").apply { mkdirs() }.resolve("$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
+    private fun picture(name: String) = compose.picture(name)
 
     @Test
     fun `size, paper, a ready page and the screen are set here, too`() {
         show()
         compose.onNodeWithText("Clear letters").performScrollTo().performClick()
-        compose.onNodeWithContentDescription("Smaller text").performClick()
+        compose.onNodeWithContentDescription("Smaller text").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Strong contrast").performScrollTo().performClick()
         compose.onNodeWithText("Keep the screen on").performScrollTo().performClick()
         assertEquals(AppSettings(textSize = TextSize.M, look = ReadyPage.ClearLetters.on(PageLook(Paper.Strong)), keepScreenOn = true), settings)

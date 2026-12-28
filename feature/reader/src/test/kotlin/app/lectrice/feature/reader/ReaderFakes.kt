@@ -13,6 +13,7 @@ import app.lectrice.core.model.ImportResult
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.LibraryRepository
 import app.lectrice.core.model.PairResult
+import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.PdfInfo
 import app.lectrice.core.model.PdfSource
 import app.lectrice.core.model.PrepareController
@@ -117,6 +118,6 @@ internal class FakeVoice(now: VoiceState = VoiceState.Installed) : VoiceAvailabi
 
 internal object NoSamples : VoiceSamplePlayer {
     override val state = MutableStateFlow(VoiceSampleState())
-    override fun play(voiceId: String) = Unit
+    override fun play(voiceId: String, pauses: PauseStyle?) = Unit
     override fun stop() = Unit
 }

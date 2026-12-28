@@ -1,6 +1,7 @@
 package app.lectrice.feature.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -28,6 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,6 +56,7 @@ import app.lectrice.core.designsystem.TopBar
 import app.lectrice.core.designsystem.rememberReadingLetters
 import app.lectrice.core.model.Lines
 import app.lectrice.core.model.PageLook
+import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.ReadAheadMinutes
 import app.lectrice.core.model.TextSize
@@ -61,7 +64,7 @@ import app.lectrice.core.model.Voice
 import app.lectrice.core.model.VoiceSampleState
 import app.lectrice.core.model.Voices
 
-private enum class SettingsSheet { None, Voice, Speed, ReadAhead }
+private enum class SettingsSheet { None, Voice, Speed, Pauses, ReadAhead }
 
 /** T1 (file 11 §3.1). Which sheet is open is screen state; every value comes from [state]. */
 @Composable
@@ -77,9 +80,16 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, onBack: () 
             SectionHeader(stringResource(R.string.settings_listening))
             ListRow(stringResource(R.string.settings_default_voice), subtitle = state.defaultVoiceSummary, onClick = { sheet = SettingsSheet.Voice }, trailing = { ChevronRight() })
             ListRow(stringResource(R.string.settings_speed), subtitle = stringResource(R.string.settings_speed_value, settings.speed.label), onClick = { sheet = SettingsSheet.Speed }, trailing = { ChevronRight() })
+            ListRow(
+                stringResource(R.string.settings_pauses),
+                subtitle = stringResource(R.string.settings_pauses_value, stringResource(settings.pauses.label)),
+                onClick = { sheet = SettingsSheet.Pauses },
+                trailing = { ChevronRight() },
+            )
             SwitchRow(stringResource(R.string.settings_step_back), settings.stepBack, actions::setStepBack, subtitle = stringResource(R.string.settings_step_back_sub))
             SwitchRow(stringResource(R.string.settings_read_code), settings.readAloud.skippedBlocks, actions::setReadSkipped)
             SwitchRow(stringResource(R.string.settings_read_footnotes), settings.readAloud.footnotes, actions::setReadFootnotes)
+            ListRow(stringResource(R.string.words_lectrice), subtitle = stringResource(R.string.settings_words_sub), onClick = actions::openWords, trailing = { ChevronRight() })
             ListRow(
                 stringResource(R.string.settings_read_ahead),
                 subtitle = stringResource(R.string.settings_read_ahead_value, settings.readAhead.minutes),
@@ -124,6 +134,7 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, onBack: () 
             SettingsSheet.None -> Unit
             SettingsSheet.Voice -> VoiceSheet(state.voices, state.activeModel?.title, Voices.usable(settings.voiceId, state.voices), state.voiceSample, onPick = { actions.setDefaultVoice(it); sheet = SettingsSheet.None }, onSample = actions::playVoiceSample, onLeave = actions::stopVoiceSample, onDismiss = { sheet = SettingsSheet.None })
             SettingsSheet.Speed -> SpeedSheet(settings.speed, actions::setSpeed, onDismiss = { sheet = SettingsSheet.None })
+            SettingsSheet.Pauses -> PausesSheet(settings.pauses, state.voiceSample, onPick = { actions.setPauses(it); sheet = SettingsSheet.None }, onSample = actions::togglePausesSample, onLeave = actions::stopVoiceSample, onDismiss = { sheet = SettingsSheet.None })
             SettingsSheet.ReadAhead -> ReadAheadSheet(settings.readAhead, onPick = { actions.setReadAhead(it); sheet = SettingsSheet.None }, onDismiss = { sheet = SettingsSheet.None })
         }
         BackupDialogs(backup, backupActions)
@@ -154,15 +165,9 @@ private fun VoiceSheet(voices: List<Voice>, modelTitle: String?, selectedId: Str
             voices.groupBy { it.longSummary }.forEach { (group, members) ->
                 item(group) { SectionHeader(group) }
                 items(members, key = { it.id }) { voice ->
-                    val selected = voice.id == selectedId
-                    ListRow(
-                        voice.name,
-                        modifier = if (selected) Modifier.background(c.accentContainer) else Modifier,
-                        titleColor = if (selected) c.onAccentContainer else c.fg,
-                        onClick = { onPick(voice.id) },
-                        leading = { RadioMark(selected, selectedColor = if (selected) c.onAccentContainer else c.accent) },
-                        trailing = { SampleButton(voice, sample.phaseOf(voice.id), if (selected) c.onAccentContainer else c.fg) { onSample(voice.id) } },
-                    )
+                    SampleRow(voice.name, subtitle = null, isChosen = voice.id == selectedId, onPick = { onPick(voice.id) }) { tint ->
+                        SampleButton(voice.name, sample.phaseOf(voice.id), tint) { onSample(voice.id) }
+                    }
                 }
             }
             item("bottom") { SheetBottomSpacer() }
@@ -170,19 +175,70 @@ private fun VoiceSheet(voices: List<Voice>, modelTitle: String?, selectedId: Str
     }
 }
 
+@Composable
+private fun PausesSheet(current: PauseStyle, sample: VoiceSampleState, onPick: (PauseStyle) -> Unit, onSample: (PauseStyle) -> Unit, onLeave: () -> Unit, onDismiss: () -> Unit) {
+    DisposableEffect(Unit) { onDispose(onLeave) }
+    val title = stringResource(R.string.settings_pauses)
+    BottomSheet(onDismiss, contentDescription = title) {
+        SheetHeader(title)
+        // With large letters on a phone on its side there is no room for all of it.
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            Text(stringResource(R.string.settings_pauses_explain), Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp), style = LectriceTheme.type.bodyS, color = LectriceTheme.colors.fg2)
+            PauseStyle.entries.forEach { style ->
+                val name = stringResource(style.label)
+                val phase = sample.phaseOf(style)
+                SampleRow(name, stringResource(style.meaning), isChosen = style == current, onPick = { onPick(style) }) { tint ->
+                    SampleButton(name, phase, tint, clickLabel = if (phase == VoiceSampleState.Phase.Idle) null else stringResource(R.string.settings_sample_stop)) { onSample(style) }
+                }
+            }
+            SheetBottomSpacer()
+        }
+    }
+}
+
+private val PauseStyle.label: Int
+    @StringRes get() = when (this) {
+        PauseStyle.Short -> R.string.settings_pauses_short
+        PauseStyle.Natural -> R.string.settings_pauses_natural
+        PauseStyle.Long -> R.string.settings_pauses_long
+    }
+
+private val PauseStyle.meaning: Int
+    @StringRes get() = when (this) {
+        PauseStyle.Short -> R.string.settings_pauses_short_sub
+        PauseStyle.Natural -> R.string.settings_pauses_natural_sub
+        PauseStyle.Long -> R.string.settings_pauses_long_sub
+    }
+
+/** One choice of several, which can be heard before it is chosen. */
+@Composable
+private fun SampleRow(name: String, subtitle: String?, isChosen: Boolean, onPick: () -> Unit, sampleButton: @Composable (tint: Color) -> Unit) {
+    val c = LectriceTheme.colors
+    ListRow(
+        name,
+        modifier = Modifier.semantics { selected = isChosen }.then(if (isChosen) Modifier.background(c.accentContainer) else Modifier),
+        subtitle = subtitle,
+        titleColor = if (isChosen) c.onAccentContainer else c.fg,
+        subtitleColor = if (isChosen) c.onAccentContainer else c.fg2,
+        onClick = onPick,
+        leading = { RadioMark(isChosen, selectedColor = if (isChosen) c.onAccentContainer else c.accent) },
+        trailing = { sampleButton(if (isChosen) c.onAccentContainer else c.fg) },
+    )
+}
+
 /** The 48 dp sample button (file 16): speaker when idle, a spinner while the clip is made, the equaliser while it plays; always tappable. */
 @Composable
-private fun SampleButton(voice: Voice, phase: VoiceSampleState.Phase, tint: Color, onClick: () -> Unit) {
+private fun SampleButton(name: String, phase: VoiceSampleState.Phase, tint: Color, clickLabel: String? = null, onClick: () -> Unit) {
     val description = when (phase) {
-        VoiceSampleState.Phase.Idle -> stringResource(R.string.settings_hear_voice, voice.name)
-        VoiceSampleState.Phase.Loading -> stringResource(R.string.settings_voice_making, voice.name)
-        VoiceSampleState.Phase.Playing -> stringResource(R.string.settings_voice_playing, voice.name)
+        VoiceSampleState.Phase.Idle -> stringResource(R.string.settings_hear_voice, name)
+        VoiceSampleState.Phase.Loading -> stringResource(R.string.settings_voice_making, name)
+        VoiceSampleState.Phase.Playing -> stringResource(R.string.settings_voice_playing, name)
     }
     Box(
         Modifier
             .size(SAMPLE_BUTTON)
             .clip(CircleShape)
-            .clickable(interactionSource = null, indication = ripple(bounded = false, radius = SAMPLE_RIPPLE), role = Role.Button, onClick = onClick)
+            .clickable(interactionSource = null, indication = ripple(bounded = false, radius = SAMPLE_RIPPLE), onClickLabel = clickLabel, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
@@ -211,6 +267,7 @@ private fun ReadAheadSheet(current: ReadAheadMinutes, onPick: (ReadAheadMinutes)
         ReadAheadMinutes.entries.forEach { choice ->
             ListRow(
                 stringResource(R.string.settings_read_ahead_value, choice.minutes),
+                modifier = Modifier.semantics { selected = choice == current },
                 onClick = { onPick(choice) },
                 leading = { RadioMark(choice == current) },
             )

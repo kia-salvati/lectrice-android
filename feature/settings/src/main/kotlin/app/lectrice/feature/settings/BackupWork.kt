@@ -87,6 +87,8 @@ class BackupWork(
     private val playback: PlaybackController,
     /** On the main thread. */
     private val shownBooks: () -> Set<String>,
+    /** The books on the screens may have other names now. */
+    private val onRenamed: () -> Unit,
     /** Any of them can be a book that waited. */
     imports: Flow<ImportOutcome>,
     private val work: CoroutineScope,
@@ -182,17 +184,17 @@ class BackupWork(
         val shown = shownBooks()
         val takesSettings = withSettings && backup.summary.hasSettings
         work.launch {
-            state.value = try {
-                val heard = playback.state.value.documentId
-                val report = backups.restore(backup, takesSettings, shown + setOfNotNull(heard))
+            val ended = try {
+                val report = backups.restore(backup, takesSettings, shown + setOfNotNull(playback.state.value.documentId))
                 report.settings?.let(::use)
-                heard?.let { showName(it) }
                 BackupStep.Restored(report)
             } catch (error: LectriceError) {
                 asked.copy(isRestoring = false, problem = error.name)
             }
             // A restore that failed half-way can have changed them, too.
+            showNames()
             if (takesSettings) corrections.onRestored()
+            state.value = ended
             refreshWaiting()
         }
     }
@@ -203,9 +205,13 @@ class BackupWork(
         playback.setReadAloud(settings.settings.value.readAloud)
     }
 
-    /** The backup can have given the heard book another name. */
-    private suspend fun showName(documentId: String) {
-        suspendRunCatching { library.overview(documentId) }.onSuccess { playback.retitle(documentId, it.summary.title) }
+    /** The backup can have given any book another name. */
+    private suspend fun showNames() {
+        val now = playback.state.value
+        for (documentId in setOfNotNull(now.documentId, now.onItsWay?.documentId, playback.waiting.value?.documentId)) {
+            suspendRunCatching { library.overview(documentId) }.onSuccess { playback.retitle(documentId, it.summary.title) }
+        }
+        onRenamed()
     }
 
     override fun dismiss() {
