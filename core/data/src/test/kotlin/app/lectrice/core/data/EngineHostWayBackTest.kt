@@ -37,7 +37,7 @@ class EngineHostWayBackTest {
 
     private suspend fun EngineHost.choose(spec: ModelSpec) {
         settings.choose(spec)
-        modelChanged()
+        modelChosen()
     }
 
     @Test

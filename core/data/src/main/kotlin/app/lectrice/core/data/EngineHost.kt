@@ -205,7 +205,10 @@ class EngineHost(
             return null
         }
         val started = System.nanoTime()
-        val status = speaking.write { core.reload(factory.config(spec, threads)) }
+        val status = speaking.write {
+            loadedModelId = null
+            core.reload(factory.config(spec, threads))
+        }
         return when (status) {
             is EngineStatus.Ready -> {
                 loadedModelId = spec.info.id
@@ -272,7 +275,7 @@ class EngineHost(
     suspend fun unload(reason: String) = withContext(io) { unloadLocked(reason) }
 
     private suspend fun unloadLocked(reason: String) = mutex.withLock {
-        // Not [loadedModelId]: after [modelChanged] the core still holds the old engine, until a load that may never come.
+        // Not [loadedModelId]: after another choice the core still holds the old engine, until a load that may never come.
         if (assembledLoad.value == null || synchronized(this) { users > 0 }) return@withLock
         core.unload()
         loadedModelId = null
@@ -281,7 +284,13 @@ class EngineHost(
         Log.i(SCOPE, "engine unloaded ($reason)")
     }
 
-    /** The user picked another model, or another computer helps: the next [ensureLoaded] loads it. */
+    /**
+     * The user picked another model: the next [ensureLoaded] loads it, unless somebody has asked for speech and had it loaded since the setting
+     * says so. Waits for a load that is under way.
+     */
+    suspend fun modelChosen() = mutex.withLock { onChangeLocked(isLoadedStill = isActiveLoaded()) }
+
+    /** Another computer helps: the engine is built anew by the next [ensureLoaded]. */
     suspend fun modelChanged() = mutex.withLock { onChangeLocked(isLoadedStill = false) }
 
     /** [spec] was downloaded or imported, for the first time or anew. Another one that is in use stays loaded: a reader would hear the gap. */

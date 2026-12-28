@@ -107,6 +107,27 @@ internal class ModelChangeTest : PlayerTest() {
         assertReadsOnIn(Full)
     }
 
+    /** That sentence comes from the player's own thread, a moment before the player hears of the choice. */
+    @Test
+    fun `a sentence that has the new model loaded already doesn't hold up the change`() {
+        hearHalfOfSentence10()
+        val model = gate().also { speech.slowLoad = it }
+        settings.update { it.copy(activeModelId = Full.info.id) }
+        val asked = scope.launch { engine.ensureLoaded() }
+        until("the new model") { speech.loads.lastOrNull() == Full }
+        controller.modelChanged()
+        settle()
+        until("the wait for sentence 11") {
+            passTime(20)
+            checkNotNull(sentence) > 10 && state.status != PlaybackStatus.Playing
+        }
+        assertEquals(11 to PlaybackStatus.Preparing, sentence to state.status)
+        model.complete(Unit)
+        until("an answer") { asked.isCompleted }
+        assertReadsOnIn(Full)
+        assertEquals("each model is loaded once", listOf(Fast, Full), speech.loads.toList())
+    }
+
     /** The core can't stop in a sentence, and there is no memory for two models. */
     @Test
     fun `a sentence that is being made in the old voice is waited for, and isn't heard`() {
