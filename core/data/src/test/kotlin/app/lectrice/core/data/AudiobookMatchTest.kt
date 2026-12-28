@@ -12,6 +12,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -67,7 +68,7 @@ class AudiobookMatchTest {
     fun `a book that lost its audiobook meanwhile doesn't get it back`() = runBlocking {
         mayAnswer = CountDownLatch(1)
         val first = async(Dispatchers.IO) { audiobooks.timeline("a", cleanerVersion = 21) }
-        while (asked.get() == 0) delay(1)
+        withTimeout(WAIT_MS) { while (asked.get() == 0) delay(1) }
         val unlinked = launch(Dispatchers.Unconfined) { audiobooks.unlink("a") }
         val second = async(Dispatchers.IO) { audiobooks.timeline("a", cleanerVersion = 21) }
         // For the second to have read the link before it goes. If it hasn't, there is nothing to match, which is right, too.
@@ -76,5 +77,9 @@ class AudiobookMatchTest {
         unlinked.join()
         assertEquals(null to null, first.await() to second.await())
         assertEquals("matched for the first only", 1, asked.get())
+    }
+
+    private companion object {
+        const val WAIT_MS = 10_000L
     }
 }

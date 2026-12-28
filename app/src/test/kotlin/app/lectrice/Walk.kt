@@ -210,10 +210,12 @@ internal class Walk(val random: Random) {
         assertTrue("it isn't back as the one that was played: $state", state.wasPlayed && !state.isListenedTo)
     }
 
+    /** What Compose still wants to draw is drawn, else it waits for that in every test after this one, too, and draws nothing. */
     fun close() {
         if (activity != null) closeWindow(isSwiped = false)
         app.kill()
         android.cancel()
+        pass(frames = 12)
     }
 
     // ---- What somebody does
