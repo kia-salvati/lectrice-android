@@ -1,11 +1,15 @@
 package app.lectrice.core.data
 
 import app.lectrice.core.model.BackupDevice
+import app.lectrice.core.model.BackupPage
 import app.lectrice.core.model.BackupSettings
 import app.lectrice.core.model.BackupSummary
 import app.lectrice.core.model.Block
 import app.lectrice.core.model.BlockKind
 import app.lectrice.core.model.Bookmark
+import app.lectrice.core.model.Correction
+import app.lectrice.core.model.CorrectionExample
+import app.lectrice.core.model.CorrectionKind
 import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.Document
 import app.lectrice.core.model.DamagedBook
@@ -15,6 +19,10 @@ import app.lectrice.core.model.DocumentUsage
 import app.lectrice.core.model.FigureImage
 import app.lectrice.core.model.PageImage
 import app.lectrice.core.model.PageLabel
+import app.lectrice.core.model.PauseStyle
+import app.lectrice.core.model.ReadingLength
+import app.lectrice.core.model.ReadingParts
+import app.lectrice.core.model.ReadingProgress
 import app.lectrice.core.model.RestoreReport
 import app.lectrice.core.model.SavedBackup
 import app.lectrice.core.model.SearchMatch
@@ -27,16 +35,22 @@ import app.lectrice.core.model.Voice
 import app.lectrice.core.model.VoiceGender
 import app.lectrice.core.model.VoiceLanguage
 import uniffi.lectrice_ffi.BackupDeviceRecord
+import uniffi.lectrice_ffi.BackupPageRecord
 import uniffi.lectrice_ffi.BackupSettingsRecord
 import uniffi.lectrice_ffi.BackupSummaryRecord
 import uniffi.lectrice_ffi.BlockRecord
 import uniffi.lectrice_ffi.BookmarkRecord
+import uniffi.lectrice_ffi.CorrectionKindRecord
+import uniffi.lectrice_ffi.CorrectionRecord
 import uniffi.lectrice_ffi.DamagedBookRecord
 import uniffi.lectrice_ffi.DocumentOverviewRecord
 import uniffi.lectrice_ffi.DocumentRecord
 import uniffi.lectrice_ffi.DocumentSummaryRecord
 import uniffi.lectrice_ffi.MadeBackupRecord
 import uniffi.lectrice_ffi.PageImageRecord
+import uniffi.lectrice_ffi.PauseStyleRecord
+import uniffi.lectrice_ffi.ReadingLengthRecord
+import uniffi.lectrice_ffi.ReadingProgressRecord
 import uniffi.lectrice_ffi.RestoreReportRecord
 import uniffi.lectrice_ffi.SearchMatchRecord
 import uniffi.lectrice_ffi.SearchPageRecord
@@ -100,7 +114,16 @@ internal object Mappers {
         lastSentenceId = record.lastSentenceId?.toInt(),
         pdfTitle = record.pdfTitle,
         listenedAtMs = record.listenedAtEpochMs,
+        reading = record.reading?.let(::reading),
     )
+
+    private fun reading(record: ReadingProgressRecord) = ReadingProgress(
+        isFinished = record.isFinished,
+        left = record.left.run { ReadingParts(length(text), length(cues), length(skipped), length(footnotes)) },
+    )
+
+    private fun length(record: ReadingLengthRecord) =
+        ReadingLength(record.chars.toLong(), record.sentenceBreaks.toLong(), record.paragraphBreaks.toLong(), record.titleBreaks.toLong())
 
     fun overview(record: DocumentOverviewRecord) = DocumentOverview(summary(record.summary), record.isOutdated)
 
@@ -124,6 +147,15 @@ internal object Mappers {
         name = record.name,
         language = if (record.language == RecordLanguage.EN_US) VoiceLanguage.EnUs else VoiceLanguage.EnGb,
         gender = if (record.gender == RecordGender.FEMALE) VoiceGender.Female else VoiceGender.Male,
+    )
+
+    fun correction(record: CorrectionRecord) = Correction(
+        id = record.id,
+        kind = if (record.kind == CorrectionKindRecord.WORD) CorrectionKind.Word else CorrectionKind.Rule,
+        name = record.name,
+        explanation = record.explanation,
+        examples = record.examples.map { CorrectionExample(it.written, it.spoken) },
+        isOn = record.on,
     )
 
     fun bookmark(record: BookmarkRecord) = Bookmark(record.sentenceId.toInt(), record.createdAtEpochS, record.note)
@@ -180,7 +212,11 @@ internal object Mappers {
         stepBack = record.stepBack,
         stayAwake = record.stayAwake,
         letterKeys = record.letterKeys,
+        page = record.page?.let(::backupPage),
+        pauses = record.pauses?.toStyle(),
     )
+
+    private fun backupPage(record: BackupPageRecord) = record.run { BackupPage(paper, letters, lines, spacing, width, quiet, screenOn) }
 
     fun record(settings: BackupSettings) = BackupSettingsRecord(
         voiceId = settings.voiceId,
@@ -192,7 +228,21 @@ internal object Mappers {
         stepBack = settings.stepBack,
         stayAwake = settings.stayAwake,
         letterKeys = settings.letterKeys,
+        page = settings.page?.run { BackupPageRecord(paper, letters, lines, spacing, width, quiet, screenOn) },
+        pauses = settings.pauses?.toRecord(),
     )
+
+    private fun PauseStyleRecord.toStyle() = when (this) {
+        PauseStyleRecord.SHORT -> PauseStyle.Short
+        PauseStyleRecord.NATURAL -> PauseStyle.Natural
+        PauseStyleRecord.LONG -> PauseStyle.Long
+    }
 }
 
 fun ReadAloud.toRecord() = ReadAloudRecord(skippedBlocks = skippedBlocks, footnotes = footnotes)
+
+fun PauseStyle.toRecord() = when (this) {
+    PauseStyle.Short -> PauseStyleRecord.SHORT
+    PauseStyle.Natural -> PauseStyleRecord.NATURAL
+    PauseStyle.Long -> PauseStyleRecord.LONG
+}

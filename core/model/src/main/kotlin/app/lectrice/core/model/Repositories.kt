@@ -19,7 +19,7 @@ interface LibraryRepository {
     /** The file of one figure (PNG or JPEG), named by [FigureImage.id]. */
     suspend fun figureImage(documentId: String, imageId: String): ByteArray
 
-    /** Without opening the book. */
+    /** Without opening the book. Counts its [DocumentSummary.reading] if that is missing, once: a moment for a thick book. */
     suspend fun overview(documentId: String): DocumentOverview
 
     /** The books that [listRecent] leaves out. */

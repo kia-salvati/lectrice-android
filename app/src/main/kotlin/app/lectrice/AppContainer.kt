@@ -9,6 +9,7 @@ import app.lectrice.core.data.AndroidBackupRepository
 import app.lectrice.core.data.AndroidInstallerDevice
 import app.lectrice.core.data.AndroidTransferRepository
 import app.lectrice.core.data.CoreBookRepository
+import app.lectrice.core.data.CoreCorrectionRepository
 import app.lectrice.core.data.CoreExportRepository
 import app.lectrice.core.data.CoreLibraryRepository
 import app.lectrice.core.data.CoreVoiceRepository
@@ -33,6 +34,7 @@ import app.lectrice.core.playback.ExoSampleSound
 import app.lectrice.core.playback.Media3PlaybackController
 import app.lectrice.core.playback.PlaybackService
 import app.lectrice.core.playback.VoiceSamples
+import app.lectrice.core.model.CorrectionRepository
 import app.lectrice.core.model.LibraryRepository
 import app.lectrice.core.model.PageRepository
 import app.lectrice.core.model.PhoneTransfer
@@ -85,6 +87,7 @@ class AppContainer(context: Context, debug: Boolean) {
     val bookmarks: BookmarkRepository = coreBook
     val bookSearch: BookSearch = coreBook
     val pages: PageRepository = coreBook
+    val corrections: CorrectionRepository = CoreCorrectionRepository(core)
     val models = ModelStore(appContext.filesDir)
     val engine = EngineHost(RustEngine(core), models, EngineFactory(models), settings, scope) { availableMemory(appContext) }
     val positions = PositionSaver(library, scope)

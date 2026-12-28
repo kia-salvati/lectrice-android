@@ -11,6 +11,7 @@ import app.lectrice.core.data.RustCore
 import app.lectrice.core.data.toRecord
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
+import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.TimedSentence
 import uniffi.lectrice_ffi.SpeakArgs
@@ -84,7 +85,7 @@ class GeneratedSpeech(private val speech: SentenceSpeech, private val engine: En
         val spoken = try {
             engine.speak {
                 readAhead.speak(documentId) { planAhead ->
-                    speech.speak(SpeakArgs(documentId, sentenceId.toUInt(), params.voiceId, params.rate, params.readAloud.toRecord(), planAhead))
+                    speech.speak(SpeakArgs(documentId, sentenceId.toUInt(), params.voiceId, params.rate, params.readAloud.toRecord(), PauseStyle.Short.toRecord(), planAhead))
                 }
             }
         } catch (error: LectriceError) {

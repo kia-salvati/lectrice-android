@@ -4,7 +4,15 @@ import kotlinx.coroutines.flow.StateFlow
 
 enum class ExportStatus { Queued, Running, Paused, Done, Failed, Cancelled }
 
-enum class PauseReason { User, System, StorageFull, EngineSwitch }
+enum class PauseReason {
+    /** Also after three sentences in a row that the voice couldn't read ([AudioExport.error] is `SpeechSynthesisFailed` then). */
+    User,
+    System,
+    StorageFull,
+
+    /** The voice it is made with isn't there: another model is in use, or the voice doesn't work ([AudioExport.error] is `SpeechEngineUnavailable`). */
+    EngineSwitch,
+}
 
 /** Why the work service paused an export for the system (file 10 §3.7), so E3 can say it. */
 enum class SystemPauseCause { TimeLimit, Heat, Battery, NoVoice }
@@ -35,6 +43,8 @@ data class AudioExport(
     val waitingForEngine: Boolean,
     /** Running, but other speech goes first for the moment. */
     val waitingForOtherSpeech: Boolean,
+    /** Sentences of the finished parts that the voice couldn't read. It is right when the export is done. */
+    val sentencesLeftOut: Int = 0,
 ) {
     /** Nothing of it is made while somebody listens. It goes on by itself. */
     val isWaiting: Boolean get() = waitingForEngine || waitingForOtherSpeech
@@ -57,6 +67,8 @@ data class ExportRequest(
     val voiceId: String,
     val modelId: String,
     val readAloud: ReadAloud,
+    /** For a new file. One that isn't finished goes on with the pauses it was started with. */
+    val pauses: PauseStyle,
     val speed: PlaybackSpeed,
     val range: IntRange? = null,
     val rangeLabel: String? = null,

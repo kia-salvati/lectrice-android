@@ -20,7 +20,7 @@ class AndroidTransferRepository(context: Context, private val core: RustCore, pr
 
     override suspend fun restore(): BackupSettings? = onFiles("restore") {
         val bytes = files.take(maxBackupBytes().toLong())
-        val report = core.blocking("restore_backup") { Mappers.restoreReport(it.restoreBackup(bytes, withSettings = true, openBook = null)) }
+        val report = core.blocking("restore_backup") { Mappers.restoreReport(it.restoreBackup(bytes, withSettings = true, openBooks = emptyList())) }
         Log.i(SCOPE, "another phone's file restored waiting=${report.booksWaiting} skipped=${report.booksSkipped}")
         report.settings
     }

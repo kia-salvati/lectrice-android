@@ -59,6 +59,8 @@ data class DocumentSummary(
     val pdfTitle: String = title,
     /** See [Document.listenedAtMs]. */
     val listenedAtMs: Long? = null,
+    /** Null: nobody has counted yet, as with a book of an older version. [LibraryRepository.overview] does. Null there, too: its text can't be read. */
+    val reading: ReadingProgress? = null,
 )
 
 /** [isOutdated]: opening the book cleans it again first, which takes seconds. Only the core can tell. */

@@ -6,6 +6,9 @@ plugins {
 
 android { buildFeatures { compose = true } }
 
+/** With the stand-ins for what the core does. */
+extensions.configure<com.android.build.api.dsl.LibraryExtension> { sourceSets.named("test") { kotlin.directories += "../../core/model/src/sharedTest/kotlin" } }
+
 dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:designsystem"))

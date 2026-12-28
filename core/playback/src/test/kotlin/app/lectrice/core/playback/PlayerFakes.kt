@@ -312,7 +312,7 @@ internal class FakeSpeech(context: Context) : CoreEngine, SentenceSpeech {
         } finally {
             synchronized(making) { making -= engine }
         }
-        return SpokenAudio(instead ?: silence(engine.model.sentenceMs), durationMs = engine.model.sentenceMs.toUInt(), readyAheadMs = 0u)
+        return SpokenAudio(instead ?: silence(engine.model.sentenceMs), durationMs = engine.model.sentenceMs.toUInt(), readyAheadMs = 0u, pauseMs = 0u)
     }
 
     /** Nobody can interrupt it, like a call of the core. */

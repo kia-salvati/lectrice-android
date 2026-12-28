@@ -25,7 +25,7 @@ fun interface SampleClips {
 /** Made on demand and kept on disk by the core. */
 class CoreSampleClips(private val core: RustCore, private val engine: EngineHost) : SampleClips {
     override suspend fun clip(voiceId: String): ByteArray? = try {
-        withContext(Dispatchers.IO) { engine.speak { core.blocking("speak_voice_sample") { it.speakVoiceSample(voiceId) } }?.wav }
+        withContext(Dispatchers.IO) { engine.speak { core.blocking("speak_voice_sample") { it.speakVoiceSample(voiceId, pauses = null, cancel = null) } }?.wav }
     } catch (error: LectriceError) {
         Log.w(SCOPE, "sample failed", error)
         null

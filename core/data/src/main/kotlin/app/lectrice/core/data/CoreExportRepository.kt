@@ -159,6 +159,7 @@ class CoreExportRepository(private val context: Context, private val core: RustC
         documentId = request.documentId,
         voiceId = request.voiceId,
         readAloud = request.readAloud.toRecord(),
+        pauses = request.pauses.toRecord(),
         speedPercent = request.speed.percent.toUShort(),
         engineId = ModelSpec.byId(request.modelId)?.info?.engineId,
         rangeFrom = request.range?.first?.toUInt(),
@@ -205,6 +206,7 @@ class CoreExportRepository(private val context: Context, private val core: RustC
             sharedUri = record.sharedUri,
             waitingForEngine = record.waitingForEngine,
             waitingForOtherSpeech = record.waitingForOtherSpeech,
+            sentencesLeftOut = record.sentencesLeftOut.toInt(),
         )
     }
 

@@ -19,6 +19,7 @@ import app.lectrice.core.model.ExportStatus
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.ModelInstallState
 import app.lectrice.core.model.PauseReason
+import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.Progress
@@ -418,6 +419,7 @@ class ExportViewModel(
         voiceId = current.voiceId,
         modelId = current.modelId,
         readAloud = current.readAloud,
+        pauses = PauseStyle.Short,
         speed = current.speed,
         range = range,
         rangeLabel = range?.let { rangeLabel(current.rangeFrom, current.rangeTo) },

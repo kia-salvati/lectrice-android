@@ -15,6 +15,7 @@ data class BackupSettings(
     /** The computer's own, like the next one ([ComputerSettings]). */
     val stayAwake: Boolean? = null,
     val letterKeys: Boolean? = null,
+    val pauses: PauseStyle? = null,
 ) {
     /**
      * [here] with what the backup says. What is missing or makes no sense stays as it is. A voice the model in use lacks is

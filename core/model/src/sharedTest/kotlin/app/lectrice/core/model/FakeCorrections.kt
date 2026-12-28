@@ -1,0 +1,30 @@
+package app.lectrice.core.model
+
+import kotlinx.coroutines.CompletableDeferred
+
+/** Two invented entries, one of each kind, both on. */
+class FakeCorrections : CorrectionRepository {
+    var entries = listOf(
+        Correction("tides", CorrectionKind.Rule, "Tides", "The number of a tide is read as a word.", listOf(CorrectionExample("Tide 2", "Tide Two"), CorrectionExample("Tide 3", "Tide Three")), isOn = true),
+        Correction("harbour", CorrectionKind.Word, "Harbour", "The short form is read as the whole word.", listOf(CorrectionExample("hbr.", "harbour")), isOn = true),
+    )
+
+    /** Every call fails with it. */
+    var failure: ErrorName? = null
+
+    /** Set: a switch waits for it. */
+    var answers: CompletableDeferred<Unit>? = null
+
+    override suspend fun corrections(): List<Correction> {
+        failure?.let { throw LectriceError(it) }
+        return entries
+    }
+
+    override suspend fun switch(id: String, isOn: Boolean): Correction {
+        answers?.await()
+        failure?.let { throw LectriceError(it) }
+        val switched = entries.firstOrNull { it.id == id }?.copy(isOn = isOn) ?: throw LectriceError(ErrorName.CorrectionNotFound)
+        entries = entries.map { if (it.id == id) switched else it }
+        return switched
+    }
+}
