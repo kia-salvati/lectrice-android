@@ -61,6 +61,42 @@ data class AudioExport(
     }
 }
 
+/** Why an export is paused, for whoever tells of it: its page, a notification, a list. */
+enum class WhyPaused {
+    /** Its user did it. Only he continues it, as with the next two. */
+    ByHand,
+
+    /** Three sentences in a row that the voice couldn't read. */
+    Unreadable,
+    StorageFull,
+
+    /** The voice stopped, or can't be loaded. It goes on when one works again. */
+    NoVoice,
+
+    /** Another voice model is in use. */
+    OtherModel,
+    Heat,
+    Battery,
+
+    /** Android's time limit for work in the background, or the app was closed. */
+    System,
+}
+
+/** [cause]: what the work service knows about a pause by the system ([ExportRepository.systemPauseCause]). Null while it isn't paused. */
+fun AudioExport.whyPaused(cause: SystemPauseCause?): WhyPaused? = when {
+    status != ExportStatus.Paused -> null
+    // The error is older than a pause by hand of an export that waited for its voice.
+    pausedBy == PauseReason.User -> if (error == ErrorName.SpeechSynthesisFailed) WhyPaused.Unreadable else WhyPaused.ByHand
+    pausedBy == PauseReason.StorageFull -> WhyPaused.StorageFull
+    pausedBy == PauseReason.EngineSwitch -> if (error == ErrorName.SpeechEngineUnavailable) WhyPaused.NoVoice else WhyPaused.OtherModel
+    else -> when (cause) {
+        SystemPauseCause.NoVoice -> WhyPaused.NoVoice
+        SystemPauseCause.Heat -> WhyPaused.Heat
+        SystemPauseCause.Battery -> WhyPaused.Battery
+        SystemPauseCause.TimeLimit, null -> WhyPaused.System
+    }
+}
+
 /** What to export (file 10 §3.2). M4B only. */
 data class ExportRequest(
     val documentId: String,
