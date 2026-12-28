@@ -42,13 +42,14 @@ internal class NewSoundTest : PlayerTest() {
     private fun hearSentence10(atMs: Long = HALF_MS, text: Document = book("a")) {
         listenTo("a", 10) { text }
         passTimeUntil(PlaybackStatus.Playing)
-        // With a moving clock the player reads faster than anybody speaks.
-        player.seekTo(itemsInPlayer.indexOfFirst { it.mediaId == "a:10" }, atMs)
-        creepUntil(PlaybackStatus.Playing)
-        assertEquals(10, sentence)
-        assertTrue("${player.currentPosition} ms", player.currentPosition in atMs until atMs + 100)
+        // With a moving clock the player reads faster than anybody speaks, and on a busy computer it can be past the place again.
+        until("sentence 10 at $atMs ms") {
+            player.seekTo(itemsInPlayer.indexOfFirst { it.mediaId == "a:10" }, atMs)
+            creepUntil(PlaybackStatus.Playing)
+            settle()
+            sentence == 10 && player.currentPosition in atMs until atMs + 100
+        }
         writeDown(atMs)
-        settle()
     }
 
     private fun writeDown(from: Long) {
@@ -251,13 +252,7 @@ internal class NewSoundTest : PlayerTest() {
     fun `the sentence stays the current one until the next one begins`() {
         hearSentence10(atMs = SENTENCE_MS + 100)
         assertEquals(10 to PlaybackStatus.Playing, sentence to state.status)
-        until("the next sentence") {
-            passTime(20)
-            val before = sentence == 10
-            assertTrue("${player.currentPosition} ms in $sentence", !before || player.currentPosition <= SENTENCE_MS + NATURAL_MS + 100)
-            !before
-        }
-        assertEquals(Heard(10, SENTENCE_MS + 100, SENTENCE_MS + NATURAL_MS), heard.first())
+        assertHeardNext(Heard(10, SENTENCE_MS + 100, SENTENCE_MS + NATURAL_MS))
     }
 
     @Test
@@ -334,51 +329,39 @@ internal class NewSoundTest : PlayerTest() {
 
     // ---- The sleep timer ----------------------------------------------------------------------------------------
 
-    /** The volume at the times of the clip, until the player pauses. */
-    private fun volumesUntilSilence(): List<Pair<Long, Float>> = buildList {
+    /** How fast it fades: [SleepWatchTest]. A fade that went on to the end of the clip would begin only now. */
+    private fun assertSilentAfterItsWords(timer: SleepTimer) {
+        speech.pauseMs = { LONG_MS }
+        hearSentence10(atMs = SENTENCE_MS + 200, text = book("a", 0, 11))
+        controller.setSleepTimer(timer)
+        settle()
+        assertEquals("the last word ends the fade, and the silence is played, too", Triple(10, true, 0f), Triple(sentence, player.isPlaying, player.volume))
         until("the end") {
-            if (player.playWhenReady && sentence == 10) add(player.currentPosition to player.volume)
             passTime(20)
             !player.playWhenReady
         }
-    }
-
-    private fun assertFadesWithItsWords(timer: SleepTimer) {
-        speech.pauseMs = { LONG_MS }
-        hearSentence10(atMs = 0, text = book("a", 0, 11))
-        controller.setSleepTimer(timer)
-        settle()
-        val volumes = volumesUntilSilence()
-        // The volume is set ten times in a second.
-        val inWords = volumes.filter { it.first in 1_000L..1_400L }.map { it.second }
-        assertTrue("half way it is half as loud: $inWords", inWords.isNotEmpty() && inWords.all { it in 0.2f..0.6f })
-        val inSilence = volumes.filter { it.first > SENTENCE_MS + 120 }
-        assertTrue("the silence is played, too: $volumes", inSilence.size > 5)
-        assertEquals("the last word ends the fade", setOf(0f), inSilence.map { it.second }.toSet())
         assertEquals("the next Play begins with the next sentence", Triple(11, SleepTimer.Off, 1f), Triple(sentence, state.sleep, player.volume))
     }
 
     @Test
-    fun `when the time is up the last sentence fades with its last word and not in the silence`() = assertFadesWithItsWords(SleepTimer.Minutes(1, 500))
+    fun `when the time is up the last sentence fades with its last word and not in the silence`() = assertSilentAfterItsWords(SleepTimer.Minutes(1, 500))
 
     @Test
-    fun `at the end of a chapter, too`() = assertFadesWithItsWords(SleepTimer.EndOfChapter)
+    fun `at the end of a chapter, too`() = assertSilentAfterItsWords(SleepTimer.EndOfChapter)
 
-    /** Made in between for the read-ahead, the same sentence can have another pause than the clip that is heard. */
+    /** Asked for once more, so that the core plans its read-ahead anew, the same sentence can have another pause than the clip that is heard. */
     @Test
     fun `it goes by the clip that is heard`() {
         speech.pauseMs = { if (it.pauses == PauseStyleRecord.NATURAL) LONG_MS else 0 }
-        controller.readAhead.onAppInFront(false)
-        hearSentence10()
+        hearSentence10(atMs = SENTENCE_MS + 200)
         choose(PauseStyle.Short)
-        controller.pause()
+        controller.readAhead.onSleepTimerFired()
+        controller.readAhead.onReading(Reading.UnderWay)
+        until("the new plan") { 10 to PauseStyleRecord.SHORT in stylesAskedFor }
         settle()
-        controller.play()
-        until("its read-ahead, planned anew") { 10 to PauseStyleRecord.SHORT in stylesAskedFor }
-        controller.setSleepTimer(SleepTimer.Minutes(1, 100))
+        controller.setSleepTimer(SleepTimer.Minutes(1, 500))
         settle()
-        val volumes = volumesUntilSilence()
-        assertEquals(setOf(0f), volumes.filter { it.first > SENTENCE_MS + 120 }.map { it.second }.toSet())
+        assertEquals(Triple(10, true, 0f), Triple(sentence, player.isPlaying, player.volume))
     }
 
     private companion object {
