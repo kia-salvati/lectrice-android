@@ -1,21 +1,20 @@
 package app.lectrice.core.data
 
 import android.content.Context
-import app.lectrice.core.model.SystemPauseCause
 
 /**
- * The exports that their user continued while they were paused to save battery: that is no reason to pause them any more, up to their end or to his own
- * pause. Kept over the end of the app.
+ * The exports that their user continued while the phone saved battery: that is no reason to pause them any more, up to their end or to his own pause.
+ * Kept over the end of the app. [savesBattery]: the phone does so now, whether it is hot as well or not.
  */
-class BatteryChoices(context: Context) {
+class BatteryChoices(context: Context, private val savesBattery: () -> Boolean) {
     private val prefs = context.getSharedPreferences("exports", Context.MODE_PRIVATE)
     private val ids: Set<String> get() = prefs.getStringSet(CONTINUED, null).orEmpty()
 
     operator fun contains(exportId: String): Boolean = exportId in ids
 
-    /** [pausedFor]: what it was paused for until now. */
-    fun onContinued(exportId: String, pausedFor: SystemPauseCause?) {
-        if (pausedFor == SystemPauseCause.Battery) change { it + exportId }
+    /** Whatever it was paused for: the phone's state now would pause it again. */
+    fun onContinued(exportId: String) {
+        if (savesBattery()) change { it + exportId }
     }
 
     fun onPausedByUser(exportId: String) = change { it - exportId }

@@ -56,7 +56,14 @@ fun Map<String, SystemPauseCause>.followPhone(causeOf: (exportId: String) -> Sys
     mapValues { (id, was) -> if (was == SystemPauseCause.Heat || was == SystemPauseCause.Battery) causeOf(id) ?: was else was }
 
 /** Exports through the core (file 10), plus the Android-only move to `Audiobooks/Lectrice/` (file 20 §3.4). */
-class CoreExportRepository(private val context: Context, private val core: RustCore, private val dataDir: File, private val engine: EngineHost) : BackgroundExports {
+class CoreExportRepository(
+    private val context: Context,
+    private val core: RustCore,
+    private val dataDir: File,
+    private val engine: EngineHost,
+    /** Also when it is hot as well. */
+    savesBattery: () -> Boolean,
+) : BackgroundExports {
     private val state = MutableStateFlow<List<AudioExport>>(emptyList())
     override val exports: StateFlow<List<AudioExport>> = state.asStateFlow()
 
@@ -66,7 +73,7 @@ class CoreExportRepository(private val context: Context, private val core: RustC
     /** Held from the look at who paused an export to its end, so that a pause by hand can't come in between. */
     private val changing = Mutex()
 
-    private val batteryChoices = BatteryChoices(context)
+    private val batteryChoices = BatteryChoices(context, savesBattery)
 
     private fun setSystemPauseCause(exportId: String, cause: SystemPauseCause?) =
         causes.update { if (cause == null) it - exportId else it + (exportId to cause) }
@@ -114,7 +121,7 @@ class CoreExportRepository(private val context: Context, private val core: RustC
     }
 
     override suspend fun resume(exportId: String) {
-        batteryChoices.onContinued(exportId, causes.value[exportId])
+        batteryChoices.onContinued(exportId)
         queueAgain(exportId)
     }
 

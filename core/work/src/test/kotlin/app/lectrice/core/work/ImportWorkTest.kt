@@ -179,7 +179,7 @@ class ImportWorkTest {
             val models = ModelStore(File(filesDir, "models"))
             val core = RustCore(this, debug = false)
             engineHost = EngineHost(notUsed<CoreEngine>(), models, EngineFactory(models), NoSettings, scope) { null }
-            val exports = CoreExportRepository(this, core, core.dataDir, engineHost)
+            val exports = CoreExportRepository(this, core, core.dataDir, engineHost) { false }
             val prepare = PrepareCenter(NoRequests, notUsed(), { false }, { false }, scope)
             workCenter = WorkCenter(this, ModelInstaller(models, notUsed<InstallerDevice>()), exports, prepare, imports, engineHost, Silence, NoSettings, { null }, scope)
         }

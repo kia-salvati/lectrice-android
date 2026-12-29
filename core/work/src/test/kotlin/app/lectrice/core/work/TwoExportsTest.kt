@@ -401,7 +401,7 @@ class TwoExportsTest {
         val settings = Settings()
         val player = MutableStateFlow(PlaybackState())
         val models by lazy { ModelStore(File(filesDir, "models")) }
-        val core by lazy { LikeTheCore(this) { engineHost } }
+        val core by lazy { LikeTheCore(this, { savesBattery }) { engineHost } }
         @Volatile var freeMemory: Long? = null
         @Volatile var isHot = false
         @Volatile var savesBattery = false
@@ -436,7 +436,7 @@ class TwoExportsTest {
      * queue that fits the loaded engine (`claim_next`). A new engine comes with new jobs: what was active is paused by the system, the queue is empty,
      * and what was made of the open part is gone. Without an engine nothing can be made.
      */
-    class LikeTheCore(private val context: Context, private val host: () -> EngineHost) : CoreEngine, BackgroundExports, ExportRepository by notUsed() {
+    class LikeTheCore(private val context: Context, private val savesBattery: () -> Boolean, private val host: () -> EngineHost) : CoreEngine, BackgroundExports, ExportRepository by notUsed() {
         override val exports = MutableStateFlow<List<AudioExport>>(emptyList())
         override val systemPauseCause = MutableStateFlow<Map<String, SystemPauseCause>>(emptyMap())
         val loads = CopyOnWriteArrayList<ModelSpec>()
@@ -544,7 +544,7 @@ class TwoExportsTest {
         @Synchronized fun startAgain() {
             active().forEach { pauseLocked(it, PauseReason.System) }
             systemPauseCause.value = emptyMap()
-            batteryChoices = BatteryChoices(context)
+            batteryChoices = BatteryChoices(context, savesBattery)
             publish()
         }
 
@@ -564,7 +564,7 @@ class TwoExportsTest {
             if (!host().ensureAnyForExport(exports.value.first { it.id == exportId }.engineId)) throw LectriceError(ErrorName.SpeechEngineUnavailable)
         }
 
-        private var batteryChoices = BatteryChoices(context)
+        private var batteryChoices = BatteryChoices(context, savesBattery)
 
         override fun mayUseBattery(exportId: String) = exportId in batteryChoices
 
@@ -582,7 +582,7 @@ class TwoExportsTest {
         }
 
         override suspend fun resume(exportId: String) {
-            batteryChoices.onContinued(exportId, systemPauseCause.value[exportId])
+            batteryChoices.onContinued(exportId)
             queueAgain(exportId)
         }
 

@@ -110,7 +110,7 @@ class AppContainer(context: Context, debug: Boolean) {
     val voiceSamples: VoiceSamplePlayer = VoiceSamples(CoreSampleClips(core, engine), ExoSampleSound(appContext), media3, scope)
     private val conditions = DeviceConditions(appContext)
     val installer = ModelInstaller(models, AndroidInstallerDevice(appContext), modelConnection(appContext))
-    val exports = CoreExportRepository(appContext, core, core.dataDir, engine)
+    val exports = CoreExportRepository(appContext, core, core.dataDir, engine) { conditions.conditions.value.savesBattery() }
     val prepare = PrepareCenter(PreferencesPrepareStore(appContext), CorePrepareJobs(core), Charger(appContext)::isCharging, engine::canLoad, scope)
     val imports = ImportQueue(library, scope)
     val work = WorkCenter(appContext, installer, exports, prepare, imports, engine, playback, settings, { conditions.conditions.value.exportPauseCause() }, scope)

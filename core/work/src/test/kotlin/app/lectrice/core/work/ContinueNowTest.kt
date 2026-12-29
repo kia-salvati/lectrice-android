@@ -119,6 +119,49 @@ class ContinueNowTest {
         assertEquals("once after the start", 3, core.begun.size)
     }
 
+    /** The page says "Paused by Android" then, and nobody has looked at the battery yet. */
+    @Test
+    fun `one press is enough right after a new start, too`() {
+        core.isSlow = true
+        core.start("1", Fast)
+        core.startAgain()
+        phoneIs(savingBattery = true)
+        assertEquals(WhyPaused.System, why("1"))
+        continueNow("1")
+        service()
+        assertRunsOn("1")
+        assertEquals(2, core.begun.size)
+    }
+
+    @Test
+    fun `one press is enough after his own pause, too`() {
+        core.isSlow = true
+        core.start("1", Fast)
+        runBlocking { core.pause("1") }
+        phoneIs(savingBattery = true)
+        continueNow("1")
+        service()
+        assertRunsOn("1")
+        assertEquals(2, core.begun.size)
+    }
+
+    /** It is paused for the heat at once, but he has said it about the battery. */
+    @Test
+    fun `it counts for the battery also when it is pressed on a hot phone`() {
+        core.isSlow = true
+        core.start("1", Fast)
+        runBlocking { core.pause("1") }
+        phoneIs(hot = true, savingBattery = true)
+        continueNow("1")
+        service().untilItEnds()
+        assertEquals(WhyPaused.Heat, why("1"))
+        phoneIs(savingBattery = true)
+        app.workCenter.onPhoneCalm()
+        until("the export") { export("1").status == ExportStatus.Running }
+        service()
+        assertRunsOn("1")
+    }
+
     @Test
     fun `another export that comes later is paused as always, and this one runs on`() {
         continuedOnLowBattery()
@@ -134,7 +177,9 @@ class ContinueNowTest {
         runBlocking { core.pause("1") }
         service.untilItEnds()
         assertEquals(WhyPaused.ByHand, why("1"))
+        phoneIs()
         continueNow("1")
+        phoneIs(savingBattery = true)
         service().untilItEnds()
         assertEquals("he hasn't said it about the battery since", WhyPaused.Battery, why("1"))
     }
@@ -178,7 +223,7 @@ class ContinueNowTest {
     }
 
     @Test
-    fun `other reasons for a pause are none about the battery`() {
+    fun `pressed while the phone saves no battery it says nothing about that`() {
         core.isSlow = true
         core.start("1", Fast)
         runBlocking { core.pause("1") }

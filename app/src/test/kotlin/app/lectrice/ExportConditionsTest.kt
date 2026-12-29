@@ -29,5 +29,7 @@ class ExportConditionsTest {
         assertEquals(SystemPauseCause.Heat to false, saving.copy(thermalStatus = 4).run { exportPauseCause() to isCool() })
         assertEquals(SystemPauseCause.Battery to false, saving.copy(thermalStatus = 3).run { exportPauseCause() to isCool() })
         assertEquals(true, saving.copy(thermalStatus = 2).isCool())
+        val low = good.copy(battery = Battery(15, isPluggedIn = false))
+        assertEquals(listOf(true, true, true, false), listOf(saving, saving.copy(thermalStatus = 4), low, good).map { it.savesBattery() })
     }
 }
