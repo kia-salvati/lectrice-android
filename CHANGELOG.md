@@ -59,6 +59,9 @@ Uses the core 0.6.0.
 - On a phone on its side and on a tablet, the lines ran over the whole width. They are 640 dp long at most now, in the middle.
 - "Previous" on the lock screen, on a headset and in a car goes back one sentence. It started the same sentence again.
 - With a paired computer, a sentence that you go to while the reading is paused comes from the computer at once. The phone waited for up to three seconds and then made it itself.
+- With a paired computer, a chapter that you prepare gets ready, also when it holds a sentence that is too long for the computer. The phone makes that one while it charges. It asked the computer for it every half minute, without end.
+- With a paired computer, a phone with little free memory, or whose own voice can't be loaded, reads on. Only a sentence that is too long for the computer is left out there. The whole reading stopped, or didn't begin.
+- When the paired computer goes away and there is too little memory for the phone's own voice, Lectrice says so. Android could close it.
 - A sentence that you start again after you changed the voice is read to its end. It could be cut off.
 - A voice sample ends when you leave the list, the screen or the app, and the book always goes on after it.
 - Adding a large PDF goes on when you swipe the app away. A notification says so, without the file's name, and another one if the PDF couldn't be added.
