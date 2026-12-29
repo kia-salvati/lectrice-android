@@ -61,6 +61,8 @@ class EngineHost(
     @Volatile private var loadedThreads: Int? = null
     /** The model the core still holds, also while [loadedModelId] is cleared to make the next [ensureLoaded] load again. */
     private var inMemory: ModelSpec? = null
+    /** A computer helps: [CoreEngine.reload] loads nothing, and the core loads the model when the phone has to speak itself, if there is [hasRoom]. */
+    @Volatile private var isLoadedLater = false
     /** [users] and [idleTimer] are guarded by `synchronized(this)`. */
     private var idleTimer: Job? = null
     private var users = 0
@@ -223,8 +225,8 @@ class EngineHost(
         if (loadedModelId == spec.info.id && loadedThreads == threads) return spec.info.engineId.also { unloadWhenIdle() }
         // The core lets the loaded engine go before it loads the new one. A refusal leaves the loaded one in place.
         val available = availableMemory()
-        Log.i(SCOPE, "memory before loading id=${spec.info.id} available=$available held=${inMemory?.info?.id}")
-        if (!EngineMemory.fits(available, spec, inMemory)) {
+        Log.i(SCOPE, "memory before loading id=${spec.info.id} available=$available held=${inMemory?.info?.id} later=$isLoadedLater")
+        if (!isLoadedLater && !EngineMemory.fits(available, spec, inMemory)) {
             Log.w(SCOPE, "not enough memory for the engine")
             if (inMemory == spec) return useInMemory(spec)
             voiceState.value = VoiceState.Failed(lowMemory = true)
@@ -325,8 +327,30 @@ class EngineHost(
      */
     suspend fun modelChosen() = mutex.withLock { onChangeLocked(isLoadedStill = isActiveLoaded()) }
 
-    /** Another computer helps: the engine is built anew by the next [ensureLoaded]. */
-    suspend fun modelChanged() = mutex.withLock { onChangeLocked(isLoadedStill = false) }
+    /** Another computer helps ([withComputer]), or none any more: the engine is built anew by the next [ensureLoaded]. */
+    suspend fun computerChanged(withComputer: Boolean) = mutex.withLock {
+        if (isLoadedLater) {
+            // Whether the core has loaded it isn't known here.
+            core.unload()
+            inMemory = null
+        }
+        isLoadedLater = withComputer
+        onChangeLocked(isLoadedStill = false)
+    }
+
+    /** Whether the core may load the phone's own voice now, while a computer helps. */
+    fun hasRoom(): Boolean {
+        val spec = loadedModel() ?: activeModel() ?: return true
+        val available = availableMemory()
+        return EngineMemory.fits(available, spec, loaded = null).also { if (!it) Log.w(SCOPE, "not enough memory for the phone's own voice available=$available") }
+    }
+
+    /** The computer is away, and the phone's own voice, loaded only now, doesn't load. The next [ensureLoaded] tries it again. */
+    fun ownVoiceFailed() {
+        if (!isLoadedLater) return
+        voiceState.value = VoiceState.Failed(lowMemory = !hasRoom())
+        loadedModelId = null
+    }
 
     /** [spec] was downloaded or imported, for the first time or anew. Another one that is in use stays loaded: a reader would hear the gap. */
     suspend fun modelInstalled(spec: ModelSpec) = mutex.withLock { onChangeLocked(isLoadedStill = spec != activeModel()) }

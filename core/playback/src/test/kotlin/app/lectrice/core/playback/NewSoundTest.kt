@@ -187,7 +187,7 @@ internal class NewSoundTest : PlayerTest() {
         speech.spoken.clear()
         val plays = recordPlays()
         repeat(2) { change ->
-            runBlocking { engine.modelChanged() }
+            runBlocking { engine.computerChanged(withComputer = true) }
             until("the engine") {
                 passTime(20)
                 speech.loads.size == 2 + change
@@ -205,7 +205,7 @@ internal class NewSoundTest : PlayerTest() {
     fun `what is chosen while the engine is built around the computer counts from the next sentence on`() {
         hearSentence10()
         val built = gate().also { speech.slowLoad = it }
-        runBlocking { engine.modelChanged() }
+        runBlocking { engine.computerChanged(withComputer = true) }
         choose(PauseStyle.Long)
         switchWord()
         until("the engine") { speech.loads.size == 2 }

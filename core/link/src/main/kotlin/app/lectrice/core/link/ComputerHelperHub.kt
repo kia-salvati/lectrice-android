@@ -43,6 +43,7 @@ import uniffi.lectrice_ffi.HelperConfig
 import uniffi.lectrice_ffi.HelperListener
 import uniffi.lectrice_ffi.HelperStateRecord
 import uniffi.lectrice_ffi.PairOutcome
+import uniffi.lectrice_ffi.VoiceMemory
 import uniffi.lectrice_ffi.helperLostReadAheadMinutes
 
 /**
@@ -100,7 +101,7 @@ class ComputerHelperHub(
     fun start() {
         wifi.start()
         scope.launch {
-            core.call("helper_set_platform") { it.helperSetPlatform(wifi, Listener()) }
+            core.call("helper_set_platform") { it.helperSetPlatform(wifi, Listener(), OwnVoiceMemory()) }
             mutex.withLock {
                 peers = withContext(Dispatchers.IO) { files.readPeers() }
                 configureLocked()
@@ -219,7 +220,7 @@ class ComputerHelperHub(
         val configured = core.call("helper_configure") { it.helperConfigure(config) }
         config?.privateKey?.fill(0)
         if (!configured) Log.w(SCOPE, "helper not configured")
-        engine.modelChanged()
+        engine.computerChanged(withComputer = config != null && configured)
         Log.i(SCOPE, "helper configured on=${config != null}")
         applyLocked()
     }
@@ -381,6 +382,10 @@ class ComputerHelperHub(
                 },
             )
         }
+    }
+
+    private inner class OwnVoiceMemory : VoiceMemory {
+        override fun hasRoom(): Boolean = engine.hasRoom()
     }
 
     companion object {

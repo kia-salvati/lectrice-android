@@ -26,7 +26,7 @@ use crate::composition::{
 };
 use crate::errors::{CoreErrorInfo, CoreResult};
 use crate::export_records::{AudioExportRecord, ExportEstimateRecord, ExportRequest, PauseReasonRecord, pause_reason};
-use crate::helper::{HelperConfig, HelperLink, HelperListener, HelperStateRecord, NetworkBinder, PairOutcome, lock};
+use crate::helper::{HelperConfig, HelperLink, HelperListener, HelperStateRecord, NetworkBinder, PairOutcome, VoiceMemory, lock};
 use crate::log_bridge::{self, LogSink};
 use crate::pdf_worker::PdfWorkerHost;
 use crate::records::{
@@ -61,6 +61,7 @@ impl Loaded {
 struct HelperSlot {
     binder: Option<Arc<dyn NetworkBinder>>,
     listener: Option<Arc<dyn HelperListener>>,
+    memory: Option<Arc<dyn VoiceMemory>>,
     link: Option<Arc<HelperLink>>,
 }
 
@@ -127,7 +128,10 @@ impl LectriceCore {
     /// phone makes itself, or `preload_engine`) and the services fill through the computer.
     pub fn reload_engine(&self, engine: EngineConfig) -> EngineStatus {
         let _reloading = lock(&self.reloading);
-        let link = lock(&self.helper).link.clone();
+        let (link, memory) = {
+            let slot = lock(&self.helper);
+            (slot.link.clone(), slot.memory.clone())
+        };
         {
             let mut loaded = self.write();
             if let (Some(link), Some((built_config, built_link))) = (&link, &loaded.built_for)
@@ -144,7 +148,7 @@ impl LectriceCore {
         }
 
         let (status, new_engine, deferred) = match &link {
-            Some(_) => match load_engine_deferred(&engine) {
+            Some(_) => match load_engine_deferred(&engine, memory) {
                 (status, Some((new_engine, deferred))) => (status, Some(new_engine), Some(deferred)),
                 (status, None) => (status, None, None),
             },
@@ -237,7 +241,11 @@ impl LectriceCore {
             clip_gap_ms: CLIP_GAP_MS,
             plan_ahead,
         };
-        spoken_audio(speech.speak_sentence.run(&self.context(), args)?)
+        let spoken = speech.speak_sentence.run(&self.context(), args).map_err(|error| {
+            let has_computer = speech.helper.as_ref().is_some_and(|helper| helper.makes_clips());
+            if has_computer { only_this_sentence(error) } else { error }
+        })?;
+        spoken_audio(spoken)
     }
 
     /// Drops the engine (idle for 5 minutes, or the system asked for memory); `reload_engine` brings it back.
@@ -453,11 +461,12 @@ impl LectriceCore {
 /// runs; the core owns the link, the fill and the rules.
 #[uniffi::export]
 impl LectriceCore {
-    /// The Wi-Fi socket binder and the state listener, once at start.
-    pub fn helper_set_platform(&self, binder: Arc<dyn NetworkBinder>, listener: Arc<dyn HelperListener>) {
+    /// The Wi-Fi socket binder, the state listener and the look at the memory, once at start.
+    pub fn helper_set_platform(&self, binder: Arc<dyn NetworkBinder>, listener: Arc<dyn HelperListener>, memory: Arc<dyn VoiceMemory>) {
         let mut slot = lock(&self.helper);
         slot.binder = Some(binder);
         slot.listener = Some(listener);
+        slot.memory = Some(memory);
     }
 
     /// Pairs with the computer at `address` ("ip:port") with the code its screen shows. Blocks up to 5 s.
@@ -620,6 +629,12 @@ pub fn core_version() -> String {
     lectrice_app::CORE_VERSION.to_string()
 }
 
+/// While a computer makes the speech, the phone's own voice is asked only for what the computer refuses, a very long sentence for instance. When that
+/// voice can't be loaded, nothing is wrong but this sentence: the next one comes from the computer again.
+fn only_this_sentence(error: AppError) -> AppError {
+    if error.is(ErrorName::SpeechEngineUnavailable) { AppError::new(ErrorName::SpeechSynthesisFailed).with_source(error) } else { error }
+}
+
 fn spoken_audio(spoken: SpokenSentence) -> CoreResult<SpokenAudio> {
     let SpokenSentence { bytes: wav, ready_ahead_ms, pause_ms, .. } = spoken;
     let audio = WavDecoder.decode(&wav)?;
@@ -636,9 +651,13 @@ fn failed(error: AppError) -> EngineStatus {
 impl LectriceCore {
     /// As after [`Self::reload_engine`], with a voice of the test.
     pub(crate) fn use_engine(&self, engine: Arc<dyn lectrice_domain::SpeechEngine>) {
+        self.use_engine_and_computer(engine, None);
+    }
+
+    pub(crate) fn use_engine_and_computer(&self, engine: Arc<dyn lectrice_domain::SpeechEngine>, computer: Option<Arc<dyn lectrice_domain::SpeechHelper>>) {
         let status = EngineStatus::Ready { engine_id: engine.id().to_string(), load_ms: 0 };
         let engine = LoadedEngine { engine, load_ms: 0 };
-        let services = assemble_services(&self.config, &self.storage, Some(&engine), None).unwrap();
+        let services = assemble_services(&self.config, &self.storage, Some(&engine), computer).unwrap();
         *self.write() = Loaded { status, engine: Some(engine), ..Loaded::without_engine(services) };
     }
 }

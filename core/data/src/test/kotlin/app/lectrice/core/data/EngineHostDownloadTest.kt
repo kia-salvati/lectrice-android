@@ -63,13 +63,13 @@ class EngineHostDownloadTest {
     fun `a paused download is still shown when the engine is made new or something asks for the voice`() = runTest {
         val host = host()
         report(38, downloading(paused = true))
-        host.modelChanged()
+        host.computerChanged(withComputer = false)
         assertEquals(shown(38, paused = true), host.state.value)
         assertEquals(null, host.ensureLoaded())
         assertEquals(shown(38, paused = true), host.state.value)
 
         progress.value = null
-        host.modelChanged()
+        host.computerChanged(withComputer = false)
         assertEquals(VoiceState.NotInstalled, host.state.value)
     }
 
@@ -109,7 +109,7 @@ class EngineHostDownloadTest {
         val before = host.voiceChanges.value
         models.dir(spec).mkdirs()
         models.markInstalled(spec)
-        host.modelChanged()
+        host.computerChanged(withComputer = false)
         assertTrue(host.canLoad())
         assertEquals(before + 1, host.voiceChanges.value)
     }

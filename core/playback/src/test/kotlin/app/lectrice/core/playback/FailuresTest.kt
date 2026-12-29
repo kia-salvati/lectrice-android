@@ -9,10 +9,12 @@ import app.lectrice.core.model.PlaybackNotice
 import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.SleepTimer
 import app.lectrice.core.model.SmallPlayerWords
+import app.lectrice.core.model.VoiceState
 import app.lectrice.core.model.VoiceStop
 import app.lectrice.core.model.Voices
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -224,6 +226,27 @@ internal class FailuresTest : PlayerTest() {
         assertStopped(21, VoiceStop.NoVoice)
         assertEquals(0, player.currentPosition)
     }
+
+    /** The phone's own voice is loaded only when the computer is away. */
+    @Test
+    fun `the computer is away and there is no memory for the phone's own voice - that is told, and Play tries again`() {
+        runBlocking { engine.computerChanged(withComputer = true) }
+        begin(20)
+        untilHeard(20)
+        speech.freeMemory = 100_000_000
+        fail(sentenceAhead(), "SpeechEngineUnavailable")
+        untilStopped()
+        assertEquals(VoiceStop.NoVoice to VoiceState.Failed(lowMemory = true), state.voiceStop to engine.state.value)
+
+        speech.freeMemory = null
+        val stoppedAt = checkNotNull(sentence)
+        controller.play()
+        untilHeard(stoppedAt)
+        assertEquals(null to VoiceState.Installed, state.voiceStop to engine.state.value)
+    }
+
+    /** One that the player hasn't asked for yet. */
+    private fun sentenceAhead() = asked.maxOf { it.first } + 3
 
     // ---- What begins anew, and when -----------------------------------------------------------------------------
 

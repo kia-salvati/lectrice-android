@@ -7,8 +7,8 @@ use std::time::Duration;
 use lectrice_domain::cleaning::CLEANER_VERSION;
 use lectrice_domain::document::{Block, BlockKind, Document, DocumentMeta, Sentence};
 use lectrice_domain::{
-    AppError, AppResult, Audio, Clock, DocumentId, DocumentWriter, ErrorName, SentenceId, SpeechEngine, SpeechRequest, Voice, VoiceGender, VoiceId,
-    VoiceLanguage,
+    AppError, AppResult, Audio, Clock, DocumentId, DocumentWriter, ErrorName, HelperEngine, HelperEvent, HelperEvents, HelperItem, HelperState, SentenceId,
+    SpeechEngine, SpeechHelper, SpeechRequest, Voice, VoiceGender, VoiceId, VoiceLanguage,
 };
 use lectrice_infra::{FsDocumentRepository, SystemClock};
 
@@ -105,6 +105,10 @@ pub(crate) fn save_book(folder: &Path, id: &str, title: &str) {
     FsDocumentRepository::new(&folder.join("data")).save(&document, b"%PDF-invented", &DocumentMeta::added(SystemClock.now())).unwrap();
 }
 
+fn clip() -> Audio {
+    Audio { samples: vec![0.25; (SAMPLE_RATE * CLIP_MS / 1_000) as usize], sample_rate: SAMPLE_RATE }
+}
+
 /// Every clip is as short as the others. It waits before the text it is told to, and can't say the one it is told not to.
 #[derive(Default)]
 pub(crate) struct InventedVoice {
@@ -157,8 +161,61 @@ impl SpeechEngine for InventedVoice {
             return Err(AppError::new(*error));
         }
         self.said.lock().unwrap().push(request.text);
-        Ok(Audio { samples: vec![0.25; (SAMPLE_RATE * CLIP_MS / 1_000) as usize], sample_rate: SAMPLE_RATE })
+        Ok(clip())
     }
+}
+
+/// Speaks at once, but for the text that is too long for it.
+pub(crate) struct InventedComputer {
+    refuses: &'static str,
+    events: Mutex<Option<Arc<dyn HelperEvents>>>,
+}
+
+impl InventedComputer {
+    pub(crate) fn that_refuses(text: &'static str) -> Arc<Self> {
+        Arc::new(Self { refuses: text, events: Mutex::default() })
+    }
+
+    /// On a thread of its own, as from the link.
+    fn tell(&self, events: Vec<HelperEvent>) {
+        if let Some(listener) = self.events.lock().unwrap().clone() {
+            std::thread::spawn(move || events.into_iter().for_each(|event| listener.on_event(event)));
+        }
+    }
+
+    pub(crate) fn go_away(&self) {
+        self.tell(vec![HelperEvent::State(HelperState::Lost)]);
+    }
+}
+
+impl SpeechHelper for InventedComputer {
+    fn state(&self) -> HelperState {
+        HelperState::Connected
+    }
+
+    fn open(&self, _engine: HelperEngine, events: Arc<dyn HelperEvents>) -> AppResult<()> {
+        *self.events.lock().unwrap() = Some(events);
+        self.tell(vec![HelperEvent::State(HelperState::Connected)]);
+        Ok(())
+    }
+
+    fn make(&self, items: Vec<HelperItem>) -> AppResult<()> {
+        let answer = |item: HelperItem| {
+            if item.text.starts_with(self.refuses) {
+                HelperEvent::ItemFailed { item_id: item.item_id, error: ErrorName::SpeechSynthesisFailed }
+            } else {
+                HelperEvent::Clip { item_id: item.item_id, audio: clip() }
+            }
+        };
+        self.tell(items.into_iter().map(answer).collect());
+        Ok(())
+    }
+
+    fn cancel_all(&self) -> AppResult<()> {
+        Ok(())
+    }
+
+    fn close(&self) {}
 }
 
 /// Its files only say what went in.

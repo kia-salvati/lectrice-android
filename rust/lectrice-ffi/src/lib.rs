@@ -36,7 +36,9 @@ pub use book::*;
 pub use corrections::*;
 pub use errors::{CoreError, CoreErrorInfo, CoreResult};
 pub use export_records::*;
-pub use helper::{HelperComputer, HelperConfig, HelperListener, HelperStateRecord, NetworkBinder, PairOutcome, helper_lost_read_ahead_minutes, helper_peer_id};
+pub use helper::{
+    HelperComputer, HelperConfig, HelperListener, HelperStateRecord, NetworkBinder, PairOutcome, VoiceMemory, helper_lost_read_ahead_minutes, helper_peer_id,
+};
 pub use log_bridge::{LogLevel, LogSink};
 pub use model_archive::unpack_model_archive;
 pub use pdf_worker::{PdfWorkerHost, PdfWorkerPipes, run_pdf_worker};

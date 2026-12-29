@@ -5,10 +5,10 @@ use std::sync::Arc;
 use lectrice_domain::{ErrorName, PauseKind, PauseStyle};
 use tempfile::TempDir;
 
-use crate::test_phone::{CLIP_MS, InventedEncoder, InventedVoice, VOICE, id, open, save_book, wait_until};
+use crate::test_phone::{CLIP_MS, InventedComputer, InventedEncoder, InventedVoice, VOICE, id, open, save_book, wait_until};
 use crate::{
-    AudioExportRecord, CancelSignal, CoreError, EngineStatus, ExportRequest, ExportStatusRecord, LectriceCore, PauseReasonRecord, PauseStyleRecord,
-    ReadAloudRecord, SpeakArgs, SpokenAudio,
+    AudioExportRecord, CancelSignal, CoreError, EngineStatus, ExportRequest, ExportStatusRecord, HelperStateRecord, LectriceCore, PauseReasonRecord,
+    PauseStyleRecord, ReadAloudRecord, SpeakArgs, SpokenAudio,
 };
 
 const STYLES: [PauseStyleRecord; 3] = [PauseStyleRecord::Short, PauseStyleRecord::Natural, PauseStyleRecord::Long];
@@ -183,4 +183,33 @@ fn an_audiobook_is_paused_and_cancelled_also_without_a_voice() {
 
     phone.core.start_export(whole_book).unwrap();
     phone.wait_for(ExportStatusRecord::Done);
+}
+
+/// Kotlin stops the reading when no voice works. That would be wrong while a computer speaks: only the sentence that it refuses is left out.
+#[test]
+fn a_phone_whose_own_voice_does_not_load_lacks_only_the_sentence_that_the_computer_refuses() {
+    let phone = phone();
+    let computer = InventedComputer::that_refuses("The ninth");
+    phone.voice.fail_at("", ErrorName::SpeechEngineUnavailable);
+    phone.core.use_engine_and_computer(phone.voice.clone(), Some(computer.clone()));
+    assert!(phone.core.helper_start());
+    wait_until("the computer", || phone.core.helper_status().state == HelperStateRecord::Connected);
+    let speak = |sentence_id| {
+        let args = SpeakArgs {
+            document_id: id("5e"),
+            sentence_id,
+            voice_id: VOICE.into(),
+            rate: 1.0,
+            read_aloud: TEXT_ONLY,
+            pauses: PauseStyleRecord::Short,
+            plan_ahead: false,
+        };
+        phone.core.speak_sentence(args).map(|spoken| spoken.duration_ms).map_err(|CoreError::Failed { name, .. }| name)
+    };
+
+    assert_eq!([speak(1), speak(2), speak(4)], [Ok(CLIP_MS), Err("SpeechSynthesisFailed".into()), Ok(CLIP_MS)]);
+
+    computer.go_away();
+    wait_until("the loss", || phone.core.helper_status().state == HelperStateRecord::Lost);
+    assert_eq!(speak(6), Err("SpeechEngineUnavailable".into()), "now nobody speaks");
 }

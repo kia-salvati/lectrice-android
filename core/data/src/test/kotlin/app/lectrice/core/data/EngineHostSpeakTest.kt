@@ -1,5 +1,6 @@
 package app.lectrice.core.data
 
+import app.lectrice.core.model.VoiceState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,8 +24,9 @@ class EngineHostSpeakTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val engine = FakeEngine()
     private val settings = ChosenModel()
+    private var freeMemory: Long? = null
     private val models by lazy { ModelStore(folder.root) }
-    private val host by lazy { EngineHost(engine, models, EngineFactory(models), settings, scope) { null } }
+    private val host by lazy { EngineHost(engine, models, EngineFactory(models), settings, scope) { freeMemory } }
 
     @After
     fun end() = scope.cancel()
@@ -130,7 +132,7 @@ class EngineHostSpeakTest {
             }
         }
         begun.await()
-        runBlocking { host.modelChanged() }
+        runBlocking { host.computerChanged(withComputer = true) }
         val next = List(2) { CompletableFuture.supplyAsync { host.speak(::modelInUse) } }
         Thread.sleep(100)
         assertEquals("the engine that speaks was taken away", listOf(ModelSpec.Fast), engine.loads)
@@ -185,6 +187,47 @@ class EngineHostSpeakTest {
             }
         }
         assertEquals(listOf(true, true), sentences.map { it.get(WAIT_S, TimeUnit.SECONDS) })
+    }
+
+    /** It speaks for the phone, which loads nothing. */
+    @Test
+    fun `with a computer that helps little memory is no reason not to read`() {
+        install(ModelSpec.Fast)
+        freeMemory = 100_000_000
+        assertEquals(null, host.speak(::modelInUse))
+        assertEquals(VoiceState.Failed(lowMemory = true), host.state.value)
+
+        runBlocking { host.computerChanged(withComputer = true) }
+        assertEquals(ModelSpec.Fast, host.speak(::modelInUse))
+        assertEquals(VoiceState.Installed, host.state.value)
+        assertFalse("the core may not load the phone's own voice", host.hasRoom())
+        freeMemory = 600_000_000
+        assertTrue(host.hasRoom())
+
+        freeMemory = 100_000_000
+        runBlocking { host.computerChanged(withComputer = false) }
+        assertEquals(null, host.speak(::modelInUse))
+    }
+
+    @Test
+    fun `the phone's own voice that the core couldn't load says why, and is tried again`() {
+        install(ModelSpec.Fast)
+        host.speak {}
+        host.ownVoiceFailed()
+        assertEquals("the core has loaded this one itself", VoiceState.Installed, host.state.value)
+
+        runBlocking { host.computerChanged(withComputer = true) }
+        freeMemory = 100_000_000
+        host.speak {}
+        host.ownVoiceFailed()
+        assertEquals(VoiceState.Failed(lowMemory = true), host.state.value)
+        assertTrue(host.canLoad())
+        assertEquals(ModelSpec.Fast, host.speak(::modelInUse))
+        assertEquals(VoiceState.Installed, host.state.value)
+
+        freeMemory = null
+        host.ownVoiceFailed()
+        assertEquals(VoiceState.Failed(lowMemory = false), host.state.value)
     }
 
     private companion object {

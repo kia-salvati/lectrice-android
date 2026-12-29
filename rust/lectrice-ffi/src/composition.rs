@@ -12,9 +12,9 @@ use lectrice_app::speech::ReadAheadSettings;
 use lectrice_domain::cleaning::RuleBasedCleaner;
 use lectrice_domain::{AppError, AppResult, ErrorName, PdfPageSource, SpeechEngine, SpeechHelper, Voice, VoiceId};
 use lectrice_infra::{
-    CachedLibrary, DeferredSpeechEngine, FsAudioCache, FsCorrectionStore, FsDocumentRepository, FsExportRecordStore, FsVoiceSampleCache, FsWaitingPlaces,
-    IsolatedPdfReader, KokoroSettings, KokoroSpeechEngine, PdfLimits, PdfReader, PdfiumTextSource, SentencexSplitter, Sha256ContentHasher, SonicTimeStretch,
-    SystemClock, WavDecoder, WavEncoder,
+    CachedLibrary, DeferredEngineInfo, DeferredSpeechEngine, FsAudioCache, FsCorrectionStore, FsDocumentRepository, FsExportRecordStore, FsVoiceSampleCache,
+    FsWaitingPlaces, IsolatedPdfReader, KokoroSettings, KokoroSpeechEngine, PdfLimits, PdfReader, PdfiumTextSource, SentencexSplitter, Sha256ContentHasher,
+    SonicTimeStretch, SystemClock, WavDecoder, WavEncoder,
 };
 use tracing::{info, warn};
 
@@ -25,6 +25,7 @@ use crate::errors::CoreErrorInfo;
 /// texts would need more memory than a phone has.
 const PHONE_PDF_LIMITS: PdfLimits = PdfLimits { max_chars: 6_000_000, max_texts: 200_000, ..PdfLimits::DEFAULT };
 use crate::exporter_slot::ExporterSlot;
+use crate::helper::VoiceMemory;
 use crate::pdf_worker::{PdfWorkerHost, ServiceWorkerLauncher};
 use crate::records::{CoreConfig, EngineConfig, EngineStatus};
 
@@ -103,13 +104,9 @@ pub fn load_engine(config: &EngineConfig) -> (EngineStatus, Option<LoadedEngine>
     }
     let settings = KokoroSettings { model_dir: PathBuf::from(model_dir), variant: (*variant).into(), num_threads: *num_threads, provider: provider.clone() };
     let started = Instant::now();
-    match KokoroSpeechEngine::load(&settings) {
+    match load_kokoro(&settings, engine_id.as_deref()) {
         Ok(engine) => {
             let load_ms = elapsed_ms(started);
-            let engine: Arc<dyn SpeechEngine> = match engine_id {
-                Some(id) => Arc::new(BundleSpeechEngine::new(Arc::new(engine), id.clone())),
-                None => Arc::new(engine),
-            };
             info!(target: TARGET, engine_id = engine.id(), num_threads, provider = provider.as_str(), load_ms, "speech engine loaded");
             let status = EngineStatus::Ready { engine_id: engine.id().to_string(), load_ms };
             (status, Some(LoadedEngine { engine, load_ms }))
@@ -121,19 +118,42 @@ pub fn load_engine(config: &EngineConfig) -> (EngineStatus, Option<LoadedEngine>
     }
 }
 
+fn load_kokoro(settings: &KokoroSettings, engine_id: Option<&str>) -> AppResult<Arc<dyn SpeechEngine>> {
+    let engine = Arc::new(KokoroSpeechEngine::load(settings)?);
+    Ok(match engine_id {
+        Some(id) => Arc::new(BundleSpeechEngine::new(engine, id.to_string())),
+        None => engine,
+    })
+}
+
 /// With the computer helper on (file 24): the engine knows its id, voices and sample rate without loading the model,
-/// and loads only when this phone has to speak itself (C46). `Missing` when the model folder isn't there.
-pub fn load_engine_deferred(config: &EngineConfig) -> (EngineStatus, Option<(LoadedEngine, Arc<DeferredSpeechEngine>)>) {
+/// and loads only when this phone has to speak itself (C46) and `memory` has room for it. `Missing` when the model folder isn't there.
+pub fn load_engine_deferred(config: &EngineConfig, memory: Option<Arc<dyn VoiceMemory>>) -> (EngineStatus, Option<(LoadedEngine, Arc<DeferredSpeechEngine>)>) {
     let EngineConfig::Kokoro { model_dir, variant, num_threads, provider, engine_id } = config;
     if !Path::new(model_dir).is_dir() {
         info!(target: TARGET, variant = ?variant, "model folder missing, no engine");
         return (EngineStatus::Missing, None);
     }
     let settings = KokoroSettings { model_dir: PathBuf::from(model_dir), variant: (*variant).into(), num_threads: *num_threads, provider: provider.clone() };
-    let deferred = Arc::new(KokoroSpeechEngine::deferred(settings, engine_id.clone()));
+    let known = KokoroSpeechEngine::deferred(settings.clone(), engine_id.clone());
+    let known = DeferredEngineInfo {
+        engine_id: known.id().to_string(),
+        revision: known.revision().to_string(),
+        sample_rate: known.sample_rate(),
+        voices: known.voices(),
+    };
+    let engine_id = engine_id.clone();
+    let deferred = Arc::new(DeferredSpeechEngine::new(known, move || load_if_room(memory.as_deref(), || load_kokoro(&settings, engine_id.as_deref()))));
     info!(target: TARGET, engine_id = deferred.id(), num_threads, "speech engine ready to load on first use");
     let status = EngineStatus::Ready { engine_id: deferred.id().to_string(), load_ms: 0 };
     (status, Some((LoadedEngine { engine: deferred.clone(), load_ms: 0 }, deferred)))
+}
+
+fn load_if_room<T>(memory: Option<&dyn VoiceMemory>, load: impl FnOnce() -> AppResult<T>) -> AppResult<T> {
+    if memory.is_none_or(VoiceMemory::has_room) {
+        return load();
+    }
+    Err(AppError::new(ErrorName::SpeechEngineUnavailable).with_detail("not enough memory for the phone's own voice"))
 }
 
 /// The engine's voices without loading it, so the voice menus work before a model is there.
@@ -251,5 +271,25 @@ impl SpeechEngine for BundleSpeechEngine {
 
     fn revision(&self) -> &str {
         self.inner.revision()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Room(bool);
+
+    impl VoiceMemory for Room {
+        fn has_room(&self) -> bool {
+            self.0
+        }
+    }
+
+    #[test]
+    fn a_voice_is_loaded_later_only_with_the_memory_for_it() {
+        assert!(load_if_room(Some(&Room(true)), || Ok(())).is_ok());
+        let refused = load_if_room(Some(&Room(false)), || -> AppResult<()> { panic!("Android would have ended the app") });
+        assert_eq!(refused.unwrap_err().primary(), ErrorName::SpeechEngineUnavailable);
     }
 }

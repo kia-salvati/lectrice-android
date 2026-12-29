@@ -278,6 +278,9 @@ internal class FakeSpeech(context: Context) : CoreEngine, SentenceSpeech {
     /** What was loaded or tried, in that order. */
     val loads = CopyOnWriteArrayList<ModelSpec>()
 
+    /** What Android says is free; null when unknown. */
+    @Volatile var freeMemory: Long? = null
+
     /** These models have only the default voice. */
     val oneVoiced: MutableSet<ModelSpec> = ConcurrentHashMap.newKeySet()
 
@@ -378,7 +381,7 @@ internal class FakeSpeech(context: Context) : CoreEngine, SentenceSpeech {
 }
 
 internal fun testEngine(scope: CoroutineScope, settings: SettingsStore, speech: FakeSpeech) =
-    EngineHost(speech, speech.models, EngineFactory(speech.models), settings, scope) { null }
+    EngineHost(speech, speech.models, EngineFactory(speech.models), settings, scope) { speech.freeMemory }
 
 /** The real player and controller, with nothing of the core: [settings] says which of the books of [audiobooks] play from them. */
 internal fun testController(

@@ -145,6 +145,7 @@ class GeneratedSpeech(private val speech: SentenceSpeech, private val engine: En
                 }
             }
         } catch (error: LectriceError) {
+            if (error.name == ErrorName.SpeechEngineUnavailable) engine.ownVoiceFailed()
             throw SpeechIOException(documentId, error)
         } ?: throw SpeechIOException(documentId, LectriceError(if (engine.activeModel() == null) ErrorName.ModelMissing else ErrorName.SpeechEngineUnavailable))
         params.onClip(documentId, spoken.readyAheadMs.toLong())
