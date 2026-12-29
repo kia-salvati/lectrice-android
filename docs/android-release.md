@@ -15,7 +15,8 @@ signs the APK there. The workflow runs on every version tag, and by hand under A
 does no harm.
 
 ## Signing, step by step
-1. Check out the commit of the version, the one on GitHub's `main`, with no changed files and without a `.cargo/config.toml`.
+1. Check out the commit of the version, the one on GitHub's `main`, with no changed files and without a `.cargo/config.toml`. In a normal clone: in a second
+   worktree the Android plugin doesn't find the commit, the APK doesn't name it, and the comparison fails.
 2. Build the same APK here: `./gradlew :app:assembleRelease -Plectrice.unsignedRelease=true`. It is `app/build/outputs/apk/release/app-release-unsigned.apk`.
 3. Wait until the workflow is green for this commit, and take its run id: `gh run list --workflow android-release.yml`.
 4. `scripts/sign-release.sh <run id> <new folder> app/build/outputs/apk/release/app-release-unsigned.apk`
