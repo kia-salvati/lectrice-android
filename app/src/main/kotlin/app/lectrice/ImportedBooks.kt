@@ -43,6 +43,7 @@ class ImportedBooks(
 
     init {
         scope.launch { imports.results.collect(::onEnded) }
+        scope.launch { removal.pending.collect { books -> books.forEach { onRemoved(it.documentId) } } }
     }
 
     private suspend fun onEnded(outcome: ImportOutcome) {
@@ -66,6 +67,12 @@ class ImportedBooks(
         readAgain(documentId)
         unseen += book
         window?.let(::tellIn)
+    }
+
+    /** What is said of it would lead to a book that isn't there. */
+    private fun onRemoved(documentId: String) {
+        unseen.removeAll { it.result.summary.id == documentId }
+        messages.bookIsGone(documentId)
     }
 
     /** Adding a PDF again can repair its book or clean it anew. In a job of its own: a reader that is left meanwhile ends only that. */

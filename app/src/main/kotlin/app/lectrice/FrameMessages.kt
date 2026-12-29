@@ -60,11 +60,7 @@ internal fun BoxScope.FrameMessages(messages: MessageCenter, message: State<AppM
             message.value,
             onAction = { pressed ->
                 messages.press(pressed)
-                when (pressed) {
-                    is AppMessage.Added -> navigator.showBook(pressed.documentId, ReaderWish.Look)
-                    is AppMessage.AlreadyThere -> navigator.showBook(pressed.documentId, ReaderWish.Look)
-                    else -> Unit
-                }
+                if (pressed is AppMessage.OneImport) navigator.showBook(pressed.documentId, ReaderWish.Look)
             },
             onHold = messages::hold,
         )

@@ -184,6 +184,33 @@ class ImportedBooksTest {
 
     // ===== while nobody sees the app =====
 
+    private fun remove(book: String) = then { MainScope().launch { app.removal.remove(book, "An Invented Book", deleteExports = false) } }
+
+    /** Its button would lead to a book that isn't there. */
+    @Test
+    fun `what was told of a book goes with it when it is removed`() {
+        open(plays)
+        for (wasThere in listOf(false, true)) {
+            val book = add(fromAnotherApp = false, wasThere)
+            remove("another")
+            assertEquals(if (wasThere) AppMessage.AlreadyThere(book) else added(book), app.messages.seen.value)
+            remove(book)
+            assertEquals(null, app.messages.seen.value)
+        }
+        assertEquals(Screen.Library, navigator.top)
+    }
+
+    /** In Android's own settings, where the app's storage has a window of its own. */
+    @Test
+    fun `a book that was removed before anybody was told of it is told of no more`() {
+        val window = open()
+        window.leave()
+        val book = add(fromAnotherApp = true)
+        remove(book)
+        window.comeBack()
+        assertEquals(Screen.Library to null, navigator.top to told())
+    }
+
     private fun TestWindow.leave() = then { activity.pause().stop() }
 
     private fun TestWindow.comeBack() = then { activity.restart().start().resume() }

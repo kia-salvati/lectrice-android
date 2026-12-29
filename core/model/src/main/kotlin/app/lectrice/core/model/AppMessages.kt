@@ -8,9 +8,14 @@ sealed interface AppMessage {
     /** PDFs that were added and don't open by themselves. */
     sealed interface Import : AppMessage
 
-    data class Added(val documentId: String, val fileName: String) : Import
+    /** Its button opens the book. */
+    sealed interface OneImport : Import {
+        val documentId: String
+    }
 
-    data class AlreadyThere(val documentId: String) : Import
+    data class Added(override val documentId: String, val fileName: String) : OneImport
+
+    data class AlreadyThere(override val documentId: String) : OneImport
 
     data class SeveralAdded(val count: Int) : Import
 
@@ -109,6 +114,9 @@ class AppMessages(private val elapsedMs: () -> Long) {
 
     /** The book that waited is heard again, or it is gone. */
     fun nobodyWaits() = change { pending -= MessageKind.Waits }
+
+    /** The book was removed, so there is nothing to open any more. */
+    fun bookIsGone(documentId: String) = change { if ((pending[MessageKind.Import]?.message as? AppMessage.OneImport)?.documentId == documentId) pending -= MessageKind.Import }
 
     /** Places are saved again. However late it is told, it has to be true. */
     fun placeIsSaved() = change { pending -= MessageKind.PlaceNotSaved }

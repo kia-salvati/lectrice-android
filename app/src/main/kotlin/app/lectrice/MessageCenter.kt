@@ -59,6 +59,9 @@ class MessageCenter(
         scope.launch { change { post(message) } }
     }
 
+    /** Nothing more is said of a book that was removed. The player itself forgets one that waits. */
+    fun bookIsGone(documentId: String) = change { bookIsGone(documentId) }
+
     /** The button of [message]. A second press on it does nothing. What "Open" opens is the window's part. */
     fun press(message: AppMessage) {
         if (seen.value != message) return
