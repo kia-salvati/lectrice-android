@@ -63,6 +63,7 @@ Uses the core 0.6.0.
 - "Read footnotes aloud" and "Read code & tables aloud" in Settings also count for the book you are listening to, from the next sentence on. They did nothing there until you opened the book again.
 - The sleep timer is off once it has stopped the reading. If you jumped to another place in that very moment, it could stay on.
 - On Android 10 to 13, Lectrice no longer closes by itself when you press Play in its media card some time after a pause and there is nothing to play, such as when the audiobook file was deleted.
+- When you begin to listen with a headset while the app is closed, the media card stays after a pause. It went away after about two minutes.
 - When you swipe the app away some minutes after a pause, its media card goes, too. It stayed in the notifications. A headset's Play key still goes on at your place.
 - "Previous" on the lock screen, on a headset and in a car goes back one sentence. It started the same sentence again.
 - After the app was closed, Play on a book that was read to its end starts it again. It read only the last sentence.

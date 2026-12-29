@@ -571,7 +571,7 @@ class Media3PlaybackController(
             player.playWhenReady = false
             return
         }
-        startService()
+        holdService()
         // Told again, the player asks Android for the sound again. During a call the answer is "later", which it takes for a yes.
         if (!player.playWhenReady) player.playWhenReady = true
         publish()
@@ -583,7 +583,7 @@ class Media3PlaybackController(
      */
     internal fun prepareToPlay(): Boolean {
         failures.forget()
-        return getReady()
+        return getReady().also { if (it) holdService() }
     }
 
     private fun getReady(): Boolean {
@@ -1227,8 +1227,11 @@ class Media3PlaybackController(
         engine.release()
     }
 
-    /** Binds a MediaController so Media3 starts the session service and promotes it to the foreground while playing. */
-    private fun startService() {
+    /**
+     * Binds a MediaController, so that the session's service is there while a book is heard: Media3 brings it to the foreground while it plays, and minutes
+     * after a pause, when Android has taken its start away, this alone keeps it and its card. Being bound needs no permission from the background.
+     */
+    private fun holdService() {
         if (controllerFuture != null) return
         controllerFuture = MediaController.Builder(context, SessionToken(context, ComponentName(context, serviceClass))).buildAsync()
     }

@@ -342,14 +342,27 @@ internal class ClosedAppTest : PlayerTest(hasService = true) {
     }
 
     /** Paused in the card, and then so long in the background that Android has taken the service's start away. The card stands there for the next Play. */
-    private fun pausedForMinutes() {
-        beginToListen()
+    private fun pausedForMinutes(begin: () -> Unit = ::beginToListen) {
+        begin()
         closeApp()
         phone.pressInCard("Pause")
         pass(PAUSE_IS_LONG_MS + 5_000)
         phone.becomeIdle()
         pass(PAUSE_IS_LONG_MS)
         assertTrue("Play in the card brings the reading back", phone.isThere && phone.card != null && !phone.isInForeground)
+    }
+
+    /** The app had been closed: nobody but the headset's Play has asked for the service. */
+    @Test
+    fun `the card also stays when a headset alone has begun the reading`() = pausedForMinutes {
+        beginToListen()
+        closeApp()
+        phone.pressInCard("Pause")
+        phone.swipeCard()
+        pass(3_000)
+        assertServiceEnded()
+        playUntilHeard { phone.pressKey(KeyEvent.KEYCODE_MEDIA_PLAY) }
+        pass(1_000)
     }
 
     /** Android tells nobody of the swipe any more, and ends the process. */
