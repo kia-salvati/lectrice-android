@@ -37,6 +37,7 @@ interface PlaybackHost {
 @UnstableApi
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
+    private val card by lazy { MediaCard(this) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val handler = Handler(Looper.getMainLooper())
     private var promisePending = false
@@ -45,6 +46,8 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        controller.isServiceThere = true
+        setMediaNotificationProvider(card)
         val launch = packageManager.getLaunchIntentForPackage(packageName)?.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val builder = MediaSession.Builder(this, SentencePlayer(controller.player, controller::prepareToPlay, controller::onPausePressed, controller::previous, ::endListening)).setCallback(callback)
         if (launch != null) builder.setSessionActivity(PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
@@ -97,6 +100,9 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    override fun onUpdateNotificationAsync(session: MediaSession, startInForegroundRequired: Boolean): ListenableFuture<Void?> =
+        card.keepWithService(startInForegroundRequired) { super.onUpdateNotificationAsync(session, startInForegroundRequired) }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     /**
@@ -129,8 +135,20 @@ class PlaybackService : MediaSessionService() {
         if (!inForeground()) keepForegroundPromise()
     }
 
-    /** Enters the foreground and leaves it at once; the notification is gone before Android would show it. */
+    /**
+     * Enters the foreground and leaves it at once, with the card if there is one: another notification would take its place. Else with one that is
+     * gone before Android would show it.
+     */
     private fun keepForegroundPromise() {
+        try {
+            if (!card.tieAgain()) showForAMoment()
+        } catch (error: IllegalStateException) {
+            // Android 12+ refuses a foreground start from the background; asking still counts as the answer.
+            Log.w(SCOPE, "foreground start refused: ${error.javaClass.simpleName}")
+        }
+    }
+
+    private fun showForAMoment() {
         val channel = NotificationChannel(
             DefaultMediaNotificationProvider.DEFAULT_CHANNEL_ID,
             getString(DefaultMediaNotificationProvider.DEFAULT_CHANNEL_NAME_RESOURCE_ID),
@@ -138,19 +156,13 @@ class PlaybackService : MediaSessionService() {
         )
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         val notification = Notification.Builder(this, channel.id).setSmallIcon(androidx.media3.session.R.drawable.media3_notification_small_icon).build()
-        try {
-            startForeground(PROMISE_NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-        } catch (error: IllegalStateException) {
-            // Android 12+ refuses a foreground start from the background; asking still counts as the answer.
-            Log.w(SCOPE, "foreground start refused: ${error.javaClass.simpleName}")
-        }
+        startForeground(PROMISE_NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
     /** While a book is read (also during a call) it goes on without the app's window. Otherwise everything ends, not only after Media3's 10 minutes. */
     override fun onTaskRemoved(rootIntent: Intent?) {
-        val player = session?.player
-        if (player != null && player.playWhenReady && player.mediaItemCount > 0) return
+        if (controller.isGoingOn()) return
         pauseAllPlayersAndStopSelf()
         controller.onSwipedAway()
     }
@@ -166,6 +178,7 @@ class PlaybackService : MediaSessionService() {
         keepPendingPromise()
         session?.release()
         session = null
+        controller.isServiceThere = false
         scope.cancel()
         super.onDestroy()
     }

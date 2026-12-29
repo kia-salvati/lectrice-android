@@ -138,6 +138,9 @@ class WorkCenter(
     /** The library shows what went wrong: the notification has nothing left to say. */
     fun onImportFailureShown() = importFailure.withdraw()
 
+    /** The work goes on. The reading's own service may not hear of it: minutes after a pause it doesn't count as started any more. */
+    fun onSwipedAway() = playback.swipedAway()
+
     fun onAppInFront(isInFront: Boolean) {
         isAppInFront = isInFront
     }

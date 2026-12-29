@@ -191,6 +191,9 @@ interface PlaybackController {
     /** The app's window is gone for good. A book that is still on its way doesn't come any more, unless somebody listens. */
     fun closed()
 
+    /** The app was swiped out of the list of open apps. A book that is read, also during a call, goes on; everything else about the reading ends. */
+    fun swipedAway()
+
     /**
      * After the app's process was ended: the book that was played last is the heard one again, paused at its place. A book that is there or on its
      * way goes first. False: no book is heard.

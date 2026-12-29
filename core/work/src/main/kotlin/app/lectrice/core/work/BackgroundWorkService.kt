@@ -219,6 +219,8 @@ class BackgroundWorkService : Service() {
         stopSelf()
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) = host.workCenter.onSwipedAway()
+
     override fun onDestroy() {
         releaseEngine()
         scope.cancel()

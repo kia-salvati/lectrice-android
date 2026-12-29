@@ -129,6 +129,7 @@ internal class FakePlayback(private val settings: FakeSettings = FakeSettings())
     override fun goBackToWaiting() = Unit
     override fun forgetWaiting() = Unit
     override fun closed() = Unit
+    override fun swipedAway() = Unit
     override suspend fun bringBack() = false
     override suspend fun stopFor(documentId: String) = Unit
     override suspend fun readAgain(documentId: String) = Unit

@@ -138,6 +138,9 @@ class Media3PlaybackController(
     private val failures = FailuresSoFar()
     private var reading = Reading.Stopped
     private var isAppInFront = false
+
+    /** [PlaybackService], without which there is no card. Main thread. */
+    internal var isServiceThere = false
     private var engineHeld = false
     /** The book is set to its audiobook but the file can't be read (file 23 §3.7): nothing plays until it's found. */
     private var audiobookMissing = false
@@ -264,11 +267,17 @@ class Media3PlaybackController(
     /** The app came to the screen or left it. Main thread. */
     fun onAppInFront(isInFront: Boolean) {
         isAppInFront = isInFront
+        if (isInFront && !isServiceThere) MediaCard.clearOld(context)
         tellEngine()
         readAhead.onAppInFront(isInFront)
     }
 
     override fun closed() = onMain { if (!mutable.value.isPlaying) withdraw() }
+
+    override fun swipedAway() = onMain { if (!isGoingOn()) onSwipedAway() }
+
+    /** Main thread. */
+    internal fun isGoingOn(): Boolean = player.playWhenReady && player.mediaItemCount > 0
 
     override suspend fun bringBack(): Boolean = withContext(Dispatchers.Main.immediate) {
         awaitOpening()

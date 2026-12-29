@@ -62,6 +62,7 @@ Uses the core 0.6.0.
 - With a paired computer, a sentence that you go to while the reading is paused comes from the computer at once. The phone waited for up to three seconds and then made it itself.
 - "Read footnotes aloud" and "Read code & tables aloud" in Settings also count for the book you are listening to, from the next sentence on. They did nothing there until you opened the book again.
 - The sleep timer is off once it has stopped the reading. If you jumped to another place in that very moment, it could stay on.
+- When you swipe the app away some minutes after a pause, its media card goes, too. It stayed in the notifications. A headset's Play key still goes on at your place.
 - "Previous" on the lock screen, on a headset and in a car goes back one sentence. It started the same sentence again.
 - After the app was closed, Play on a book that was read to its end starts it again. It read only the last sentence.
 - A book with a few sentences left no longer counts as finished. And at its end a book stands at 100 percent, also when lines come after it that aren't read, such as code or a caption.

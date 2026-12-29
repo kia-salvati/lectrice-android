@@ -95,6 +95,7 @@ class ImportWorkTest {
         assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC, controller.get().foregroundServiceType)
 
         controller.get().onTaskRemoved(Intent())
+        assertEquals("the player hears of the swipe, too", 1, Silence.swipes)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30))
         assertFalse(service.isStoppedBySelf)
 
@@ -207,6 +208,10 @@ class ImportWorkTest {
 
     private object Silence : PlaybackController by notUsed() {
         override val state = MutableStateFlow(PlaybackState())
+        var swipes = 0
+        override fun swipedAway() {
+            swipes++
+        }
     }
 
     private companion object {

@@ -1,8 +1,12 @@
 package app.lectrice.core.playback
 
+import android.app.Notification
+import android.app.NotificationManager
 import android.app.Service
+import android.os.Build
 import android.view.KeyEvent
 import androidx.media3.common.Player
+import androidx.media3.session.DefaultMediaNotificationProvider
 import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
@@ -21,13 +25,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * The reading is stopped and the app closed: nobody waits for speech any more. With the session's real service and its card, and a voice that takes its
  * time.
  */
-@Config(application = HostApplication::class)
+@Config(application = HostApplication::class, shadows = [ServiceOfAndroid::class])
 internal class ClosedAppTest : PlayerTest(hasService = true) {
     private val phone by lazy { ServiceOnPhone(context as HostApplication, controller) }
 
@@ -334,6 +339,100 @@ internal class ClosedAppTest : PlayerTest(hasService = true) {
         playUntilHeard { phone.pressInCard("Play") }
         assertTrue("$sentence after $at", checkNotNull(sentence) - checkNotNull(at) in 0..1)
         assertEquals("loaded once more", 2, speech.loads.size)
+    }
+
+    /** Paused in the card, and then so long in the background that Android has taken the service's start away. The card stands there for the next Play. */
+    private fun pausedForMinutes() {
+        beginToListen()
+        closeApp()
+        phone.pressInCard("Pause")
+        pass(PAUSE_IS_LONG_MS + 5_000)
+        phone.becomeIdle()
+        pass(PAUSE_IS_LONG_MS)
+        assertTrue("Play in the card brings the reading back", phone.isThere && phone.card != null && !phone.isInForeground)
+    }
+
+    /** Android tells nobody of the swipe any more, and ends the process. */
+    @Test
+    fun `out of the open apps minutes after the pause, no card is left behind`() {
+        pausedForMinutes()
+        phone.swipeApp()
+        assertNull(phone.card)
+    }
+
+    /** Media3 takes the card away from the service there even when that isn't in the foreground any more. */
+    @Test
+    fun `nor on Android 11`() {
+        val sdk = Build.VERSION.SDK_INT
+        ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", Build.VERSION_CODES.R)
+        try {
+            pausedForMinutes()
+            controller.jumpTo(FIRST + 20)
+            pass(1_000)
+            assertTrue("the card says where it stands now", phone.card != null)
+            phone.swipeApp()
+            assertNull(phone.card)
+        } finally {
+            ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", sdk)
+        }
+    }
+
+    @Test
+    fun `nor after Play in the card and another pause`() {
+        pausedForMinutes()
+        playUntilHeard { phone.pressInCard("Play") }
+        phone.pressInCard("Pause")
+        pass(PAUSE_IS_LONG_MS + 5_000)
+        phone.becomeIdle()
+        assertTrue(phone.card != null)
+        phone.endProcess()
+        assertNull(phone.card)
+    }
+
+    /** A key that begins nothing: the app has promised Android a notification for it. */
+    @Test
+    fun `a headset's key minutes after the pause leaves the card where it is`() {
+        pausedForMinutes()
+        phone.pressKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+        pass(5_000)
+        assertTrue("the card", phone.card != null)
+        assertFalse(state.isPlaying)
+        phone.endProcess()
+        assertNull(phone.card)
+    }
+
+    /** The process lives on for the export, and its service hears of the swipe. */
+    @Test
+    fun `out of the open apps minutes after the pause beside an export, the reading ends, too`() {
+        pausedForMinutes()
+        phone.swipeApp(hasOtherWork = true)
+        controller.swipedAway()
+        pass(1_000)
+        assertServiceEnded()
+        assertFalse("the small player", state.wasPlayed)
+    }
+
+    @Test
+    fun `beside an export a book that is read goes on`() {
+        beginToListen()
+        closeApp()
+        controller.swipedAway()
+        pass(3_000)
+        assertTrue(state.isPlaying && phone.isInForeground)
+    }
+
+    @Test
+    fun `a card of an earlier run goes when the app is opened, and one of this run stays`() {
+        val cards = context.getSystemService(NotificationManager::class.java)
+        cards.notify(DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID, Notification.Builder(context, "any").setSmallIcon(android.R.drawable.ic_media_play).build())
+        controller.onAppInFront(false)
+        assertTrue("only its Play brings the book back", phone.card != null)
+        controller.onAppInFront(true)
+        assertNull(phone.card)
+
+        pausedForMinutes()
+        controller.onAppInFront(true)
+        assertTrue(phone.card != null)
     }
 
     @Test
