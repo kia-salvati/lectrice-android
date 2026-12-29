@@ -24,7 +24,7 @@ class PrepareCenterTest {
     private suspend fun run(center: PrepareCenter): Int {
         repeat(HOURS) { second ->
             if (!center.hasWork()) return second
-            center.tick(nowMs)
+            center.tick(nowMs, PrepareVoice.Own)
             nowMs += 1_000
         }
         return HOURS
@@ -54,7 +54,7 @@ class PrepareCenterTest {
         assertTrue(center.hasWork())
         voice = false
         jobs.engine = false
-        center.tick(nowMs)
+        center.tick(nowMs, PrepareVoice.Own)
 
         assertEquals(0, run(center))
         assertEquals(PrepareState.WaitingForVoice, center.states.value["book"])
@@ -65,7 +65,7 @@ class PrepareCenterTest {
     fun `an engine that is being built is waited for`() = runTest {
         jobs.engine = false
         val center = center(request)
-        repeat(10) { center.tick(nowMs) }
+        repeat(10) { center.tick(nowMs, PrepareVoice.Own) }
         assertEquals(PrepareState.Running(0), center.states.value["book"])
 
         jobs.engine = true
@@ -150,7 +150,7 @@ class PrepareCenterTest {
         val anHour = 60 * 60
         repeat(anHour) {
             assertTrue(center.hasWork())
-            center.tick(nowMs)
+            center.tick(nowMs, PrepareVoice.Own)
             nowMs += 1_000
         }
         assertTrue("asked ${jobs.starts} times", jobs.starts in 60..121)
@@ -165,7 +165,7 @@ class PrepareCenterTest {
 
         center.prepare(request)
         assertTrue(center.needsHelper())
-        center.tick(nowMs)
+        center.tick(nowMs, PrepareVoice.Own)
         assertTrue(center.needsHelper())
         run(center)
 
@@ -178,10 +178,10 @@ class PrepareCenterTest {
     fun `a range that ended with the listener's plan is asked for again at once`() = runTest {
         charging = false
         val center = center(request).apply { helperConnected = { true } }
-        repeat(3) { center.tick(nowMs) }
+        repeat(3) { center.tick(nowMs, PrepareVoice.Own) }
         jobs.stop("book")
 
-        center.tick(nowMs)
+        center.tick(nowMs, PrepareVoice.Own)
 
         assertEquals(2, jobs.starts)
         run(center)

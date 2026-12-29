@@ -102,12 +102,11 @@ class BackgroundWorkService : Service() {
             ranBefore.filter(exportsThisRun::add).forEach { notifications.cancel(it, RESULT_NOTIFICATION_ID) }
             tellEnded(exports.filter { it.status == ExportStatus.Done || it.status == ExportStatus.Failed })
             if (center.isDownloading) downloadedThisRun = true
-            // The engine first: the core starts a prepare job only on a loaded engine (B7: SpeechEngineUnavailable).
             if (center.prepare.hasWork()) {
                 holdEngine()
-                if (host.engineHost.loadedModel() == null) host.engineHost.ensureLoadedForExport()
+                loadToPrepare(running)
             }
-            center.prepare.tick(System.currentTimeMillis())
+            center.prepare.tick(System.currentTimeMillis(), voiceToPrepare(running))
             if (running.isNotEmpty()) {
                 holdEngine()
                 val cause = center.systemPauseCause()
@@ -142,6 +141,24 @@ class BackgroundWorkService : Service() {
         Log.i(SCOPE, "exports continued after an engine rebuild count=${ids.size}")
         ids.forEach { id -> suspendRunCatching { center.goOn(id) } }
         return true
+    }
+
+    /**
+     * A chapter is prepared with the listener's own model: he would hear nothing of what another one makes. While nobody listens the exports go first,
+     * all of them, so that the models don't take turns.
+     */
+    private suspend fun loadToPrepare(exports: List<AudioExport>) {
+        if (voiceToPrepare(exports) == PrepareVoice.Own || exports.any { it.status == ExportStatus.Running }) return
+        if (exports.isEmpty() || !listenerGone()) host.engineHost.ensureLoadedForExport()
+    }
+
+    private fun voiceToPrepare(exports: List<AudioExport>): PrepareVoice {
+        val loaded = host.engineHost.loadedModel()
+        return when {
+            loaded != null && loaded == host.engineHost.activeModel() -> PrepareVoice.Own
+            exports.isNotEmpty() -> PrepareVoice.AfterExports
+            else -> PrepareVoice.Missing
+        }
     }
 
     /**

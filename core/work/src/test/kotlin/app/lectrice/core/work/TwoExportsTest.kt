@@ -30,6 +30,8 @@ import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.PlaybackState
 import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.PrepareRequest
+import app.lectrice.core.model.PrepareState
+import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.SystemPauseCause
 import app.lectrice.core.model.WhyPaused
@@ -289,6 +291,103 @@ class TwoExportsTest {
         assertEquals("only one of them is heard", 1, told.count { it.groupAlertBehavior == Notification.GROUP_ALERT_ALL })
     }
 
+    // ---- A chapter that is prepared beside them ------------------------------------------------------------------
+
+    private fun prepare(book: String = "book") = app.workCenter.prepare.prepare(PrepareRequest(book, "af_heart", ReadAloud(), 0, LikeTheCore.CHAPTER - 1, "Ch. 1", System.currentTimeMillis()))
+
+    private fun prepared(book: String = "book") = app.workCenter.prepare.states.value[book]
+
+    @Test
+    fun `a chapter is prepared with the listener's own model, after an export with another one`() {
+        core.isSlow = true
+        core.start("1", Full)
+        val service = service()
+        until("progress") { export("1").sentencesDone > 0 }
+        prepare()
+        letTimePass()
+        assertEquals(PrepareState.WaitingForExport, prepared())
+        assertEquals(ExportStatus.Running, export("1").status)
+        core.isSlow = false
+        service.untilItEnds()
+
+        assertEquals(PrepareState.Ready("Ch. 1"), prepared())
+        assertEquals("with no other voice", setOf(Fast.info.engineId), core.preparedWith.toSet())
+        assertEquals("the export isn't pushed aside", listOf("1"), core.begun)
+        assertEquals("each model once, after the one for the start", listOf(Fast, Full, Fast), core.loads)
+    }
+
+    /** What is made of the chapter stays made. */
+    @Test
+    fun `an export that is started meanwhile goes first, and the chapter is finished after it`() {
+        prepare()
+        val service = service()
+        until("a part of the chapter") { core.preparedWith.size > 2 }
+        core.start("1", Full)
+        core.start("2", Small)
+        service.untilItEnds()
+        assertEquals(PrepareState.Ready("Ch. 1") to listOf("1", "2"), prepared() to core.finished)
+        assertEquals(List(LikeTheCore.CHAPTER) { Fast.info.engineId }, core.preparedWith.toList())
+        assertEquals(listOf(Fast, Full, Small, Fast), core.loads)
+    }
+
+    @Test
+    fun `beside an export with the same model a chapter is prepared at once`() {
+        core.isSlow = true
+        core.start("1", Fast)
+        prepare()
+        val service = service()
+        until("the chapter") { prepared() is PrepareState.Ready }
+        assertEquals(ExportStatus.Running, export("1").status)
+        core.isSlow = false
+        service.untilItEnds()
+        assertEquals(listOf(Fast), core.loads)
+    }
+
+    /** He hears an audiobook file, for instance: nobody else asks for the model that he has just chosen. */
+    @Test
+    fun `while somebody listens a chapter is prepared, and the export with another model waits`() {
+        app.player.value = PlaybackState(status = PlaybackStatus.Playing)
+        core.start("1", Small)
+        app.settings.choose(Full)
+        runBlocking { app.engineHost.modelChosen() }
+        prepare()
+        service()
+        until("the chapter") { prepared() is PrepareState.Ready }
+        assertEquals(setOf(Full.info.engineId), core.preparedWith.toSet())
+        assertEquals(ExportStatus.Queued to listOf(Fast, Full), export("1").status to core.loads)
+    }
+
+    @Test
+    fun `an export that is being made isn't pushed aside for a chapter, also when somebody begins to listen to a file`() {
+        core.isSlow = true
+        core.start("1", Full)
+        val service = service()
+        until("progress") { export("1").sentencesDone > 0 }
+        app.player.value = PlaybackState(status = PlaybackStatus.Playing)
+        prepare()
+        letTimePass()
+        assertEquals(PrepareState.WaitingForExport to listOf(Fast, Full), prepared() to core.loads)
+        core.isSlow = false
+        service.untilItEnds()
+        assertEquals(listOf("1") to PrepareState.Ready("Ch. 1"), core.begun to prepared())
+    }
+
+    @Test
+    fun `waiting for an export costs a chapter none of its tries, and its own model that can't be loaded all of them`() {
+        core.isSlow = true
+        core.start("1", Full)
+        val service = service()
+        prepare()
+        until("many looks") { export("1").sentencesDone > 2 * Tries.MAX }
+        assertEquals(PrepareState.WaitingForExport, prepared())
+        app.freeMemory = 1
+        core.isSlow = false
+        service.untilItEnds()
+        assertEquals(listOf("1"), core.finished)
+        assertEquals("not with the model that is still loaded", emptyList<String>(), core.preparedWith.toList())
+        assertEquals(PrepareState.Stopped, prepared())
+    }
+
     /** Some looks of the service. */
     private fun letTimePass() = repeat(60) {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
@@ -316,7 +415,7 @@ class TwoExportsTest {
             ModelSpec.entries.forEach(::install)
             settings.choose(Fast)
             engineHost = EngineHost(core, models, EngineFactory(models), settings, scope) { freeMemory }
-            val prepare = PrepareCenter(NoRequests, notUsed(), { false }, { false }, scope)
+            val prepare = PrepareCenter(NoRequests, core.prepares, { true }, engineHost::canLoad, scope)
             val playback = object : PlaybackController by notUsed() {
                 override val state = player
             }
@@ -332,7 +431,7 @@ class TwoExportsTest {
     /**
      * The export jobs of the core (`lectrice-app`, `exports/jobs.rs`) as the phone uses them. One runner makes one export at a time: the first in the
      * queue that fits the loaded engine (`claim_next`). A new engine comes with new jobs: what was active is paused by the system, the queue is empty,
-     * and what was made of the open part is gone. Without an engine nothing can be changed.
+     * and what was made of the open part is gone. Without an engine nothing can be made.
      */
     class LikeTheCore(private val host: () -> EngineHost) : CoreEngine, BackgroundExports, ExportRepository by notUsed() {
         override val exports = MutableStateFlow<List<AudioExport>>(emptyList())
@@ -404,7 +503,36 @@ class TwoExportsTest {
             return EngineStatus.Ready(spec.info.engineId, loadMs = 1uL)
         }
 
+        /** `prepare.rs`: the job is made with the engine that is loaded, and goes with it. What it has made stays, for that engine alone. */
+        val prepares = object : PrepareJobs {
+            override suspend fun status(documentId: String): PrepareProgress? = lookAt(documentId)
+            override suspend fun isOnHelper(documentId: String) = false
+            override suspend fun start(request: PrepareRequest, onHelper: Boolean): PrepareProgress? = startChapter(request.documentId)
+            override suspend fun stop(documentId: String) = cancel(documentId)
+            override suspend fun cancel(documentId: String) = synchronized(this@LikeTheCore) { chapters -= documentId }
+        }
+
+        /** The engine of each sentence that was made for a chapter. */
+        val preparedWith = CopyOnWriteArrayList<String>()
+        private val chapters = mutableSetOf<String>()
+
+        private fun ready() = preparedWith.count { it == loaded }
+
+        @Synchronized private fun lookAt(documentId: String): PrepareProgress? {
+            val engine = loaded ?: return null
+            if (documentId !in chapters) return PrepareProgress(0, 0, running = false)
+            if (ready() < CHAPTER) preparedWith += engine
+            return PrepareProgress(ready(), CHAPTER, running = ready() < CHAPTER)
+        }
+
+        @Synchronized private fun startChapter(documentId: String): PrepareProgress? {
+            if (loaded == null) return null
+            chapters += documentId
+            return PrepareProgress(ready(), CHAPTER, running = ready() < CHAPTER)
+        }
+
         @Synchronized override fun unload() {
+            chapters.clear()
             active().forEach { pauseLocked(it, PauseReason.System) }
             loaded = null
         }
@@ -428,8 +556,7 @@ class TwoExportsTest {
         override suspend fun refresh() = look()
 
         override suspend fun pause(exportId: String) {
-            withEngine(exportId)
-            withJobs { pauseLocked(exportId, PauseReason.User) }
+            synchronized(this) { pauseLocked(exportId, PauseReason.User) }
             refresh()
         }
 
@@ -464,9 +591,10 @@ class TwoExportsTest {
             refresh()
         }
 
-        private companion object {
-            const val SENTENCES = 100
-            const val PART = 40
+        companion object {
+            const val CHAPTER = 12
+            private const val SENTENCES = 100
+            private const val PART = 40
         }
     }
 

@@ -33,6 +33,7 @@ class PreparePresenter(
             null -> PrepareSummary.Off
             PrepareState.WaitingForCharger -> PrepareSummary.WaitsForCharger
             PrepareState.WaitingForVoice -> PrepareSummary.WaitsForVoice
+            PrepareState.WaitingForExport -> PrepareSummary.WaitsForExport
             PrepareState.Stopped -> PrepareSummary.Stopped
             is PrepareState.Running -> PrepareSummary.Preparing(prepared.percent, computer?.takeIf { prepared.onComputer })
             is PrepareState.Ready -> PrepareSummary.Ready(prepared.upToLabel)

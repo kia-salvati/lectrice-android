@@ -12,6 +12,17 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
+/** Whether the listener's own model is loaded. */
+enum class PrepareVoice {
+    Own,
+
+    /** Exports are to be made first, with another one. */
+    AfterExports,
+
+    /** It couldn't be loaded just now. */
+    Missing,
+}
+
 /**
  * Prepare jobs (file 14): the requests are kept in [store], run by [BackgroundWorkService] only while the phone charges
  * and the battery isn't low, and lifted after 14 days or when the user turns them off.
@@ -72,7 +83,7 @@ class PrepareCenter(
 
     /** The voice came or went: what waits says for what. */
     fun showWhatIsMissing() = mutableStates.update { states ->
-        states.mapValues { (_, state) -> if (state == PrepareState.WaitingForCharger || state == PrepareState.WaitingForVoice) waiting() else state }
+        states.mapValues { (_, state) -> if (state in WAITS) waiting() else state }
     }
 
     private fun waiting(): PrepareState = if (canLoadVoice()) PrepareState.WaitingForCharger else PrepareState.WaitingForVoice
@@ -84,7 +95,7 @@ class PrepareCenter(
     private fun isPowered(): Boolean = helperConnected() || isCharging()
 
     /** One step of the service loop: start, watch or stop each request. */
-    suspend fun tick(nowMs: Long) {
+    suspend fun tick(nowMs: Long, voice: PrepareVoice) {
         val onComputer = helperConnected()
         val runnable = canLoadVoice() && isPowered()
         val looks = requests.value.values.mapNotNull { request ->
@@ -113,6 +124,11 @@ class PrepareCenter(
                     if (status?.running == true) jobs.stop(documentId)
                     waiting()
                 }
+                voice == PrepareVoice.AfterExports -> {
+                    // It was begun with the model that the listener has just changed.
+                    if (status?.running == true) jobs.stop(documentId)
+                    PrepareState.WaitingForExport
+                }
                 status?.running == true -> running(status, onComputer)
                 // The computer refused some sentences (busy, security S15): ask it again a little later, not every tick.
                 status != null && onComputer && endedShort(documentId, status, nowMs) -> running(status, onComputer = true)
@@ -122,7 +138,7 @@ class PrepareCenter(
                     PrepareState.Stopped
                 }
                 else -> {
-                    val started = jobs.start(request, onComputer)
+                    val started = if (voice == PrepareVoice.Own) jobs.start(request, onComputer) else null
                     when {
                         // The engine is being built, or the computer has just gone.
                         started == null -> PrepareState.Running((before as? PrepareState.Running)?.percent ?: 0)
@@ -161,5 +177,6 @@ class PrepareCenter(
         const val PERCENT = 100
         const val PIN_DAYS_MS = 14L * 24 * 60 * 60 * 1000
         const val COMPUTER_RETRY_MS = 30_000L
+        val WAITS = setOf(PrepareState.WaitingForCharger, PrepareState.WaitingForVoice, PrepareState.WaitingForExport)
     }
 }

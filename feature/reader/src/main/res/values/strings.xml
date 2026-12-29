@@ -199,6 +199,7 @@
     <string name="export_snack_storage_full">Your phone is out of space.</string>
     <string name="export_snack_copy_failed">The audiobook couldn’t be saved there. Try again, or choose another folder.</string>
     <string name="export_snack_copy_damaged">The audiobook couldn’t be saved, and the file it should have replaced is damaged now.</string>
+    <string name="export_snack_no_voice">No voice can be loaded. Look in Settings if a voice model is installed, or close other apps.</string>
     <string name="export_snack_voice_unknown">That voice isn’t available.</string>
     <string name="export_gone">The audiobook file isn’t there any more. Make it again to listen from it or to share it.</string>
     <string name="export_gone_saved">The audiobook file was deleted or moved out of Audiobooks/Lectrice. Make it again to listen from it or to share it.</string>
@@ -298,6 +299,7 @@
     <string name="prepare_off">Off</string>
     <string name="prepare_waits_for_charger">Waits for the charger</string>
     <string name="prepare_waits_for_voice">Waits for the voice</string>
+    <string name="prepare_waits_for_export">Waits until the audiobook is made</string>
     <string name="prepare_stopped">Stopped. Lectrice tries again later.</string>
     <string name="prepare_running">Preparing · %1$d %%</string>
     <string name="prepare_running_on">Preparing on %1$s · %2$d %%</string>

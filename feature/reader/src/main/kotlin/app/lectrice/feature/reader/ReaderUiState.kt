@@ -354,6 +354,9 @@ sealed interface PrepareSummary {
     /** "Waits for the voice" */
     data object WaitsForVoice : PrepareSummary
 
+    /** "Waits until the audiobook is made" */
+    data object WaitsForExport : PrepareSummary
+
     /** "Stopped. Lectrice tries again later." */
     data object Stopped : PrepareSummary
 

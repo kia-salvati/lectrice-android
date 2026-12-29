@@ -264,9 +264,14 @@ class ReaderViewModelTest {
     }
 
     @Test
-    fun `a chapter that waits for the voice, or was stopped, says so`() = runTest(dispatcher) {
+    fun `a chapter that waits for the voice or for an export, or was stopped, says so`() = runTest(dispatcher) {
         val model = viewModel()
-        for ((state, summary) in listOf(PrepareState.WaitingForVoice to PrepareSummary.WaitsForVoice, PrepareState.Stopped to PrepareSummary.Stopped)) {
+        val states = listOf(
+            PrepareState.WaitingForVoice to PrepareSummary.WaitsForVoice,
+            PrepareState.WaitingForExport to PrepareSummary.WaitsForExport,
+            PrepareState.Stopped to PrepareSummary.Stopped,
+        )
+        for ((state, summary) in states) {
             prepares.states.value = mapOf(document.id to state)
             advanceUntilIdle()
             assertEquals(summary, model.uiState.value.prepare?.summary)

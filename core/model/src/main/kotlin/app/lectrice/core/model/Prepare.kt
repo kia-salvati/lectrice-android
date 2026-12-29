@@ -20,6 +20,9 @@ sealed interface PrepareState {
     /** No voice is installed, or it can't be loaded. Goes on when one is there. */
     data object WaitingForVoice : PrepareState
 
+    /** An export is made with another voice model than the listener's, or will be in a moment. Goes on after it. */
+    data object WaitingForExport : PrepareState
+
     /** It was tried and nothing came of it (a full disk, a damaged book). Tried again when something changes. */
     data object Stopped : PrepareState
 
