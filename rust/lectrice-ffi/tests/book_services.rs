@@ -9,7 +9,7 @@ use lectrice_domain::document::{Block, BlockKind, Document, DocumentMeta, Senten
 use lectrice_domain::{Clock, DocumentId, DocumentWriter, FailedUpdate, SentenceId, Timestamp};
 use lectrice_ffi::{
     BackupDeviceRecord, BackupPageRecord, BackupSettingsRecord, CancelSignal, CoreConfig, CoreError, CoreResult, CorrectionKindRecord, LectriceCore, LogLevel,
-    LogSink, PauseStyleRecord, max_note_chars,
+    LogSink, PauseStyleRecord, max_backup_bytes, max_note_chars,
 };
 use lectrice_infra::{FsDocumentRepository, SystemClock};
 use tempfile::TempDir;
@@ -31,8 +31,12 @@ fn save_book(data_dir: &Path) {
 }
 
 fn save_book_as(data_dir: &Path, cleaner_version: u32, meta: &DocumentMeta) {
-    let id = DocumentId::parse(&book_id()).unwrap();
-    let sentences = (0u32..).zip(TEXTS).map(|(id, text)| Sentence { id: SentenceId(id), text: text.into(), page_index: 1, speech_text: None }).collect();
+    save_book_of(data_dir, &book_id(), &TEXTS, cleaner_version, meta);
+}
+
+fn save_book_of(data_dir: &Path, id: &str, texts: &[&str], cleaner_version: u32, meta: &DocumentMeta) {
+    let id = DocumentId::parse(id).unwrap();
+    let sentences = (0u32..).zip(texts).map(|(id, text)| Sentence { id: SentenceId(id), text: (*text).into(), page_index: 1, speech_text: None }).collect();
     let document = Document {
         id,
         title: "The Quay".into(),
@@ -329,6 +333,43 @@ fn a_backup_brings_place_name_bookmarks_and_settings_to_another_phone_once() {
 
     let again = new.restore_backup(made.bytes, false, Vec::new()).unwrap();
     assert_eq!((again.books_updated, again.books_unchanged, again.settings), (0, 1, None));
+}
+
+/// More than a file may hold: the longest settings that a restore can bring, and notes in many books. What had no room is told, and the
+/// file can be read again.
+#[test]
+fn a_full_backup_of_this_phone_can_be_read_again() {
+    const BOOKS: usize = 110;
+    /// So few that a book takes less room than the settings do: no gap at the end of the file hides a wrong sum.
+    const NOTES: usize = 25;
+    let id = |number: usize| format!("{number:064x}");
+    let note = "\u{1f56f}".repeat(max_note_chars() as usize);
+    let old = phone_with(|data_dir| {
+        for number in 0..BOOKS {
+            save_book_of(data_dir, &id(number), &[TEXTS[0]; NOTES], u32::MAX, &DocumentMeta::added(SystemClock.now()));
+            let meta = data_dir.join("library").join(id(number)).join("meta.json");
+            let mut saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&meta).unwrap()).unwrap();
+            let mark = |sentence: usize| serde_json::json!({ "sentenceId": sentence, "createdAt": "2026-12-20T10:00:00Z", "note": note, "notedAt": "2026-12-20T10:00:00Z" });
+            saved["bookmarks"] = (0..NOTES).map(mark).collect();
+            std::fs::write(&meta, saved.to_string()).unwrap();
+        }
+    });
+    let off: Vec<String> = (0..1_000).map(|number| format!("{number:x>128}")).collect();
+    let head = r#""format":"lectrice-backup","version":1,"createdAt":"2026-12-24T10:00:00Z","app":{"kind":"desktop","version":"0.4.0"}"#;
+    let of_tomorrow = format!(r#"{{{head},"settings":{{"corrections":{{"off":{}}}}},"books":[]}}"#, serde_json::json!(off));
+    old.restore_backup(of_tomorrow.into_bytes(), true, Vec::new()).unwrap();
+
+    let made = old.make_backup(settings(), "0.3.0".into(), None).unwrap();
+
+    let limit = max_backup_bytes() as usize;
+    assert_eq!((made.books + made.books_left_out) as usize, BOOKS);
+    assert!((limit - 120_000..=limit).contains(&made.bytes.len()), "{}", made.bytes.len());
+    for target in [phone(false), old] {
+        let summary = target.inspect_backup(made.bytes.clone()).unwrap();
+        assert_eq!((summary.books_here + summary.books_missing, summary.books_skipped, summary.has_settings), (made.books, 0, true));
+        let report = target.restore_backup(made.bytes.clone(), true, Vec::new()).unwrap();
+        assert_eq!((report.books_waiting + report.books_unchanged, report.books_failed, report.settings), (made.books, 0, Some(settings())));
+    }
 }
 
 #[test]
