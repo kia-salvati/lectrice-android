@@ -15,24 +15,24 @@ Uses the core 0.6.0.
 - **Words from Lectrice:** short forms, numbers and signs are read as people say them. "Henry VIII" is "Henry the Eighth", "$3.5 million" is "3.5 million dollars", and "Dr. Smith" is "Doctor Smith". Settings → Listening has the whole
   list, with examples, and you can switch off what you don't want. The page still shows what the book says.
 - **A small player on every other screen,** with previous, play and next. A press on the book's name leads back to the sentence that is read.
-- **Look into another book while you listen.** It opens where you left it. "Listen to …" with its title, or a press on a sentence there, goes over to it, and for ten seconds "Go back" leads to the book before.
+- **Look into another book while you listen.** It opens where you left it. "Listen to …" with its title, or a press on a sentence there, goes over to it, and for ten seconds "Go back" leads to the book before. While you write a note there,
+  the reading waits, and then goes on.
+- **The page** (⋯ → The page, and Settings → Reading): three ready pages (Usual, Airy, Clear letters), or one thing at a time: letters (also Atkinson Hyperlegible and OpenDyslexic), lines, spacing and width. A change shows at once, and
+  the line you read stays where it is.
+  - Seven papers: cream and two with strong contrast came to system, light, dark and black.
+  - Two larger text sizes, and two fingers on the text change the size.
+  - The paragraphs that aren't read can be paler. Off at first.
+  - The screen can stay on while it reads and the page follows. Off at first; a pause, a call or scrolling away ends it.
 - **A PDF that you open from another app is shown at once,** and your book is read on. When you add a PDF in Lectrice while you listen, a message says that it is there, with "Open".
 - **An audiobook of any book:** hold the book in the library and choose "Export audiobook". You can listen to another one meanwhile.
 - **The library says how long is left to listen in each book,** at your speed and with your pauses, and how long a new book is. Beside it stands New, the percent, or Finished.
-- While you write a note in another book, the reading waits, too, and then goes on.
-- **The page** (⋯ → The page, and Settings → Reading): three ready pages (Usual, Airy, Clear letters), or one thing at a time: letters (also Atkinson Hyperlegible and OpenDyslexic), lines, spacing and width. A change shows at once, and
-  the line you read stays where it is.
-- **Seven papers:** cream and two with strong contrast came to system, light, dark and black.
-- **Two larger text sizes,** and two fingers on the text change the size.
-- The paragraphs that aren't read can be paler. Off at first.
-- **Keep the screen on** while it reads and the page follows. Off at first; a pause, a call or scrolling away ends it.
 - A backup and a move to a new phone also take the look of the page, the pauses and the words you switched off.
 
 ### Changed
 - **Another voice model no longer stops the reading.** The sentence you hear ends in the old voice, and after a moment the next one comes in the new one. If the new model can't be loaded, Lectrice goes on with the one before and says so.
 - The book you listen to is the first one in the library, with moving bars. The card "Continue listening" is there as long as you haven't listened since the app was started.
-- An export that is paused says why, on its page and in its notification. Settings → Storage says, too, when it is paused or waits.
-- The time that is left counts the pauses. While you listen from an audiobook file, it comes from the file and is exact.
+- An export that is paused says why, on its page and in its notification. One that waits for another audiobook says that, too; it could say that it waits while you listen. Settings → Storage shows both.
+- The time that is left counts the pauses. While you listen from an audiobook file, it comes from the file.
 - The sleep timer goes on when you go over to another book. If it was set to the end of the chapter and the new book has no chapters, it goes off, and a message says so.
 - A place that you found in the text is only shown. The voice stays where it is until you press a sentence.
 - What Lectrice has to say about the reading is seen on every screen, not only in the book.
@@ -41,53 +41,43 @@ Uses the core 0.6.0.
 ### Fixed
 - **Paused and closed, Lectrice no longer works in the background.** It already made no more speech ahead, but the player still made its next few sentences, up to 20 seconds of full work on a slow phone. Now only the sentence that is just being
   made is finished. A minute later the voice leaves the phone's memory, too, which frees a few hundred MB.
-- A stop key on a headset or in a car pauses the book. It went silent, but Lectrice believed that it was still reading, kept making speech, and stayed in the notifications.
-- When you swipe the media card away, everything behind it ends, too. Some phones, such as those with Android 12, only hide the card and don't tell Lectrice.
+- **A stop key on a headset or in a car pauses the book.** It went silent, but Lectrice believed that it was still reading, kept making speech, and stayed in the notifications. When you swipe the media card away, everything behind it ends, too;
+  some phones, such as those with Android 12, only hide the card and don't tell Lectrice.
+- **Lectrice no longer closes by itself** in four cases: when Android's daily limit for work in the background is used up (exports are paused then, and go on when you open the app), when you choose another voice model in the middle of a sentence,
+  when the paired computer goes away and there is too little memory for the phone's own voice (Lectrice says so now), and when something unforeseen goes wrong while a PDF is added.
 - **An export no longer loses its work when the voice fails.** One sentence that couldn't be read ended the export and deleted what was finished. Now that sentence is left out, and the finished audiobook says how many are missing. After three in a row, or
   when the voice has stopped altogether, the export is paused and keeps its finished parts. It goes on by itself when a voice works again; after three unreadable sentences you decide.
-- Exports that were paused because the phone was hot or the battery low go on by themselves when that is over. They waited until you opened the app. When the app is closed, Android can still make them wait for that.
-- A second audiobook that is made with another voice model no longer pushes the first one aside. They are finished one after the other, and one whose voice model is missing holds up no other.
-- When several audiobooks are made, each one is announced as soon as it is ready. Only the newest one was, at the very end.
-- An audiobook that waits for another one says so. It could say that it waits while you listen.
-- An audiobook that is half made can always be cancelled, also when its voice model was deleted or memory is short. Some could only be continued.
-- A chapter that you prepare while an audiobook is made with another voice model waits for it, and is then made with the voice model you listen with. It was made with the other one, and was of no use for listening.
-- An export goes on when you press Play or change the voice model meanwhile. On some phones it could stay paused until you opened the app again.
-- Lectrice no longer closes when Android's daily limit for work in the background is used up. The exports are paused, and go on when you open the app.
-- "Export paused" goes away when the export goes on, and isn't announced again each time you open the app.
+- **Exports go on by themselves** when the phone has cooled down or the battery is charged enough, and after you pressed Play or changed the voice model. They could stay paused until you opened the app. When the app is closed, Android can still
+  make them wait for that. "Export paused" goes away then, and isn't announced again each time you open the app.
+- **Several audiobooks** are finished one after the other, also with different voice models, and each one is announced as soon as it is ready. One with another voice model pushed the first one aside, one whose voice model was missing held up the
+  others, and only the newest was announced, at the very end.
+- **When the voice stops, you see why and can go on.** "Try again" starts the reading again; it only loaded the voice. Three unreadable sentences in a row, and a phone whose sound output doesn't work, are named now; it always said that the voice
+  couldn't start, and without sound output it left out one sentence after another. The Listen view says all this, too, and the buttons there and in the player's sheet still work.
+- **With a paired computer, a very long sentence no longer holds up the reading.** The computer refuses such a sentence, and now the phone makes it ahead. It began only when you got there, and a slow phone could be silent for minutes. A chapter that
+  you prepare gets ready with it, too: the phone makes that sentence while it charges. It asked the computer for it every half minute, without end.
+- With a paired computer, a phone with little free memory, or whose own voice can't be loaded, reads on. Only a sentence that is too long for the computer is left out there. The whole reading stopped, or didn't begin.
+- With a paired computer, a sentence that you go to while the reading is paused comes from the computer at once. The phone waited for up to three seconds and then made it itself.
+- "Previous" on the lock screen, on a headset and in a car goes back one sentence. It started the same sentence again.
 - After the app was closed, Play on a book that was read to its end starts it again. It read only the last sentence.
 - A book with a few sentences left no longer counts as finished. And at its end a book stands at 100 percent, also when lines come after it that aren't read, such as code or a caption.
-- On a phone on its side and on a tablet, the lines ran over the whole width. They are 640 dp long at most now, in the middle.
-- "Previous" on the lock screen, on a headset and in a car goes back one sentence. It started the same sentence again.
-- With a paired computer, a sentence that you go to while the reading is paused comes from the computer at once. The phone waited for up to three seconds and then made it itself.
-- With a paired computer, a chapter that you prepare gets ready, also when it holds a sentence that is too long for the computer. The phone makes that one while it charges. It asked the computer for it every half minute, without end.
-- With a paired computer, a pause with the app closed is quiet at once. When you stopped just while the next sentence was waited for, the phone still loaded its own voice, a few hundred MB, and made that sentence.
-- With a paired computer, a phone with little free memory, or whose own voice can't be loaded, reads on. Only a sentence that is too long for the computer is left out there. The whole reading stopped, or didn't begin.
-- When the paired computer goes away and there is too little memory for the phone's own voice, Lectrice says so. Android could close it.
+- On a phone on its side and on a tablet, the lines ran over the whole width. They have a comfortable length now and stand in the middle.
+- Adding a large PDF goes on when you swipe the app away. A notification says so, without the file's name, and another one if the PDF couldn't be added.
+- A chapter that you prepare while an audiobook is made with another voice model waits for it, and is then made with the voice model you listen with. It was made with the other one, and was of no use for listening.
+- An audiobook that is half made can always be cancelled, also when its voice model was deleted or memory is short.
+- An audiobook file that you linked with version 0.1.0 is heard at the right sentences again. After its book had been cleaned again, voice and text could be some sentences apart.
+- If you press pause or go to another place while another voice model is loading, that holds. The reading began again at the sentence from before.
+- Downloading or importing a second voice model no longer interrupts the reading or an export. And an import no longer takes the buttons away from another voice whose download is paused.
+- After a change of the voice model, the cards of the models and the time that an export takes no longer go by the speed of the old one.
 - A sentence that you start again after you changed the voice is read to its end. It could be cut off.
 - A voice sample ends when you leave the list, the screen or the app, and the book always goes on after it.
-- Adding a large PDF goes on when you swipe the app away. A notification says so, without the file's name, and another one if the PDF couldn't be added.
+- A sentence that can't be read is asked for twice, not eight times, so the silence before the next one is shorter. If it is the last one before the sleep timer, the timer stops there. While the reading is paused, it no longer moves your place in the book.
 - When you open one book right after another, the last one is always the one that is played.
-- Importing a voice from a file no longer takes the buttons away from another voice whose download is paused.
-- The file of an audiobook is closed when you listen to another book or go back to the phone's own voice.
-- An audiobook file that you linked with version 0.1.0 is heard at the right sentences again. After its book had been cleaned again, voice and text could be some sentences apart.
-- When the phone's sound output doesn't work, the reading stops and says so. It left out one sentence after another.
-- A sentence that can't be read is asked for twice, not eight times, so the silence before the next one is shorter. If it is the last one before the sleep timer, the timer stops there.
-- "Try again" on the banner starts the reading again. It only loaded the voice. The banner also says when three sentences in a row couldn't be read, or when there is no sound output. It said that the voice couldn't start.
-- When the voice has stopped, the buttons in the Listen view and in the player's sheet still work.
-- When the voice stops while the Listen view is open, the view says why, with "Try again". The reason stood only in the text under it.
-- "Try again" on a book that couldn't be opened tries again. It led back to the library.
-- A book that you remove in Settings → Storage no longer takes the "Undo" of a book with it that you removed in the library just before. The question there says that it can't be undone, that the voice stops if it reads this book, and that an export of it ends.
-- A book that you remove on the storage page that Android's settings open is gone from the library, too. It stood there until the list was read again, and couldn't be opened.
-- While the reading is paused, a sentence that can't be made no longer moves your place in the book.
-- If you press pause or go to another place while another voice model is loading, that holds. The reading began again at the sentence from before.
-- Another voice model that you choose in the middle of a sentence is loaded only when the old one has ended it. For a moment both were in memory, and Android could close the app.
-- Downloading or importing a second voice model no longer interrupts the reading or an export.
-- After a change of the voice model, the cards of the models and the time that an export takes no longer go by the speed of the old one.
-- A book no longer shows its beginning for a moment when it opens, nor another place when you turn the phone.
-- When you come back to a book from another screen, the page stands where you had scrolled to. After a jump it went to the sentence that is read.
+- When a book opens, when you turn the phone and when you come back from another screen, the page stands at once where it belongs. It could show the beginning or another place for a moment, and after a jump it left the place you had scrolled to.
 - When the PDF of an open book is added again and gives a new text, the page shows it at your place. It kept the old text.
 - After a PDF has opened over another book and you go back, the buttons of the page work. They did nothing.
-- An unforeseen error while a PDF is added is told like any other. It closed the app.
+- "Try again" on a book that couldn't be opened tries again. It led back to the library.
+- A book that you removed in the library can still be brought back with "Undo" when you remove another one in Settings → Storage. The question there says that it can't be undone, that the voice stops if it reads this book, and that an export of it ends.
+- A book that you remove on the storage page that Android's settings open is gone from the library at once. It stood there for a while and couldn't be opened.
 - When you leave while an audiobook file is being added, no half-made copy of it stays on the phone and takes up room.
 - The size that is said before an export counts the whole file. It was about 3 % too small.
 - TalkBack says which voice and which read-ahead time is chosen in Settings.
