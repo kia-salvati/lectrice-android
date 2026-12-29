@@ -358,9 +358,17 @@ internal class FailuresTest : PlayerTest() {
     @Test
     fun `the last sentence of the chapter is left out - the timer that waits for its end stops there`() {
         cannotBeMade(20)
+        // On a slow computer the sentence would be left out before the timer is set, which then waits for the end of the next chapter.
+        val timerIsSet = gate()
+        val answers = speech.instead
+        speech.instead = { args ->
+            runBlocking { timerIsSet.await() }
+            answers(args)
+        }
         controller.listenTo("a", 20) { book("a", 0, 21, 100) }
         arrive()
         controller.setSleepTimer(SleepTimer.EndOfChapter)
+        timerIsSet.complete(Unit)
         until("the end of the chapter") {
             passTime(20)
             state.sleep == SleepTimer.Off

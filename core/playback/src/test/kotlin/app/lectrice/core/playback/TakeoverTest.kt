@@ -1,5 +1,6 @@
 package app.lectrice.core.playback
 
+import app.lectrice.core.data.ModelSpec
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.PlaybackNotice
@@ -332,12 +333,16 @@ internal class TakeoverTest : PlayerTest() {
         hearNotices()
         useVoice("a")
         speech.instead = { if (it.sentenceId == 10u) throw LectriceError(ErrorName.SpeechSynthesisFailed) else null }
+        // It is waited for until the test has seen it: here a sentence is over after a few ms of the computer's time, whatever the clock says.
+        val next = gate().also { speech.slow[Spoken(11, ModelSpec.Fast)] = it }
         listenTo("a", 10)
         until("the next sentence") {
             passTime(100)
             sentence == 11
         }
         assertEquals(listOf(PlaybackNotice.SentenceLeftOut), told)
+        next.complete(Unit)
+        passTimeUntil(PlaybackStatus.Playing)
     }
 
     /** The error is there already, and nobody has looked at it yet. */
