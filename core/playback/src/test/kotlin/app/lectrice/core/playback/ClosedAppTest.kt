@@ -2,6 +2,8 @@ package app.lectrice.core.playback
 
 import android.app.Service
 import android.view.KeyEvent
+import androidx.media3.common.Player
+import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.PlaybackStatus
@@ -68,6 +70,7 @@ internal class ClosedAppTest : PlayerTest(hasService = true) {
     private fun assertServiceEnded() {
         assertFalse("the service", phone.isThere)
         assertNull("the card", phone.card)
+        assertEquals("the phone's sound output", Player.STATE_IDLE, player.playbackState)
         assertEquals(PlaybackStatus.Paused, state.status)
     }
 
@@ -170,20 +173,18 @@ internal class ClosedAppTest : PlayerTest(hasService = true) {
     }
 
     @Test
-    fun `Play after that has the next sentence ready and makes none twice`() {
-        // The player holds some when he stops it.
-        speech.takes = { if (it.sentenceId.toInt() < FIRST + 6) 0 else SLOW_MS }
+    fun `the sentence that is being made then is kept, and Play makes none twice`() {
         beginToListen()
         closeApp()
         phone.pressInCard("Pause")
         pass(LONG_MS)
+        assertEquals("all that was asked for", speech.asked.map { it.sentenceId.toInt() }, made)
         val at = checkNotNull(sentence)
-        assertTrue("$made has the one after $at", at + 1 in made)
-        phone.pressInCard("Play")
-        pass(TURN_MS)
-        assertEquals(PlaybackStatus.Playing to at, state.status to sentence)
-        pass(10_000)
-        assertTrue("it reads on", checkNotNull(sentence) > at + 1)
+        playUntilHeard { phone.pressInCard("Play") }
+        until("the next sentences") {
+            pass(TURN_MS)
+            checkNotNull(sentence) > at + 2
+        }
         // The plan begins again at the sentence that is heard, which the core still has.
         val others = made.filter { it != at }
         assertEquals("made twice", others.distinct(), others)
@@ -239,6 +240,17 @@ internal class ClosedAppTest : PlayerTest(hasService = true) {
         assertQuietAfter(phone::swipeApp)
         assertServiceEnded()
         assertFalse("the small player", state.wasPlayed)
+    }
+
+    @Test
+    fun `stopped while an audiobook is read, its file is closed`() {
+        settings.sources["a"] = AudioSource.Audiobook
+        beginToListen()
+        closeApp()
+        phone.pressKey(KeyEvent.KEYCODE_MEDIA_STOP)
+        pass(LONG_MS)
+        assertServiceEnded()
+        assertNull(slicers.single().openUri)
     }
 
     /** Media3's own way leaves the wish to play: it would be silent, and everybody would believe that it reads. */
