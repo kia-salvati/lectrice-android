@@ -110,6 +110,17 @@ internal class PlayerControllerTest : PlayerTest() {
     }
 
     @Test
+    fun `a book without a sentence that is read isn't played`() {
+        useVoice("a", "b")
+        library.footnotes["b"] = (0 until SENTENCES).toSet()
+        play("a", 3)
+        listenTo("b")
+        until("book b") { state.documentId == "b" }
+        settle()
+        assertFalse(state.isPlaying || controller.player.playWhenReady)
+    }
+
+    @Test
     fun `the book waits for a sample and goes on after it`() {
         open("a", 10)
         controller.play()

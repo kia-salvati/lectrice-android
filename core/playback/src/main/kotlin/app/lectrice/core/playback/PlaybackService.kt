@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
@@ -45,9 +46,13 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val launch = packageManager.getLaunchIntentForPackage(packageName)?.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val builder = MediaSession.Builder(this, SentencePlayer(controller.player, controller::prepareToPlay, controller::onPausePressed, controller::previous)).setCallback(callback)
+        val builder = MediaSession.Builder(this, SentencePlayer(controller.player, controller::prepareToPlay, controller::onPausePressed, controller::previous, ::endListening)).setCallback(callback)
         if (launch != null) builder.setSessionActivity(PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         session = builder.build()
+        setForegroundServiceTimeoutMs(ForegroundStay.afterPauseMs(Build.VERSION.SDK_INT))
+        setListener(object : Listener {
+            override fun onForegroundServiceStartNotAllowedException() = Log.w(SCOPE, "foreground refused, it reads without")
+        })
     }
 
     private val callback = object : MediaSession.Callback {
@@ -94,10 +99,13 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
-    /** Media3 handles the intent; what it leaves unanswered is settled by [ForegroundPromise]. */
+    /**
+     * Media3 handles the intent; what it leaves unanswered is settled by [ForegroundPromise]. Not sticky, as Media3 has it: after the end of the
+     * process Android would bring the service back, and nothing would be read in it.
+     */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val result = super.onStartCommand(intent, flags, startId)
-        if (intent == null) return result
+        super.onStartCommand(intent, flags, startId)
+        if (intent == null) return START_NOT_STICKY
         when (ForegroundPromise.answer(inForeground(), mediaKey = intent.action == Intent.ACTION_MEDIA_BUTTON)) {
             ForegroundPromise.Answer.Nothing -> Unit
             ForegroundPromise.Answer.KeepIfStillIdle -> {
@@ -110,7 +118,7 @@ class PlaybackService : MediaSessionService() {
                 stopSelf(startId)
             }
         }
-        return result
+        return START_NOT_STICKY
     }
 
     private fun inForeground(): Boolean = foregroundServiceType != ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE
@@ -145,6 +153,12 @@ class PlaybackService : MediaSessionService() {
         if (player != null && player.playWhenReady && player.mediaItemCount > 0) return
         pauseAllPlayersAndStopSelf()
         controller.onSwipedAway()
+    }
+
+    /** The card was swiped away, or a stop key was pressed. Media3 alone would stop the player and keep the service and what is connected to it. */
+    private fun endListening() {
+        pauseAllPlayersAndStopSelf()
+        controller.endSession()
     }
 
     override fun onDestroy() {

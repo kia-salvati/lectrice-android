@@ -109,6 +109,8 @@ internal class Walk(val random: Random) {
 
     /** The switches of the words as they were pressed last. */
     private val wantedWords = mutableMapOf<String, Boolean>()
+    /** So many sentences were asked for until the voice was silent and the app closed. Null while somebody is there. */
+    private var askedUntilThen: Int? = null
     private var steps = 0
     private val screen: String get() = activity?.let { navigator.run { "$stack, wish ${wish?.wish} ${wish?.documentId}" } } ?: "no window"
     val path: String get() = "step $steps: ${expected.path.takeLast(18)}, $screen, in front $isInFront, view models of ${app.readers.map { it.first }}, $state"
@@ -186,7 +188,7 @@ internal class Walk(val random: Random) {
     /** What is still on its way doesn't come any more, unless somebody listens. */
     fun closeForGood(isSwiped: Boolean) {
         // A voice sample ends with that, and the book that has waited for it goes on.
-        expected.endWait(::leaveForHome)
+        endWait(::leaveForHome)
         when {
             state.isPlaying -> closeWindow(isSwiped)
             // In a call the end of the sample starts nothing yet, but the end of the call will, unless a note was left with the window.
@@ -223,6 +225,7 @@ internal class Walk(val random: Random) {
         state.documentId?.let { left -= it }
         endCall?.invoke()
         endCall = null
+        askedUntilThen = null
         // What it still says while it ends reaches nobody.
         hearing?.let(player::removeListener)
         app.kill()
@@ -268,6 +271,7 @@ internal class Walk(val random: Random) {
         if (isInFront) waitForPage()
         expected.look()
         checkNow()
+        checkNobodyIsReadTo()
         if (step.isQuiet && was.isListenedTo && was.onItsWay == null && !expected.isLeaving(was.documentId)) checkGoesOn(was)
         if (random.nextInt(REST_EVERY) == 0) rest()
     }
@@ -382,14 +386,20 @@ internal class Walk(val random: Random) {
         app.player.modelChanged()
     }
 
+    /** What the reading waits for ends. A note on a page that was left is forgotten once that page is gone, and then nothing starts the reading. */
+    fun endWait(how: () -> Unit) {
+        if (state.isWaiting) eventually("the page that was left is gone") { activity == null || app.readers.size <= navigator.stack.count { it is Screen.Reader } }
+        expected.endWait(how)
+    }
+
     /** In Settings. The sample of one of them ends with the sheet. */
-    fun choosePauses() = expected.endWait {
+    fun choosePauses() = endWait {
         openPauses()
         pressOnPage(listOf("As in earlier versions", "Like a person who reads to you", "More time to take it in").random(random))
     }
 
     /** Pressed again, the speaker ends its sample. */
-    fun hearPauses() = expected.endWait {
+    fun hearPauses() = endWait {
         openPauses()
         val name = PauseStyle.entries.random(random).name
         pressOnPage("Hear $name", "Making a sample of $name", "Playing a sample of $name")
@@ -579,6 +589,21 @@ internal class Walk(val random: Random) {
         val shown = navigator.stack.filterIsInstance<Screen.Reader>()
         assertTrue("more than one reader: $shown", shown.size <= 1)
         for ((book, reader) in app.readers) if (reader.uiState.value.stand == Stand.OnlyShown) assertNothingOfTheVoice(book, reader.uiState.value)
+    }
+
+    /** The next sentences would be for nobody, whatever happens to the app meanwhile. */
+    private fun checkNobodyIsReadTo() {
+        val asked = askedUntilThen
+        when {
+            isInFront || player.playWhenReady -> askedUntilThen = null
+            asked != null -> assertEquals("sentences that nobody waits for", asked, app.speech.asked.size)
+            else -> {
+                // One can be on its way.
+                shadowOf(app.player.player.playbackLooper).idle()
+                pass(3)
+                if (!player.playWhenReady) askedUntilThen = app.speech.asked.size
+            }
+        }
     }
 
     private fun assertNothingOfTheVoice(id: String, ui: ReaderUiState) =

@@ -38,7 +38,7 @@ enum class ExportVoice { Loaded, ShortOfMemory, Gone }
 
 /**
  * Owns the speech engine's lifetime (spec §5.4): loaded lazily on the first play, prepare or export, kept while anything
- * needs it, unloaded after 5 idle minutes or when Android asks for memory. One engine at a time.
+ * needs it, unloaded after 5 idle minutes (one, once the app is left) or when Android asks for memory. One engine at a time.
  */
 class EngineHost(
     private val core: CoreEngine,
@@ -64,6 +64,7 @@ class EngineHost(
     /** [users] and [idleTimer] are guarded by `synchronized(this)`. */
     private var idleTimer: Job? = null
     private var users = 0
+    private var isSomebodyThere = true
     private var loads = 0L
     private val assembledLoad = MutableStateFlow<Long?>(null)
 
@@ -280,8 +281,17 @@ class EngineHost(
         unloadWhenIdle()
     }
 
+    /** Somebody listens or has the app open, or nobody any more: a Play is less likely then, and the memory is worth more to other apps. */
+    @Synchronized
+    fun onSomebodyThere(isThere: Boolean) {
+        if (isThere == isSomebodyThere) return
+        isSomebodyThere = isThere
+        unloadWhenIdle()
+    }
+
     /** Also after a use that nobody holds it for: a voice sample, the computer helper, a sentence that is asked for while paused. */
-    private fun unloadWhenIdle() = unloadUnusedAfter(IDLE_UNLOAD_MS, "idle")
+    @Synchronized
+    private fun unloadWhenIdle() = if (isSomebodyThere) unloadUnusedAfter(IDLE_UNLOAD_MS, "idle") else unloadUnusedAfter(LEFT_UNLOAD_MS, "app left")
 
     /** The app was closed. Not at once: an export that was asked for with the last touch holds it only a moment later. */
     fun unloadSoon() = unloadUnusedAfter(CLOSED_UNLOAD_MS, "app closed")
@@ -339,6 +349,7 @@ class EngineHost(
         const val SCOPE = "Engine"
         const val EXPORT_THREADS = 4
         const val IDLE_UNLOAD_MS = 5 * 60_000L
+        const val LEFT_UNLOAD_MS = 60_000L
         const val CLOSED_UNLOAD_MS = 3_000L
         const val NANOS_PER_MS = 1_000_000
     }

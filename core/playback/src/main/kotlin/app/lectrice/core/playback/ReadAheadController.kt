@@ -11,7 +11,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 
 /** What the core is told about making speech ahead. */
 interface ReadAheadCalls {
@@ -53,6 +55,7 @@ class ReadAheadController(
 ) {
     private val mutableModes = MutableStateFlow(AheadMode.Off)
     val modes: StateFlow<AheadMode> = mutableModes.asStateFlow()
+    private val isSomebodyThere = MutableStateFlow(false)
     private var helperLostMinutes: UInt? = null
     private var documentId: String? = null
     private var reading = Reading.Stopped
@@ -107,6 +110,9 @@ class ReadAheadController(
         isAppInFront = isInFront
         update()
     }
+
+    /** Returns once somebody waits for speech ([ReadAheadGovernor.isSomebodyThere]). Blocks a thread that may be interrupted. */
+    fun awaitSomebody() = runBlocking { isSomebodyThere.first { it } }
 
     /**
      * One [request] for speech, which plans ahead or doesn't. It can plan after the stop that came while it was on its way (it waits for the
@@ -164,6 +170,7 @@ class ReadAheadController(
 
     private fun update() {
         val now = elapsedMs()
+        isSomebodyThere.value = ReadAheadGovernor.isSomebodyThere(reading, isAppInFront)
         val decision = ReadAheadGovernor.decide(
             GovernorInputs(
                 hasBook = documentId != null,

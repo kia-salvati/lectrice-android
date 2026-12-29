@@ -137,6 +137,7 @@ class Media3PlaybackController(
     private var voiceStop: VoiceStop? = null
     private val failures = FailuresSoFar()
     private var reading = Reading.Stopped
+    private var isAppInFront = false
     private var engineHeld = false
     /** The book is set to its audiobook but the file can't be read (file 23 §3.7): nothing plays until it's found. */
     private var audiobookMissing = false
@@ -256,6 +257,13 @@ class Media3PlaybackController(
     }
 
     override fun forgetWaiting() = onMain(gaveWay::forget)
+
+    /** The app came to the screen or left it. Main thread. */
+    fun onAppInFront(isInFront: Boolean) {
+        isAppInFront = isInFront
+        readAhead.onAppInFront(isInFront)
+        tellEngine()
+    }
 
     override fun closed() = onMain { if (!mutable.value.isPlaying) withdraw() }
 
@@ -567,7 +575,8 @@ class Media3PlaybackController(
     }
 
     private fun getReady(): Boolean {
-        val built = order ?: return false
+        // Without a sentence the player is at its end at once, and would keep the wish to play.
+        val built = order?.takeIf { it.sentenceIds.isNotEmpty() } ?: return false
         waits.forget()
         if (audiobookMissing) {
             publish()
@@ -835,14 +844,19 @@ class Media3PlaybackController(
     internal fun onSwipedAway() {
         withdraw()
         gaveWay.forget()
-        waits.forget()
         wasPlayed = false
+        endSession()
+        engine.unloadSoon()
+    }
+
+    /** A pause after which only the app itself waits for a Play: the player's sentences and the connection that holds the service go, too. Main thread. */
+    internal fun endSession() {
+        onPausePressed()
         pauseNow()
         player.stop()
         sentenceAudio.rest()
         controllerFuture?.let(MediaController::releaseFuture)
         controllerFuture = null
-        engine.unloadSoon()
     }
 
     /**
@@ -1049,7 +1063,10 @@ class Media3PlaybackController(
         reading = now
         readAhead.onReading(now)
         holdEngineWhileNeeded()
+        tellEngine()
     }
+
+    private fun tellEngine() = engine.onSomebodyThere(ReadAheadGovernor.isSomebodyThere(reading, isAppInFront))
 
     /** A file needs no voice. */
     private fun holdEngineWhileNeeded() = if (reading == Reading.UnderWay && !fromFile()) holdEngine() else releaseEngine()

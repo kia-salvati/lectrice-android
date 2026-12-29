@@ -33,7 +33,10 @@ internal class FakeEngine : CoreEngine {
         return EngineStatus.Ready(spec.info.engineId, loadMs = 1uL)
     }
 
+    var whileUnloading: () -> Unit = {}
+
     override fun unload() {
+        whileUnloading()
         isLoaded = false
     }
 }

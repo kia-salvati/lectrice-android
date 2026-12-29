@@ -471,10 +471,18 @@ internal class WalkingProcess(private val context: WalkingApplication, private v
         }
     }
 
-    /** As [MainActivity] tells it. */
+    /** The card is swiped away, or a stop key is pressed. */
+    fun stop() {
+        session.stop()
+        service?.destroy()
+        service = null
+    }
+
+    /** As [MainActivity] and [AppContainer] tell it. */
     fun onAppInFront(isInFront: Boolean) {
+        if (!isInFront) samples.stop()
+        player.onAppInFront(isInFront)
         if (isInFront) return
-        samples.stop()
         positions.flush()
         removal.purgeSoon()
     }

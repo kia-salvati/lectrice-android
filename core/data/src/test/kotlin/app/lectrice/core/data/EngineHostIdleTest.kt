@@ -1,11 +1,13 @@
 package app.lectrice.core.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -142,6 +144,62 @@ class EngineHostIdleTest {
         host.unloadSoon()
         afterSeconds(4)
         assertFalse(engine.isLoaded)
+    }
+
+    @Test
+    fun `a minute after nobody listens or has the app open any more it goes`() = runTest {
+        val host = host()
+        host.acquire()
+        host.ensureLoaded()
+        host.release()
+        after(3)
+        host.onSomebodyThere(false)
+        afterSeconds(55)
+        assertTrue(engine.isLoaded)
+        afterSeconds(5)
+        assertFalse(engine.isLoaded)
+    }
+
+    @Test
+    fun `back within that minute, it has its five minutes again`() = runTest {
+        val host = host()
+        host.ensureLoaded()
+        host.onSomebodyThere(false)
+        afterSeconds(50)
+        host.onSomebodyThere(true)
+        after(4)
+        assertTrue(engine.isLoaded)
+        after(1)
+        assertFalse(engine.isLoaded)
+    }
+
+    @Test
+    fun `an export that ends after everybody has left lets go of it a minute later`() = runTest {
+        val host = host()
+        host.acquire()
+        host.ensureLoaded()
+        host.onSomebodyThere(false)
+        after(60)
+        assertTrue(engine.isLoaded)
+        host.release()
+        after(1)
+        assertFalse(engine.isLoaded)
+    }
+
+    /** Play while it is being let go: the engine can't be kept any more, and one more load is enough. */
+    @Test
+    fun `asked for while it goes, it is loaded once`() = runTest {
+        val host = host()
+        host.ensureLoaded()
+        host.onSomebodyThere(false)
+        engine.whileUnloading = {
+            host.onSomebodyThere(true)
+            host.acquire()
+            repeat(2) { backgroundScope.launch { host.ensureLoaded() } }
+        }
+        after(60)
+        assertTrue(engine.isLoaded)
+        assertEquals(2, engine.loads.size)
     }
 
     private fun TestScope.afterSeconds(seconds: Int) {
