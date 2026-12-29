@@ -385,7 +385,7 @@ class ComputerHelperHub(
     }
 
     private inner class OwnVoiceMemory : VoiceMemory {
-        override fun hasRoom(): Boolean = engine.hasRoom()
+        override fun hasRoom(): Boolean = engine.sparesMemory()
     }
 
     companion object {

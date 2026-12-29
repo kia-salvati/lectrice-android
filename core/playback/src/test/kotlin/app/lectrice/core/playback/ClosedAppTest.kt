@@ -8,6 +8,10 @@ import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.SleepTimer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,6 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.robolectric.annotation.Config
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * The reading is stopped and the app closed: nobody waits for speech any more. With the session's real service and its card, and a voice that takes its
@@ -125,6 +130,25 @@ internal class ClosedAppTest : PlayerTest(hasService = true) {
                 state.status == PlaybackStatus.Playing
             }
         }
+    }
+
+    /** The sentence that the player waits for from a computer is asked of the phone's own voice as soon as the computer is let go. */
+    @Test
+    fun `the computer is let go when nobody wants the phone's own voice any more`() {
+        runBlocking { engine.computerChanged(withComputer = true) }
+        beginToListen()
+        val wanted = CopyOnWriteArrayList<Boolean>()
+        scope.launch(Dispatchers.Unconfined) { controller.readAhead.modes.drop(1).collect { if (it == AheadMode.Off) wanted += engine.sparesMemory() } }
+        for (stopLast in listOf(true, false)) {
+            val steps = listOf(::closeApp, { phone.pressInCard("Pause") })
+            for (step in if (stopLast) steps else steps.reversed()) {
+                step()
+                pass(1_000)
+            }
+            controller.onAppInFront(true)
+            playUntilHeard(controller::play)
+        }
+        assertEquals(listOf(false, false), wanted)
     }
 
     @Test

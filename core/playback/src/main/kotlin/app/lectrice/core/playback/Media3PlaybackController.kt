@@ -261,8 +261,8 @@ class Media3PlaybackController(
     /** The app came to the screen or left it. Main thread. */
     fun onAppInFront(isInFront: Boolean) {
         isAppInFront = isInFront
-        readAhead.onAppInFront(isInFront)
         tellEngine()
+        readAhead.onAppInFront(isInFront)
     }
 
     override fun closed() = onMain { if (!mutable.value.isPlaying) withdraw() }
@@ -1061,9 +1061,10 @@ class Media3PlaybackController(
 
     private fun onReading(now: Reading) {
         reading = now
-        readAhead.onReading(now)
+        // Before the computer is let go: a sentence that waits for it would ask for the phone's own voice then.
         holdEngineWhileNeeded()
         tellEngine()
+        readAhead.onReading(now)
     }
 
     private fun tellEngine() = engine.onSomebodyThere(ReadAheadGovernor.isSomebodyThere(reading, isAppInFront))

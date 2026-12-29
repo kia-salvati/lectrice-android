@@ -61,7 +61,7 @@ class EngineHost(
     @Volatile private var loadedThreads: Int? = null
     /** The model the core still holds, also while [loadedModelId] is cleared to make the next [ensureLoaded] load again. */
     private var inMemory: ModelSpec? = null
-    /** A computer helps: [CoreEngine.reload] loads nothing, and the core loads the model when the phone has to speak itself, if there is [hasRoom]. */
+    /** A computer helps: [CoreEngine.reload] loads nothing, and the core loads the model when the phone has to speak itself, if it [sparesMemory]. */
     @Volatile private var isLoadedLater = false
     /** [users] and [idleTimer] are guarded by `synchronized(this)`. */
     private var idleTimer: Job? = null
@@ -338,8 +338,16 @@ class EngineHost(
         onChangeLocked(isLoadedStill = false)
     }
 
-    /** Whether the core may load the phone's own voice now, while a computer helps. */
-    fun hasRoom(): Boolean {
+    /**
+     * Whether the core may load the phone's own voice now, while a computer helps. Not for a sentence that was waited for when the reading was paused
+     * and the app closed: hundreds of MB for nobody. Play asks for it again.
+     */
+    fun sparesMemory(): Boolean = isNeeded() && hasRoom()
+
+    @Synchronized
+    private fun isNeeded(): Boolean = isSomebodyThere || users > 0
+
+    private fun hasRoom(): Boolean {
         val spec = loadedModel() ?: activeModel() ?: return true
         val available = availableMemory()
         return EngineMemory.fits(available, spec, loaded = null).also { if (!it) Log.w(SCOPE, "not enough memory for the phone's own voice available=$available") }
@@ -347,7 +355,7 @@ class EngineHost(
 
     /** The computer is away, and the phone's own voice, loaded only now, doesn't load. The next [ensureLoaded] tries it again. */
     fun ownVoiceFailed() {
-        if (!isLoadedLater) return
+        if (!isLoadedLater || !isNeeded()) return
         voiceState.value = VoiceState.Failed(lowMemory = !hasRoom())
         loadedModelId = null
     }

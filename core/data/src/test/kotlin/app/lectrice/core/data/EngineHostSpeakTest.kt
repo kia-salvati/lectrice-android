@@ -200,13 +200,31 @@ class EngineHostSpeakTest {
         runBlocking { host.computerChanged(withComputer = true) }
         assertEquals(ModelSpec.Fast, host.speak(::modelInUse))
         assertEquals(VoiceState.Installed, host.state.value)
-        assertFalse("the core may not load the phone's own voice", host.hasRoom())
+        assertFalse("the core may not load the phone's own voice", host.sparesMemory())
         freeMemory = 600_000_000
-        assertTrue(host.hasRoom())
+        assertTrue(host.sparesMemory())
 
         freeMemory = 100_000_000
         runBlocking { host.computerChanged(withComputer = false) }
         assertEquals(null, host.speak(::modelInUse))
+    }
+
+    /** The reading is paused and the app closed while a sentence is waited for: the computer is let go, and the core would make it with this voice. */
+    @Test
+    fun `the phone's own voice isn't loaded for nobody`() {
+        install(ModelSpec.Fast)
+        runBlocking { host.computerChanged(withComputer = true) }
+        host.speak {}
+        host.onSomebodyThere(false)
+        assertFalse(host.sparesMemory())
+        host.ownVoiceFailed()
+        assertEquals("nothing has failed", VoiceState.Installed, host.state.value)
+
+        host.acquire()
+        assertTrue("an export, or a chapter that is prepared", host.sparesMemory())
+        host.release()
+        host.onSomebodyThere(true)
+        assertTrue(host.sparesMemory())
     }
 
     @Test

@@ -36,8 +36,8 @@ pub trait NetworkBinder: Send + Sync {
     fn bind_socket(&self, fd: i32) -> bool;
 }
 
-/// Kotlin: whether the phone has the memory for its own voice now. Asked each time before the model is loaded while a computer helps: without the
-/// memory Android ends the app, or the loading aborts it.
+/// Kotlin: whether the phone has memory to spare for its own voice now. Asked each time before the model is loaded while a computer helps: without
+/// the memory Android ends the app, or the loading aborts it, and when nobody listens any more there is none to spare.
 #[uniffi::export(with_foreign)]
 pub trait VoiceMemory: Send + Sync {
     fn has_room(&self) -> bool;

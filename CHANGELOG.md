@@ -60,6 +60,7 @@ Uses the core 0.6.0.
 - "Previous" on the lock screen, on a headset and in a car goes back one sentence. It started the same sentence again.
 - With a paired computer, a sentence that you go to while the reading is paused comes from the computer at once. The phone waited for up to three seconds and then made it itself.
 - With a paired computer, a chapter that you prepare gets ready, also when it holds a sentence that is too long for the computer. The phone makes that one while it charges. It asked the computer for it every half minute, without end.
+- With a paired computer, a pause with the app closed is quiet at once. When you stopped just while the next sentence was waited for, the phone still loaded its own voice, a few hundred MB, and made that sentence.
 - With a paired computer, a phone with little free memory, or whose own voice can't be loaded, reads on. Only a sentence that is too long for the computer is left out there. The whole reading stopped, or didn't begin.
 - When the paired computer goes away and there is too little memory for the phone's own voice, Lectrice says so. Android could close it.
 - A sentence that you start again after you changed the voice is read to its end. It could be cut off.
