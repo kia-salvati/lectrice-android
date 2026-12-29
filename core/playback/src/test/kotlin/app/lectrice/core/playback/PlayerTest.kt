@@ -22,6 +22,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.After
@@ -35,12 +36,15 @@ import org.robolectric.shadows.ShadowSystemClock
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** The controller with Android's own player. The books "a", "b" and "c" play from their audiobooks, which needs no voice, until a test chooses otherwise. */
+/**
+ * The controller with Android's own player, and the app open. The books "a", "b" and "c" play from their audiobooks, which needs no voice, until a
+ * test chooses otherwise. [hasService]: the test has the session's service itself.
+ */
 @RunWith(RobolectricTestRunner::class)
-internal abstract class PlayerTest {
-    private val context: Application = RuntimeEnvironment.getApplication().also {
+internal abstract class PlayerTest(hasService: Boolean = false) {
+    protected val context: Application = RuntimeEnvironment.getApplication().also {
         // The session's service isn't there; Robolectric would answer for it with nothing.
-        shadowOf(it).declareComponentUnbindable(ComponentName(it, PlaybackService::class.java))
+        if (!hasService) shadowOf(it).declareComponentUnbindable(ComponentName(it, PlaybackService::class.java))
     }
     protected val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     protected val settings = FakeSettings().apply { sources += listOf("a", "b", "c").associateWith { AudioSource.Audiobook } }
@@ -54,8 +58,9 @@ internal abstract class PlayerTest {
 
     /** Somebody switches how words are read: another number. */
     protected val wordChanges = MutableStateFlow(0L)
-    protected val engine = testEngine(scope, settings, speech)
-    protected val controller = testController(context, scope, settings, library, audiobooks, voices, speech, engine, wordChanges) { FakeSlicer().also(slicers::add) }
+    /** How long it keeps an unused voice goes by the phone's clock. */
+    protected val engine = testEngine(scope + Dispatchers.Main, settings, speech)
+    protected val controller = testController(context, scope, settings, library, audiobooks, voices, speech, engine, wordChanges) { FakeSlicer().also(slicers::add) }.also { it.onAppInFront(true) }
 
     /** What the lock screen, a headset and a car talk to. */
     protected val session by lazy { SentencePlayer(controller.player, controller::prepareToPlay, controller::onPausePressed, controller::previous, controller::endSession) }

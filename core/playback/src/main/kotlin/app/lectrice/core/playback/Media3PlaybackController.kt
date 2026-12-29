@@ -137,6 +137,7 @@ class Media3PlaybackController(
     private var voiceStop: VoiceStop? = null
     private val failures = FailuresSoFar()
     private var reading = Reading.Stopped
+    private var isAppInFront = false
     private var engineHeld = false
     /** The book is set to its audiobook but the file can't be read (file 23 §3.7): nothing plays until it's found. */
     private var audiobookMissing = false
@@ -256,6 +257,13 @@ class Media3PlaybackController(
     }
 
     override fun forgetWaiting() = onMain(gaveWay::forget)
+
+    /** The app came to the screen or left it. Main thread. */
+    fun onAppInFront(isInFront: Boolean) {
+        isAppInFront = isInFront
+        readAhead.onAppInFront(isInFront)
+        tellEngine()
+    }
 
     override fun closed() = onMain { if (!mutable.value.isPlaying) withdraw() }
 
@@ -1055,7 +1063,10 @@ class Media3PlaybackController(
         reading = now
         readAhead.onReading(now)
         holdEngineWhileNeeded()
+        tellEngine()
     }
+
+    private fun tellEngine() = engine.onSomebodyThere(ReadAheadGovernor.isSomebodyThere(reading, isAppInFront))
 
     /** A file needs no voice. */
     private fun holdEngineWhileNeeded() = if (reading == Reading.UnderWay && !fromFile()) holdEngine() else releaseEngine()

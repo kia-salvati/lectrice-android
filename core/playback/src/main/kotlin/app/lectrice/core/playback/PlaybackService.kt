@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
@@ -48,6 +49,10 @@ class PlaybackService : MediaSessionService() {
         val builder = MediaSession.Builder(this, SentencePlayer(controller.player, controller::prepareToPlay, controller::onPausePressed, controller::previous, ::endListening)).setCallback(callback)
         if (launch != null) builder.setSessionActivity(PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         session = builder.build()
+        setForegroundServiceTimeoutMs(ForegroundStay.afterPauseMs(Build.VERSION.SDK_INT))
+        setListener(object : Listener {
+            override fun onForegroundServiceStartNotAllowedException() = Log.w(SCOPE, "foreground refused, it reads without")
+        })
     }
 
     private val callback = object : MediaSession.Callback {

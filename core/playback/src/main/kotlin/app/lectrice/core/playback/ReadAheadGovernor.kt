@@ -41,8 +41,7 @@ object ReadAheadGovernor {
             input.sleepTimerFired -> Decision(AheadMode.Off, "sleep_timer")
             input.lowMemoryWhileStopped -> Decision(AheadMode.Off, "low_memory")
             input.heat == Heat.Critical -> Decision(AheadMode.Off, "thermal_critical")
-            // Nobody waits for it any more. With the app open a short pause still fills the reserve, and after a call the reading goes on by itself.
-            input.reading == Reading.Stopped && !input.isAppInFront -> Decision(AheadMode.Off, "app_left")
+            !isSomebodyThere(input.reading, input.isAppInFront) -> Decision(AheadMode.Off, "app_left")
             pausedLong -> Decision(AheadMode.Off, "paused_60s")
             batteryLimited && !isUnderWay -> Decision(AheadMode.Off, "battery")
             input.heat == Heat.Severe -> Decision(AheadMode.Reduced, "thermal_severe")
@@ -50,6 +49,12 @@ object ReadAheadGovernor {
             else -> Decision(AheadMode.Full, "normal")
         }
     }
+
+    /**
+     * Whether anybody waits for speech at all: with the app open a pause can end any moment, and after a call the reading goes on by itself. Without
+     * anybody nothing is made ahead.
+     */
+    fun isSomebodyThere(reading: Reading, isAppInFront: Boolean): Boolean = reading != Reading.Stopped || isAppInFront
 
     /**
      * File 24 §3.10: the computer helper keeps filling its 30 minutes in Full and in Reduced (battery saver, heat: the
