@@ -31,7 +31,7 @@ Uses the core 0.6.0.
 ### Changed
 - **Another voice model no longer stops the reading.** The sentence you hear ends in the old voice, and after a moment the next one comes in the new one. If the new model can't be loaded, Lectrice goes on with the one before and says so.
 - The book you listen to is the first one in the library, with moving bars. The card "Continue listening" is there as long as you haven't listened since the app was started.
-- An export that is paused says why, on its page and in its notification. Settings → Storage says, too, when it is paused or waits. It can always be cancelled; some could only be continued.
+- An export that is paused says why, on its page and in its notification. Settings → Storage says, too, when it is paused or waits.
 - The time that is left counts the pauses. While you listen from an audiobook file, it comes from the file and is exact.
 - The sleep timer goes on when you go over to another book. If it was set to the end of the chapter and the new book has no chapters, it goes off, and a message says so.
 - A place that you found in the text is only shown. The voice stays where it is until you press a sentence.
@@ -45,6 +45,8 @@ Uses the core 0.6.0.
 - A second audiobook that is made with another voice model no longer pushes the first one aside. They are finished one after the other, and one whose voice model is missing holds up no other.
 - When several audiobooks are made, each one is announced as soon as it is ready. Only the newest one was, at the very end.
 - An audiobook that waits for another one says so. It could say that it waits while you listen.
+- An audiobook that is half made can always be cancelled, also when its voice model was deleted or memory is short. Some could only be continued.
+- A chapter that you prepare while an audiobook is made with another voice model waits for it, and is then made with the voice model you listen with. It was made with the other one, and was of no use for listening.
 - An export goes on when you press Play or change the voice model meanwhile. On some phones it could stay paused until you opened the app again.
 - Lectrice no longer closes when Android's daily limit for work in the background is used up. The exports are paused, and go on when you open the app.
 - "Export paused" goes away when the export goes on, and isn't announced again each time you open the app.
