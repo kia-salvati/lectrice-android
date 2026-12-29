@@ -57,6 +57,7 @@ Uses the core 0.6.0.
   you prepare gets ready with it, too: the phone makes that sentence while it charges. It asked the computer for it every half minute, without end.
 - With a paired computer, a phone with little free memory, or whose own voice can't be loaded, reads on. Only a sentence that is too long for the computer is left out there. The whole reading stopped, or didn't begin.
 - With a paired computer, a sentence that you go to while the reading is paused comes from the computer at once. The phone waited for up to three seconds and then made it itself.
+- "Read footnotes aloud" and "Read code & tables aloud" in Settings also count for the book you are listening to, from the next sentence on. They did nothing there until you opened the book again.
 - "Previous" on the lock screen, on a headset and in a car goes back one sentence. It started the same sentence again.
 - After the app was closed, Play on a book that was read to its end starts it again. It read only the last sentence.
 - A book with a few sentences left no longer counts as finished. And at its end a book stands at 100 percent, also when lines come after it that aren't read, such as code or a caption.

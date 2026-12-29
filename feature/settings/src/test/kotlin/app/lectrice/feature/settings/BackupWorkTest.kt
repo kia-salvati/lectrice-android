@@ -90,7 +90,7 @@ class BackupWorkTest {
         assertEquals(listOf(true to setOf("open")), backups.restored)
         assertEquals(REPORT.copy(settings = RESTORED), (model.step.value as BackupStep.Restored).report)
         assertEquals(ReadAloud(footnotes = true), settings.settings.value.readAloud)
-        assertEquals("the open book follows", ReadAloud(footnotes = true) to listOf("open" to "Lamps"), player.reads to player.retitled)
+        assertEquals("the open book follows", listOf("open" to "Lamps"), player.retitled)
         assertEquals("and so do the screens", 1, renames)
     }
 
@@ -367,12 +367,8 @@ private class FakeSettings : SettingsStore by unused() {
 
 private class FakePlayer : PlaybackController by unused() {
     override val state = MutableStateFlow(PlaybackState())
-    var reads: ReadAloud? = null
     override val waiting = MutableStateFlow<BookThatWaits?>(null)
     val retitled = mutableListOf<Pair<String, String>>()
-    override fun setReadAloud(readAloud: ReadAloud) {
-        reads = readAloud
-    }
     override fun retitle(documentId: String, title: String) {
         retitled += documentId to title
     }

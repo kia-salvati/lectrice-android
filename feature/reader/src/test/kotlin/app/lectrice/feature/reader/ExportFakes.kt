@@ -30,7 +30,6 @@ import app.lectrice.core.model.PlaybackController
 import app.lectrice.core.model.PlaybackNotice
 import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackState
-import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.Sentence
 import app.lectrice.core.model.SettingsStore
 import app.lectrice.core.model.SleepTimer
@@ -146,7 +145,6 @@ internal class FakePlayback(private val settings: FakeSettings = FakeSettings())
     override fun jumpTo(sentenceId: Int) = Unit
     override fun setSpeed(speed: PlaybackSpeed) = Unit
     override fun setVoice(voiceId: String) = Unit
-    override fun setReadAloud(readAloud: ReadAloud) = Unit
     override fun setSleepTimer(timer: SleepTimer) = Unit
     override fun setAudioSource(documentId: String, source: AudioSource) {
         settings.setAudioSource(documentId, source)

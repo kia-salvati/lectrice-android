@@ -340,11 +340,7 @@ internal class BookLoadingTest : PlayerTest() {
 
     private val withFootnotes = ReadAloud(footnotes = true)
 
-    /** As the reader and the backup do it. */
-    private fun choose(readAloud: ReadAloud) {
-        settings.update { it.copy(readAloud = readAloud) }
-        controller.setReadAloud(readAloud)
-    }
+    private fun choose(readAloud: ReadAloud) = settings.update { it.copy(readAloud = readAloud) }
 
     @Test
     fun `the sentence that plays goes on when something else is left out`() {

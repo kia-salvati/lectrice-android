@@ -239,8 +239,6 @@ interface PlaybackController {
 
     fun setVoice(voiceId: String)
 
-    fun setReadAloud(readAloud: ReadAloud)
-
     fun setSleepTimer(timer: SleepTimer)
 
     /** File 23: the book plays from its audiobook file or from speech made on the phone. If it isn't heard now, that counts as soon as it is. */

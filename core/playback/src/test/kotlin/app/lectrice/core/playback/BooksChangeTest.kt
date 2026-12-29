@@ -297,7 +297,7 @@ internal class BooksChangeTest : PlayerTest() {
         play("a", 10)
         controller.pause()
         val chosen = gate().also { library.slow["a"] = it }
-        controller.setReadAloud(ReadAloud(footnotes = true))
+        settings.update { it.copy(readAloud = ReadAloud(footnotes = true)) }
         settle()
         val listened = gate().also { library.slow["a"] = it }
         listenTo("a")
@@ -522,7 +522,7 @@ internal class BooksChangeTest : PlayerTest() {
         settings.sources["a"] = AudioSource.Generated
         val reading = begin { controller.readAgain("a") }
         settle()
-        controller.setReadAloud(ReadAloud(footnotes = true))
+        settings.update { it.copy(readAloud = ReadAloud(footnotes = true)) }
         settle()
         assertFalse(reading.isCompleted)
         lookUp.complete(Unit)
@@ -540,7 +540,7 @@ internal class BooksChangeTest : PlayerTest() {
         assertHeard("a", 10)
         assertTrue(player.playWhenReady)
         library.removed -= "a"
-        controller.setReadAloud(ReadAloud(footnotes = true))
+        settings.update { it.copy(readAloud = ReadAloud(footnotes = true)) }
         until("the new text") { state.readAloud.footnotes }
         settle()
         assertHeard("a", 15)
@@ -616,7 +616,7 @@ internal class BooksChangeTest : PlayerTest() {
         play("a", 10)
         val plays = recordPlays()
         library.places["a"] = BookPlace(150, 1_000)
-        controller.setReadAloud(ReadAloud(footnotes = true))
+        settings.update { it.copy(readAloud = ReadAloud(footnotes = true)) }
         controller.retitle("a", "Another name")
         until("footnotes") { state.readAloud.footnotes }
         settle()

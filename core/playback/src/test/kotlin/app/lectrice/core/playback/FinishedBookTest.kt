@@ -153,7 +153,6 @@ internal class FinishedBookTest : PlayerTest() {
     private fun readNotes(areRead: Boolean) {
         val readAloud = ReadAloud(footnotes = areRead)
         settings.update { it.copy(readAloud = readAloud) }
-        controller.setReadAloud(readAloud)
         until("footnotes $areRead") { state.readAloud == readAloud }
         settle()
     }

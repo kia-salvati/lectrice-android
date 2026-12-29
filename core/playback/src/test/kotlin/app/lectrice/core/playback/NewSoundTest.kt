@@ -8,6 +8,7 @@ import app.lectrice.core.model.BookPlace
 import app.lectrice.core.model.Document
 import app.lectrice.core.model.PauseStyle
 import app.lectrice.core.model.PlaybackStatus
+import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.SleepTimer
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
@@ -154,6 +155,50 @@ internal class NewSoundTest : PlayerTest() {
         assertFalse("the one that is heard isn't made again", stylesAskedFor.any { it.first == 10 })
     }
 
+    // ---- What is read aloud -------------------------------------------------------------------------------------
+
+    private fun readFootnotes(areRead: Boolean) = settings.update { it.copy(readAloud = ReadAloud(footnotes = areRead)) }
+
+    @Test
+    fun `footnotes that aren't read any more are left out from the next sentence on, and the one that is heard stays`() {
+        library.footnotes["a"] = setOf(12)
+        readFootnotes(true)
+        hearSentence10()
+        val plays = recordPlays()
+        speech.asked.clear()
+        readFootnotes(false)
+        settle()
+        assertEquals(ReadAloud(), state.readAloud)
+        assertEquals(10 to PlaybackStatus.Playing, sentence to state.status)
+        assertHeardNext(Heard(10, HALF_MS, SENTENCE_MS + NATURAL_MS), Heard(11, 0, SENTENCE_MS + NATURAL_MS), Heard(13, 0, SENTENCE_MS + NATURAL_MS))
+        assertEquals("nothing was paused", emptyList<Boolean>(), plays)
+        assertFalse("the one that is heard isn't made again", stylesAskedFor.any { it.first == 10 })
+    }
+
+    @Test
+    fun `the core plans with what is read aloud now, and the sentences that it has made stay`() {
+        library.footnotes["a"] = setOf(12)
+        hearSentence10()
+        readFootnotes(true)
+        assertHeardNext(Heard(10, HALF_MS, SENTENCE_MS + NATURAL_MS), Heard(11, 0, SENTENCE_MS + NATURAL_MS), Heard(12, 0, SENTENCE_MS + NATURAL_MS))
+        assertTrue(speech.asked.last().readAloud.footnotes)
+    }
+
+    @Test
+    fun `switched to and fro it stays as it was`() {
+        library.footnotes["a"] = setOf(12)
+        hearSentence10()
+        val order = gate().also { library.slow["a"] = it }
+        readFootnotes(true)
+        settle()
+        readFootnotes(false)
+        settle()
+        order.complete(Unit)
+        settle()
+        assertEquals(ReadAloud(), state.readAloud)
+        assertHeardNext(Heard(10, HALF_MS, SENTENCE_MS + NATURAL_MS), Heard(11, 0, SENTENCE_MS + NATURAL_MS), Heard(13, 0, SENTENCE_MS + NATURAL_MS))
+    }
+
     // ---- While a computer makes the speech ----------------------------------------------------------------------
 
     /** Told to make nothing more ahead, the core would call back what the computer has to do, and the computer would make it twice. */
@@ -297,6 +342,9 @@ internal class NewSoundTest : PlayerTest() {
         val plays = recordPlays()
         choose(PauseStyle.Long)
         switchWord()
+        readFootnotes(true)
+        settle()
+        assertEquals("the file has what it has", ReadAloud(), state.readAloud)
         assertTrue("the player's list is the same", items.zip(itemsInPlayer).all { (before, now) -> before === now })
         assertEquals(0 to emptyList<Boolean>(), cuts to plays)
         assertEquals(emptyList<Any>(), speech.asked.toList())
@@ -305,6 +353,7 @@ internal class NewSoundTest : PlayerTest() {
         controller.setAudioSource("c", AudioSource.Generated)
         until("a voice") { speech.asked.isNotEmpty() }
         assertEquals(setOf(PauseStyleRecord.LONG), speech.asked.map { it.pauses }.toSet())
+        assertEquals(setOf(true), speech.asked.map { it.readAloud.footnotes }.toSet())
     }
 
     // ---- The silence before the next sentence -------------------------------------------------------------------

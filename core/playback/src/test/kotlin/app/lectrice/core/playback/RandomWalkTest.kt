@@ -68,7 +68,7 @@ internal class RandomWalkTest : PlayerTest() {
         Step("jump", 3) { controller.jumpTo(random.nextInt(SENTENCES)) },
         Step("source", 5) { state.documentId?.let { controller.setAudioSource(it, AudioSource.entries.random(random)) } },
         Step("source of another", 3, quiet = true) { controller.setAudioSource(anotherBook(), AudioSource.entries.random(random)) },
-        Step("read aloud", 3) { controller.setReadAloud(ReadAloud(footnotes = random.nextBoolean())) },
+        Step("read aloud", 3) { settings.update { it.copy(readAloud = ReadAloud(footnotes = random.nextBoolean())) } },
         Step("timer", 3) { controller.setSleepTimer(listOfNotNull(SleepTimer.Off, SleepTimer.EndOfChapter.takeIf { state.documentId != "c" }, SleepTimer.Minutes(1, 1_500)).random(random)) },
         Step("time", 8) { passTime(random.nextLong(20, 400)) },
         Step("slow", 8) { gates += slow(anyBook()) },
@@ -229,10 +229,7 @@ internal class RandomWalkTest : PlayerTest() {
     /** Whatever could not be read or loaded meanwhile, the next change brings the newest text. */
     private fun checkText(where: String) {
         val heard = state.documentId ?: return
-        val change = scope.launch(Dispatchers.Main.immediate) {
-            controller.setReadAloud(state.readAloud)
-            controller.readAgain(heard)
-        }
+        val change = scope.launch(Dispatchers.Main.immediate) { controller.readAgain(heard) }
         until("the new text, $where") { change.isCompleted }
         assertEquals("$where: the newest text", pagesOf(heard, checkNotNull(sentence)).last(), state.pageLabel)
     }

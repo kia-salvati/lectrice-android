@@ -764,9 +764,7 @@ class ReaderViewModel(
     override fun setReadFootnotes(readFootnotes: Boolean) = setReadAloud { it.copy(footnotes = readFootnotes) }
 
     private fun setReadAloud(change: (ReadAloud) -> ReadAloud) {
-        val readAloud = change(settings.settings.value.readAloud)
-        settings.update { it.copy(readAloud = readAloud) }
-        playback.setReadAloud(readAloud)
+        settings.update { it.copy(readAloud = change(it.readAloud)) }
         follow()
     }
 

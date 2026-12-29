@@ -167,6 +167,9 @@ class Media3PlaybackController(
             settings.settings.map { it.pauses }.distinctUntilChanged().drop(1).collect(::usePauses)
         }
         scope.launch(Dispatchers.Main) {
+            settings.settings.map { it.readAloud }.distinctUntilChanged().drop(1).collect(::useReadAloud)
+        }
+        scope.launch(Dispatchers.Main) {
             wordChanges.drop(1).collect { useNewSpeech() }
         }
         scope.launch {
@@ -771,11 +774,12 @@ class Media3PlaybackController(
         makeAnew()
     }
 
-    override fun setReadAloud(readAloud: ReadAloud) = onMain {
-        settings.update { it.copy(readAloud = readAloud) }
-        val opened = document ?: return@onMain
+    private fun useReadAloud(readAloud: ReadAloud) {
+        val opened = document ?: return
+        // It came in with it already, or what is on its way comes with it ([load]).
+        if (readAloud == mutable.value.readAloud) return
         // An audiobook reads what it was made with.
-        if (fromFile() && settings.audioSource(opened.id) == AudioSource.Audiobook) return@onMain
+        if (fromFile() && settings.audioSource(opened.id) == AudioSource.Audiobook) return
         memory.onSoundChanged()
         startChange()
     }

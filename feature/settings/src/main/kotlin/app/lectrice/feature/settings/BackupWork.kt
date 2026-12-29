@@ -186,7 +186,7 @@ class BackupWork(
         work.launch {
             val ended = try {
                 val report = backups.restore(backup, takesSettings, shown + setOfNotNull(playback.state.value.documentId))
-                report.settings?.let(::use)
+                report.settings?.let { settings.update(it::applyTo) }
                 BackupStep.Restored(report)
             } catch (error: LectriceError) {
                 asked.copy(isRestoring = false, problem = error.name)
@@ -197,12 +197,6 @@ class BackupWork(
             state.value = ended
             refreshWaiting()
         }
-    }
-
-    /** The open book follows the settings by itself, except for what is read aloud. */
-    private fun use(restored: BackupSettings) {
-        settings.update(restored::applyTo)
-        playback.setReadAloud(settings.settings.value.readAloud)
     }
 
     /** The backup can have given any book another name. */
