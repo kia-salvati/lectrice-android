@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Signs the APK that GitHub built, on the computer that has the key. Before: the run belongs to this repo's own workflow and was green, it
 # built the commit that is checked out here, the download is what GitHub stored, the APK is unsigned, aligned and of the right version, and it
-# holds the same as one built here: a bad tool on GitHub's machine would show in nothing else.
+# is the same as one built here, byte for byte: a bad tool on GitHub's machine would show in nothing else.
 # After: the certificate is Lectrice's, nothing but the signature is new, and the checks of a release APK pass.
 # Usage: scripts/sign-release.sh <run id> <new folder for the result> <unsigned APK built here from the same commit>
 # The key is read from keystore.properties, as Gradle does; LECTRICE_KEYSTORE_PROPERTIES names another file.
@@ -74,7 +74,9 @@ badging="$("$build_tools/aapt2" dump badging "$apk")"
 grep -Fq "package: name='$PACKAGE' versionCode='$version_code' versionName='$version'" <<<"$badging" || wrong "the APK is $(head -n 1 <<<"$badging")"
 ! grep -q '^application-debuggable' <<<"$badging" || wrong "the APK is a debug build"
 "$build_tools/zipalign" -c -P "$PAGE_KB" 4 "$apk" >/dev/null || wrong "the APK isn't aligned for $PAGE_KB KB pages"
+# The first says which files are different, the second sees every byte, also between the files.
 scripts/compare-apks.sh "$local_apk" "$apk" || wrong "the APK built here is different"
+cmp "$local_apk" "$apk" || wrong "the APK built here holds the same files, but isn't the same byte for byte"
 
 # 4. The signature, of the same kind (v2) as every version so far has it. The passwords go to apksigner alone, and not on its command line.
 property() { sed -n "s/^$1=//p" "$keystore_properties"; }

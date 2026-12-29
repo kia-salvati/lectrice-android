@@ -29,7 +29,7 @@ somewhere else shows it. If the two are different, don't sign: find out why.
 - The run belongs to this repo's own workflow, is green, and built the commit that is checked out here, which is on GitHub's `main`.
 - The download has the checksum that GitHub states for the artifact, and holds nothing but the APK and `SHA256SUMS`.
 - The APK is unsigned, names that commit itself (`META-INF/version-control-info.textproto`), has the right package and version, is no debug build, and is aligned for 16 KB pages.
-- Every file in it is the same as in the APK built here, byte for byte.
+- It is the same as the APK built here, byte for byte: first every file in it (`scripts/compare-apks.sh`, which names the ones that are different and refuses links), then the whole APK (`cmp`).
 
 Then it signs with `apksigner` (scheme v2, as every version so far), and checks that the certificate is Lectrice's, that nothing but the signature is new (`scripts/compare-apks.sh`), and what
 `assembleRelease` checks. The passwords come from `keystore.properties` and are given to `apksigner` alone, not on its command line.
