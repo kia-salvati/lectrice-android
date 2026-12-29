@@ -25,6 +25,9 @@ class ReaderErrorsTest {
     }
 
     @Test
+    fun `an export without a voice says what to do`() = assertEquals(R.string.export_snack_no_voice, ErrorName.SpeechEngineUnavailable.exportMessage())
+
+    @Test
     fun `a bookmark on a full phone says that it wasn't saved`() = assertEquals(R.string.bookmark_error_space, ErrorName.StorageFull.bookmarkMessage())
 
     @Test

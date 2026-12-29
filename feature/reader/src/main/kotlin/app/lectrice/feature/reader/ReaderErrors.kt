@@ -17,6 +17,7 @@ internal fun ErrorName.audiobookMessage(): Int = when (this) {
 internal fun ErrorName.exportMessage(): Int = when (this) {
     ErrorName.StorageFull -> R.string.export_snack_storage_full
     ErrorName.VoiceUnknown -> R.string.export_snack_voice_unknown
+    ErrorName.SpeechEngineUnavailable -> R.string.export_snack_no_voice
     ErrorName.DocumentDamaged -> R.string.reader_snack_book_damaged
     else -> R.string.reader_failed
 }

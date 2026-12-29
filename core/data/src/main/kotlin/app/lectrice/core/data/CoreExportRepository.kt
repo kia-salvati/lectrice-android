@@ -63,7 +63,7 @@ class CoreExportRepository(private val context: Context, private val core: RustC
         state.value = core.call("list_all_exports") { it.listAllExports() }.map(::export)
     }
 
-    /** The core's export services exist only while an engine is loaded (the model in use; the work service loads another export's model when nobody listens). */
+    /** The core plans and makes exports only while an engine is loaded (the model in use; the work service loads another export's model when nobody listens). */
     private suspend fun withEngine(exportId: String? = null) {
         val ownEngineId = state.value.firstOrNull { it.id == exportId }?.engineId
         if (!engine.ensureAnyForExport(ownEngineId)) throw LectriceError(ErrorName.SpeechEngineUnavailable)
@@ -91,7 +91,6 @@ class CoreExportRepository(private val context: Context, private val core: RustC
     }
 
     override suspend fun pause(exportId: String) {
-        withEngine(exportId)
         changing.withLock { core.call("pause_export") { it.pauseExport(exportId, PauseReasonRecord.USER) } }
         refresh()
     }
@@ -130,7 +129,6 @@ class CoreExportRepository(private val context: Context, private val core: RustC
     }
 
     override suspend fun cancel(exportId: String) {
-        withEngine(exportId)
         core.call("cancel_export") { it.cancelExport(exportId) }
         refresh()
     }

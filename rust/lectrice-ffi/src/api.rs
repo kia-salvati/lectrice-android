@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use lectrice_app::documents::{DocumentOverview, GetDocumentArgs, GetFigureImageArgs, ImportPdfArgs, SaveReadingPositionArgs};
 use lectrice_app::exports::{EstimateAudioExportArgs, MarkExportSavedArgs, PauseAudioExportArgs, StartAudioExportArgs};
 use lectrice_app::library::PurgeRemovedDocumentsArgs;
-use lectrice_app::services::{Services, delete_unfinished_at_start, purge_removed_at_start};
+use lectrice_app::services::{ExportServices, Services, delete_unfinished_at_start, purge_removed_at_start};
 use lectrice_app::speech::{PrepareArgs, PrepareStatus, SpeakSentenceArgs, SpokenSentence, VoiceSampleArgs, playback_order};
 use lectrice_app::{Cancellation, RequestContext, UseCase};
 use lectrice_domain::{
@@ -21,7 +21,9 @@ use tracing::{info, warn};
 
 use crate::android_exporter::{AndroidExporter, AudioEncoderSink};
 use crate::audiobook_records::{AudiobookFileRecord, AudiobookTimelineRecord};
-use crate::composition::{LoadedEngine, Storage, assemble_services, elapsed_ms, load_engine, load_engine_deferred, voice_catalog};
+use crate::composition::{
+    LoadedEngine, Storage, assemble_services, change_exports_without_voice, elapsed_ms, load_engine, load_engine_deferred, voice_catalog,
+};
 use crate::errors::{CoreErrorInfo, CoreResult};
 use crate::export_records::{AudioExportRecord, ExportEstimateRecord, ExportRequest, PauseReasonRecord, pause_reason};
 use crate::helper::{HelperConfig, HelperLink, HelperListener, HelperStateRecord, NetworkBinder, PairOutcome, lock};
@@ -372,9 +374,10 @@ impl LectriceCore {
         Ok(self.services().library.list_all_exports.run(&self.context(), ())?.into_iter().map(Into::into).collect())
     }
 
+    /// Works without an engine, as [`LectriceCore::cancel_export`] does.
     pub fn pause_export(&self, export_id: String, reason: PauseReasonRecord) -> CoreResult<AudioExportRecord> {
         let args = PauseAudioExportArgs { id: ExportId::new(export_id), reason: pause_reason(reason) };
-        Ok(self.services().exports()?.pause.run(&self.context(), args)?.into())
+        Ok(self.change_exports(|exports| exports.pause.run(&self.context(), args.clone()))?.into())
     }
 
     /// Pauses every running export (thermal critical, battery, the time limit).
@@ -392,8 +395,9 @@ impl LectriceCore {
         Ok(self.services().exports()?.resume_one.run(&self.context(), ExportId::new(export_id))?.into())
     }
 
+    /// Works without an engine: whoever has deleted the voice, or has no memory for it, can still give up what is half made.
     pub fn cancel_export(&self, export_id: String) -> CoreResult<()> {
-        self.services().exports()?.cancel.run(&self.context(), ExportId::new(export_id))?;
+        self.change_exports(|exports| exports.cancel.run(&self.context(), ExportId::new(export_id.clone())))?;
         Ok(())
     }
 
@@ -640,6 +644,21 @@ impl LectriceCore {
 }
 
 impl LectriceCore {
+    /// Without an engine the change is made beside a stand-in for one. It waits for an engine that is being loaded, which would not know of it.
+    fn change_exports<T>(&self, change: impl Fn(&ExportServices) -> AppResult<T>) -> AppResult<T> {
+        if let Ok(exports) = self.services().exports() {
+            return change(&exports);
+        }
+        let _reloading = lock(&self.reloading);
+        let mut loaded = self.write();
+        if let Ok(exports) = loaded.services.exports() {
+            return change(&exports);
+        }
+        let (changed, services) = change_exports_without_voice(&self.config, &self.storage, change)?;
+        loaded.services = services;
+        Ok(changed)
+    }
+
     pub(crate) fn read(&self) -> RwLockReadGuard<'_, Loaded> {
         self.loaded.read().unwrap_or_else(|poisoned| poisoned.into_inner())
     }

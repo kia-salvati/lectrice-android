@@ -173,7 +173,7 @@ class EngineHost(
     }
 
     /**
-     * Some engine, whichever: the core changes exports only while it has one. The active model goes first, as a listener may want it in a moment;
+     * Some engine, whichever: the core plans and makes exports only while it has one. The active model goes first, as a listener may want it in a moment;
      * [engineId], the export's own, when that one can't be loaded.
      */
     suspend fun ensureAnyForExport(engineId: String?): Boolean =

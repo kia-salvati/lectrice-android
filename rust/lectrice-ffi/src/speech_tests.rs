@@ -7,8 +7,8 @@ use tempfile::TempDir;
 
 use crate::test_phone::{CLIP_MS, InventedEncoder, InventedVoice, VOICE, id, open, save_book, wait_until};
 use crate::{
-    AudioExportRecord, CancelSignal, CoreError, ExportRequest, ExportStatusRecord, LectriceCore, PauseReasonRecord, PauseStyleRecord, ReadAloudRecord,
-    SpeakArgs, SpokenAudio,
+    AudioExportRecord, CancelSignal, CoreError, EngineStatus, ExportRequest, ExportStatusRecord, LectriceCore, PauseReasonRecord, PauseStyleRecord,
+    ReadAloudRecord, SpeakArgs, SpokenAudio,
 };
 
 const STYLES: [PauseStyleRecord; 3] = [PauseStyleRecord::Short, PauseStyleRecord::Natural, PauseStyleRecord::Long];
@@ -148,4 +148,39 @@ fn an_audiobook_says_which_sentences_it_left_out_and_why_it_waits() {
     phone.voice.get_well();
     phone.core.resume_exports().unwrap();
     assert_eq!(phone.wait_for(ExportStatusRecord::Done).error_name, None);
+}
+
+/// Its voice model was deleted, or there is too little memory for one: nothing is made then, but the listener still decides what becomes of an
+/// audiobook that is half made.
+#[test]
+fn an_audiobook_is_paused_and_cancelled_also_without_a_voice() {
+    let phone = phone();
+    phone.core.set_encoder_sink(Arc::new(InventedEncoder::default()));
+    // The whole book, which has several parts.
+    let whole_book = ExportRequest { range_from: None, range_to: None, ..phone.request(PauseStyleRecord::Short) };
+    phone.voice.stop_before("Boat 39");
+    let id = phone.core.start_export(whole_book.clone()).unwrap().id;
+    wait_until("a sentence near the end", || phone.voice.said().iter().any(|text| text.starts_with("Boat 38")));
+    let parts = phone.folder.path().join("data/exports/parts").join(&id);
+    let has_parts = || parts.read_dir().is_ok_and(|mut files| files.next().is_some());
+    phone.core.pause_export(id.clone(), PauseReasonRecord::System).unwrap();
+    phone.voice.go_on();
+    phone.core.unload_engine();
+    assert_eq!((phone.export().paused_by, has_parts()), (Some(PauseReasonRecord::System), true));
+
+    let paused = phone.core.pause_export(id.clone(), PauseReasonRecord::User).unwrap();
+    assert_eq!(paused.paused_by, Some(PauseReasonRecord::User));
+    assert_eq!(phone.export().paused_by, Some(PauseReasonRecord::User), "the list says it, too");
+    assert!(phone.core.resume_export(id.clone()).is_err(), "nothing could make it");
+
+    phone.core.cancel_export(id.clone()).unwrap();
+    assert_eq!((phone.export().status, has_parts()), (ExportStatusRecord::Cancelled, false));
+    assert_eq!(phone.core.engine_status(), EngineStatus::Unloaded);
+    phone.core.use_engine(phone.voice.clone());
+    assert_eq!(phone.export().status, ExportStatusRecord::Cancelled, "a voice that comes back doesn't bring it back");
+    phone.core.delete_export(id).unwrap();
+    assert!(phone.core.list_all_exports().unwrap().is_empty());
+
+    phone.core.start_export(whole_book).unwrap();
+    phone.wait_for(ExportStatusRecord::Done);
 }

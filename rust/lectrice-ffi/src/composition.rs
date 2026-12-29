@@ -7,10 +7,10 @@ use std::time::Instant;
 
 use lectrice_app::documents::Openings;
 use lectrice_app::exports::ExportSettings;
-use lectrice_app::services::{Adapters, Services, Settings, SpeechOptions, assemble_with};
+use lectrice_app::services::{Adapters, ExportServices, Services, Settings, SpeechOptions, assemble_with};
 use lectrice_app::speech::ReadAheadSettings;
 use lectrice_domain::cleaning::RuleBasedCleaner;
-use lectrice_domain::{AppResult, PdfPageSource, SpeechEngine, SpeechHelper, Voice, VoiceId};
+use lectrice_domain::{AppError, AppResult, ErrorName, PdfPageSource, SpeechEngine, SpeechHelper, Voice, VoiceId};
 use lectrice_infra::{
     CachedLibrary, DeferredSpeechEngine, FsAudioCache, FsCorrectionStore, FsDocumentRepository, FsExportRecordStore, FsVoiceSampleCache, FsWaitingPlaces,
     IsolatedPdfReader, KokoroSettings, KokoroSpeechEngine, PdfLimits, PdfReader, PdfiumTextSource, SentencexSplitter, Sha256ContentHasher, SonicTimeStretch,
@@ -139,6 +139,44 @@ pub fn load_engine_deferred(config: &EngineConfig) -> (EngineStatus, Option<(Loa
 /// The engine's voices without loading it, so the voice menus work before a model is there.
 pub fn voice_catalog() -> Vec<Voice> {
     KokoroSpeechEngine::voice_catalog()
+}
+
+/// Stands in for a voice while none is loaded: the core changes exports only beside an engine. It says nothing, and no export is made with it.
+struct NoVoice;
+
+impl NoVoice {
+    /// Records of the first version have no engine yet: they get the next real one, and not this.
+    const ID: &str = "";
+    const SAMPLE_RATE: u32 = 24_000;
+}
+
+impl SpeechEngine for NoVoice {
+    fn id(&self) -> &str {
+        Self::ID
+    }
+
+    fn voices(&self) -> Vec<Voice> {
+        voice_catalog()
+    }
+
+    fn sample_rate(&self) -> u32 {
+        Self::SAMPLE_RATE
+    }
+
+    fn synthesize(&self, _request: lectrice_domain::SpeechRequest) -> AppResult<lectrice_domain::Audio> {
+        Err(AppError::new(ErrorName::SpeechEngineUnavailable))
+    }
+}
+
+/// Changes an export while no voice is loaded, and gives the services that know of it.
+pub fn change_exports_without_voice<T>(
+    config: &CoreConfig,
+    storage: &Storage,
+    change: impl FnOnce(&ExportServices) -> AppResult<T>,
+) -> AppResult<(T, Services)> {
+    let stand_in = LoadedEngine { engine: Arc::new(NoVoice), load_ms: 0 };
+    let changed = change(&*assemble_services(config, storage, Some(&stand_in), None)?.exports()?)?;
+    Ok((changed, assemble_services(config, storage, None, None)?))
 }
 
 /// `helper`: the paired computer, when the helper is on (file 24); the services then fill through it.
