@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -49,7 +50,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -61,6 +64,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -446,21 +450,38 @@ private fun EmptyLibrary(damaged: DamagedLine?, waitingBooks: Int, onSettings: (
     val c = LectriceTheme.colors
     Column(Modifier.fillMaxSize()) {
         LibraryHeader(onSettings)
-        Column(
-            Modifier.weight(1f).fillMaxWidth().padding(horizontal = LectriceTheme.space.l),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Text(stringResource(R.string.library_empty_title), style = LectriceTheme.type.titleL, textAlign = TextAlign.Center)
-            Text(stringResource(R.string.library_empty_body), Modifier.padding(top = LectriceTheme.space.s).width(EMPTY_TEXT_WIDTH), style = LectriceTheme.type.body, color = c.fg2, textAlign = TextAlign.Center)
-            Text(stringResource(R.string.library_empty_limits), Modifier.padding(top = LectriceTheme.space.m), style = LectriceTheme.type.caption, color = c.fg2, textAlign = TextAlign.Center)
-            damaged?.let { DamagedText(it, Modifier.padding(top = LectriceTheme.space.xl), TextAlign.Center) }
-            if (waitingBooks > 0) {
-                val waiting = pluralStringResource(R.plurals.library_waiting_books, waitingBooks, waitingBooks)
-                Text(waiting, Modifier.padding(top = LectriceTheme.space.xl), style = LectriceTheme.type.bodyS, color = c.fg2, textAlign = TextAlign.Center)
+        val bars = WindowInsets.navigationBars.asPaddingValues()
+        val besideFab = bars.calculateEndPadding(LocalLayoutDirection.current) + ABOVE_FAB
+        val aboveFab = bars.calculateBottomPadding() + maxOf(ABOVE_FAB, LocalBottomRoom.current)
+        val atBottom = bars.calculateBottomPadding() + LectriceTheme.space.l
+        BoxWithConstraints(Modifier.weight(1f)) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()).heightIn(min = maxHeight).fillMaxWidth().inTheMiddle(besideFab, aboveFab, atBottom).padding(horizontal = LectriceTheme.space.l),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(stringResource(R.string.library_empty_title), style = LectriceTheme.type.titleL, textAlign = TextAlign.Center)
+                Text(stringResource(R.string.library_empty_body), Modifier.padding(top = LectriceTheme.space.s).width(EMPTY_TEXT_WIDTH), style = LectriceTheme.type.body, color = c.fg2, textAlign = TextAlign.Center)
+                Text(stringResource(R.string.library_empty_limits), Modifier.padding(top = LectriceTheme.space.m), style = LectriceTheme.type.caption, color = c.fg2, textAlign = TextAlign.Center)
+                damaged?.let { DamagedText(it, Modifier.padding(top = LectriceTheme.space.xl), TextAlign.Center) }
+                if (waitingBooks > 0) {
+                    val waiting = pluralStringResource(R.plurals.library_waiting_books, waitingBooks, waitingBooks)
+                    Text(waiting, Modifier.padding(top = LectriceTheme.space.xl), style = LectriceTheme.type.bodyS, color = c.fg2, textAlign = TextAlign.Center)
+                }
             }
         }
     }
+}
+
+/**
+ * In the middle of the least height, or higher where it would reach under the round button: [besideFab] and [aboveFab] is the room that this one
+ * takes. Where all that doesn't fit it is higher than the screen, and scrolls; [atBottom] is left under it at least.
+ */
+private fun Modifier.inTheMiddle(besideFab: Dp, aboveFab: Dp, atBottom: Dp): Modifier = layout { measurable, constraints ->
+    val content = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+    val width = constraints.maxWidth
+    val below = (if ((width + content.width) / 2 > width - besideFab.roundToPx()) aboveFab else atBottom).roundToPx()
+    val height = maxOf(constraints.minHeight, content.height + below)
+    layout(width, height) { content.place((width - content.width) / 2, minOf((height - content.height) / 2, height - content.height - below)) }
 }
 
 @Composable
