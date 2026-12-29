@@ -46,9 +46,9 @@ data class PlaceLabels(
 
     /** Listen view progress: "38 % of chapter 7", "38 % of Preface"; null chapter → book percent given by the caller. */
     fun listenProgress(bookPercent: Int): String = when {
-        chapter?.number != null && chapterPercent != null -> "$chapterPercent % of chapter ${chapter.number}"
-        chapter != null && chapterPercent != null -> "$chapterPercent % of ${chapter.name}"
-        else -> "$bookPercent % of the book"
+        chapter?.number != null && chapterPercent != null -> "${Progress.percentText(chapterPercent)} of chapter ${chapter.number}"
+        chapter != null && chapterPercent != null -> "${Progress.percentText(chapterPercent)} of ${chapter.name}"
+        else -> "${Progress.percentText(bookPercent)} of the book"
     }
 
     /** Listen view top line 2: the section title, else the chapter title, else "p. 12". */
@@ -67,7 +67,7 @@ data class PlaceLabels(
         val page = "Page $pageLabel · PDF page $pdfPage of $pageCount"
         if (chapterPercent == null || chapterSecondsLeft == null) return page
         val left = Progress.formatTimeLeft(chapterSecondsLeft).removeSuffix(" left")
-        return "$chapterPercent % of this chapter · $left left in it · $page"
+        return "${Progress.percentText(chapterPercent)} of this chapter · $left left in it · $page"
     }
 
     companion object {

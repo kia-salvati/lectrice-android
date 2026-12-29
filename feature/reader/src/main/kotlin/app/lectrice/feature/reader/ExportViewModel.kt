@@ -281,7 +281,7 @@ class ExportViewModel(
         val summary = listOfNotNull(made, export.rangeLabel).joinToString(" · ")
         val detail = when (kind) {
             ProgressKind.Running -> "Part ${export.partsDone + 1} of ${export.partsTotal}" + (export.secondsLeft?.let { " · about ${Progress.formatDuration(it.toDouble())} left" } ?: "")
-            else -> "${export.percent} %"
+            else -> Progress.percentText(export.percent)
         }
         val (needed, free) = if (kind == ProgressKind.OutOfSpaceParts || kind == ProgressKind.OutOfSpaceAssemble) neededForResume(export, kind) else null to null
         state.update { it.copy(page = ExportPage.Progress(export, kind, summary, detail, needed, free)) }
@@ -331,7 +331,7 @@ class ExportViewModel(
             subtitle = when {
                 status.inUse -> "In use · ${Sizes.format(status.model.installedBytes)}"
                 installed -> "Installed · ${Sizes.format(status.model.installedBytes)}"
-                percent != null -> "Downloading · $percent %"
+                percent != null -> "Downloading · ${Progress.percentText(percent)}"
                 else -> "Not downloaded"
             },
             installed = installed,

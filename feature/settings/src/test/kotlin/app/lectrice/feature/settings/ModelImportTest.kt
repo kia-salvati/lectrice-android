@@ -185,7 +185,7 @@ class ModelImportTest {
     fun `each card says how far its own download is`() = runTest(dispatcher) {
         val waiting = ModelInstallState.Downloading(25_000_000, 100_000_000, paused = true, waitingForNetwork = false, waitingForWifi = false)
         models.statuses.value = listOf(ModelStatus(MODEL, ModelInstallState.NotInstalled, inUse = false), ModelStatus(MODEL.copy(id = "small"), waiting, inUse = false))
-        assertEquals(listOf(null, "25 MB of 100 MB · 25 %"), viewModel().uiState.value.cards.map { it.progressLine })
+        assertEquals(listOf(null, "25 MB of 100 MB · 25\u00A0%"), viewModel().uiState.value.cards.map { it.progressLine })
     }
 
     @Test

@@ -19,7 +19,7 @@
     <string name="look_page_airy">Airy</string>
     <string name="look_page_clear">Clear letters</string>
     <string name="look_size">Text size</string>
-    <string name="look_percent">%1$d %%</string>
+    <string name="look_percent">%1$d\u00A0%%</string>
     <string name="look_smaller">Smaller text</string>
     <string name="look_larger">Larger text</string>
     <string name="look_paper">Paper</string>

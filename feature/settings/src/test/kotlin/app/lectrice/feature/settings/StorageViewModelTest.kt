@@ -120,13 +120,13 @@ class StorageViewModelTest {
             exports.exports.value = listOf(export)
             val model = storage(removal())
             runCurrent()
-            assertEquals("$words · 42 % · 0 B so far", model.uiState.value.exports.single().meta)
+            assertEquals("$words · 42\u00A0% · 0 B so far", model.uiState.value.exports.single().meta)
         }
         exports.exports.value = listOf(paused(PauseReason.System))
         exports.systemPauseCause.value = mapOf(running.id to SystemPauseCause.NoVoice)
         val model = storage(removal())
         runCurrent()
-        assertEquals("Waiting for the voice · 42 % · 0 B so far", model.uiState.value.exports.single().meta)
+        assertEquals("Waiting for the voice · 42\u00A0% · 0 B so far", model.uiState.value.exports.single().meta)
     }
 
     @Test

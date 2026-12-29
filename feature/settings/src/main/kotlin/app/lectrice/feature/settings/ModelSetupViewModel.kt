@@ -215,7 +215,7 @@ class ModelSetupViewModel(
     private fun progressLine(doneBytes: Long, totalBytes: Long): String {
         val (done, total) = Sizes.format(doneBytes) to Sizes.format(totalBytes)
         val almost = if (doneBytes < totalBytes && done == total) "almost " else ""
-        return "$almost$done of $total · ${Progress.percentDone(doneBytes, totalBytes)} %"
+        return "$almost$done of $total · ${Progress.percentText(Progress.percentDone(doneBytes, totalBytes))}"
     }
 
     override fun select(modelId: String) = state.update { it.copy(selectedId = modelId) }

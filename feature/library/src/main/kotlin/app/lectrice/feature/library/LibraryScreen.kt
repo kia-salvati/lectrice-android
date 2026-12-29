@@ -104,6 +104,7 @@ import app.lectrice.core.designsystem.UsesScreen
 import app.lectrice.core.model.BookNames
 import app.lectrice.core.model.BookProgress
 import app.lectrice.core.model.ErrorName
+import app.lectrice.core.model.Progress
 import app.lectrice.core.model.Sizes
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -208,8 +209,8 @@ private fun LibraryList(state: LibraryUiState, actions: LibraryActions) {
     DisposableEffect(actions) { onDispose { actions.rowsSeen(emptySet()) } }
     KeepRowsInPlace(listState, state)
     val stacked = LocalDensity.current.fontScale >= STACK_FONT_SCALE
-    val bottomSpace = maxOf(LIST_BOTTOM_SPACE, WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + LocalBottomRoom.current)
     val canExport = !state.isVoiceMissing
+    val bottomSpace = maxOf(LIST_BOTTOM_SPACE, WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + LocalBottomRoom.current)
     LazyColumn(state = listState, contentPadding = PaddingValues(bottom = bottomSpace), modifier = Modifier.fillMaxSize()) {
         item("header") { LibraryHeader(actions::openSettings) }
         if (state.listFailed) {
@@ -304,7 +305,7 @@ private fun ContinueCardView(card: ContinueCard, canExport: Boolean, actions: Li
                     Text(card.title, Modifier.padding(top = LectriceTheme.space.xs), style = LectriceTheme.type.titleM, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     card.location?.let { StatusLine(it) }
                     LinearProgress(card.progress.percent / PERCENT, Modifier.padding(top = LectriceTheme.space.m))
-                    Text(if (card.timeLeft != null) "${card.progress.percent} % · ${card.timeLeft}" else "${card.progress.percent} %", Modifier.padding(top = LectriceTheme.space.xs), style = LectriceTheme.type.caption, color = c.fg2)
+                    Text(listOfNotNull(Progress.percentText(card.progress.percent), card.timeLeft).joinToString(" · "), Modifier.padding(top = LectriceTheme.space.xs), style = LectriceTheme.type.caption, color = c.fg2)
                 }
             }
             val playLabel = when (val label = card.playLabel) {

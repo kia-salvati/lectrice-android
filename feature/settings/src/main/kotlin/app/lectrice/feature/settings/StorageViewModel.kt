@@ -11,6 +11,7 @@ import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.LibraryRepository
 import app.lectrice.core.model.ModelInstallState
 import app.lectrice.core.model.PlaybackController
+import app.lectrice.core.model.Progress
 import app.lectrice.core.model.RemovalController
 import app.lectrice.core.model.Sizes
 import app.lectrice.core.model.VoiceModelRepository
@@ -192,7 +193,7 @@ class StorageViewModel(
             else -> "File deleted or moved"
         }
         val meta = if (export.isUnfinished) {
-            "${stand(export)} · ${export.percent} % · ${Sizes.format(exports.partsBytes(export.id))} so far"
+            "${stand(export)} · ${Progress.percentText(export.percent)} · ${Sizes.format(exports.partsBytes(export.id))} so far"
         } else {
             "$voice · ${export.speed.label} · ${Sizes.format(export.fileBytes ?: 0)} · $place"
         }

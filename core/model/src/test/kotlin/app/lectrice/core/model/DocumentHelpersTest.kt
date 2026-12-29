@@ -69,7 +69,7 @@ class DocumentHelpersTest {
         val labels = PlaceLabels.of(document, order, 2, ListeningPace(), Pages.labelLookup(document.pages))
         assertEquals(listOf(StatusPart("Ch. 1"), StatusPart("p. ii")), labels.pillLocation(hasToc = true))
         assertEquals("Ch. 1 · The Long Book", labels.mediaArtist("The Long Book"))
-        assertEquals("33 % of chapter 1", labels.listenProgress(50))
+        assertEquals("33\u00A0% of chapter 1", labels.listenProgress(50))
     }
 
     @Test

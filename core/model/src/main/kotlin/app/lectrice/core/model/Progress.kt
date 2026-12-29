@@ -19,6 +19,9 @@ object Progress {
     /** Share of a download that is on the phone, 0–100: one number for the screen, the banner and the notification. */
     fun percentDone(doneBytes: Long, totalBytes: Long): Int = if (totalBytes > 0) (doneBytes * ALL_PERCENT / totalBytes).toInt() else 0
 
+    /** "42 %". No line ends between the two. */
+    fun percentText(percent: Int): String = "$percent\u00A0%"
+
     /** "under a minute left", "12 min left", "4 h 5 min left". */
     fun formatTimeLeft(seconds: Double): String {
         val minutes = ceil(seconds / SECONDS_PER_MINUTE).toInt()

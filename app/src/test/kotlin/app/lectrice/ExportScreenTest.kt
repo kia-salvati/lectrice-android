@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.core.graphics.Insets
 import app.lectrice.core.model.Paper
 import app.lectrice.core.model.PauseStyle
@@ -135,12 +136,12 @@ class ExportScreenTest {
         val running = ExportPagesForTests.all.getValue("running")
         val progress = running.page as ExportPage.Progress
         val words = mapOf(
-            ProgressKind.PausedByUser to listOf("Paused · 42 %"),
-            ProgressKind.PausedUnreadable to listOf("Paused · 42 %", "The voice could not read three sentences in a row. The finished parts are kept."),
-            ProgressKind.PausedNoVoice to listOf("Waiting for the voice · 42 %", "It continues by itself when the voice is there."),
-            ProgressKind.PausedTimeLimit to listOf("Paused · 42 %", "It continues when you open Lectrice."),
-            ProgressKind.PausedHeat to listOf("Paused · 42 %", "It continues when it cools down."),
-            ProgressKind.PausedBattery to listOf("Paused · 42 %", "It continues while charging."),
+            ProgressKind.PausedByUser to listOf("Paused · 42\u00A0%"),
+            ProgressKind.PausedUnreadable to listOf("Paused · 42\u00A0%", "The voice could not read three sentences in a row. The finished parts are kept."),
+            ProgressKind.PausedNoVoice to listOf("Waiting for the voice · 42\u00A0%", "It continues by itself when the voice is there."),
+            ProgressKind.PausedTimeLimit to listOf("Paused · 42\u00A0%", "It continues when you open Lectrice."),
+            ProgressKind.PausedHeat to listOf("Paused · 42\u00A0%", "It continues when it cools down."),
+            ProgressKind.PausedBattery to listOf("Paused · 42\u00A0%", "It continues while charging."),
         )
         for ((kind, lines) in words) {
             then { app.export = running.copy(page = progress.copy(kind = kind)) }
@@ -149,6 +150,21 @@ class ExportScreenTest {
             for (button in listOf("Continue", "Cancel export")) {
                 assertEquals("$kind: $button", 1, compose.onAllNodes(hasText(button, substring = true) and hasClickAction()).fetchSemanticsNodes().size)
             }
+        }
+    }
+
+    @Test
+    fun `no line ends between a number and its percent sign, whatever the size of the letters`() {
+        open("w360dp-h640dp-xhdpi")
+        then { app.navigator.push(Screen.Export("b")) }
+        val running = ExportPagesForTests.all.getValue("running")
+        val progress = running.page as ExportPage.Progress
+        for (scale in listOf(1f, 1.3f, 1.5f, 1.8f, 2f)) for (kind in listOf(ProgressKind.Running, ProgressKind.PausedByUser, ProgressKind.PausedNoVoice)) {
+            then { app.fontScale = scale; app.export = running.copy(page = progress.copy(kind = kind)) }
+            val node = compose.onNode(hasText("%", substring = true), useUnmergedTree = true).fetchSemanticsNode()
+            val layout = mutableListOf<TextLayoutResult>().also { node.config[SemanticsActions.GetTextLayoutResult].action!!(it) }.single()
+            val lines = (0 until layout.lineCount).map { layout.layoutInput.text.text.substring(layout.getLineStart(it), layout.getLineEnd(it)) }
+            assertTrue("$kind at $scale: $lines", lines.none { it.trim().startsWith("%") })
         }
     }
 

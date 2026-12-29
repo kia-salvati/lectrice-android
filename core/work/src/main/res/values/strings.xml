@@ -2,8 +2,8 @@
 <resources>
     <string name="channel_work">Downloads and exports</string>
     <string name="channel_results">Export results</string>
-    <string name="work_downloading">Downloading the voice · %1$d %%</string>
-    <string name="work_exporting">Exporting %1$s · %2$d %%</string>
+    <string name="work_downloading">Downloading the voice · %1$d\u00A0%%</string>
+    <string name="work_exporting">Exporting %1$s · %2$d\u00A0%%</string>
     <string name="work_export_waiting">Export waiting · %1$s</string>
     <string name="work_export_waiting_listening">Continues when you stop listening.</string>
     <string name="work_export_ready">Audiobook ready · %1$s</string>

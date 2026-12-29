@@ -110,7 +110,7 @@ class LibraryRowsTest {
             open(size)
             for (scale in listOf(1f, 1.3f, 1.5f, 1.8f, 2f)) {
                 then { app.fontScale = scale }
-                val texts = listOf("page", " %", "New", "Finished").flatMap(::drawn)
+                val texts = listOf("page", "\u00A0%", "New", "Finished").flatMap(::drawn)
                 assertEquals("$size at $scale", rows.size * 2, texts.size)
                 for ((node, layout) in texts) {
                     val name = "“${node.words()}” $size at $scale"
@@ -118,7 +118,7 @@ class LibraryRowsTest {
                     assertTrue("$name: ${layout.lines()}", layout.lines().dropLast(1).all { it.last().isWhitespace() })
                     assertTrue(name, node.boundsInRoot.right <= compose.onRoot().fetchSemanticsNode().boundsInRoot.right - 16 * layout.layoutInput.density.density)
                 }
-                val words = drawn(" %") + drawn("New") + drawn("Finished")
+                val words = drawn("\u00A0%") + drawn("New") + drawn("Finished")
                 assertTrue("$size at $scale", words.all { (_, layout) -> layout.lineCount == 1 })
             }
             app.fontScale = 1f

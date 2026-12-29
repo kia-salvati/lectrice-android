@@ -398,7 +398,7 @@ class ReaderViewModel(
             bookFraction = fraction(sentenceId, opened),
             bufferedFraction = bufferedFraction(playing, opened, currentOrder),
             chapterTicks = chapterStarts.takeIf { it.size <= MAX_TICKS }.orEmpty().map { fraction(it, opened) },
-            sliderCaption = listOfNotNull(labels.chapter?.number?.let { "Ch. $it" }, "$bookPercent %").joinToString(" · "),
+            sliderCaption = listOfNotNull(labels.chapter?.number?.let { "Ch. $it" }, Progress.percentText(bookPercent)).joinToString(" · "),
             chapterLineTitle = labels.chapterLineTitle(),
             chapterLineDetail = labels.chapterLineDetail(),
             hasToc = hasToc,
