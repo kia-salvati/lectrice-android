@@ -14,12 +14,21 @@ signs the APK there. The workflow runs on every version tag, and by hand under A
 **A build without a signature must be asked for by name.** Without the key and without that option a release build still fails. No phone installs an unsigned APK, so one that is published by mistake
 does no harm.
 
+## Signing, step by step
+1. Check out the commit of the version, the one on GitHub's `main`, with no changed files and without a `.cargo/config.toml`.
+2. Build the same APK here: `./gradlew :app:assembleRelease -Plectrice.unsignedRelease=true`. It is `app/build/outputs/apk/release/app-release-unsigned.apk`.
+3. Wait until the workflow is green for this commit, and take its run id: `gh run list --workflow android-release.yml`.
+4. `scripts/sign-release.sh <run id> <new folder> app/build/outputs/apk/release/app-release-unsigned.apk`
+
+**The APK built here is required.** A bad tool or library on GitHub's machine could put something into the APK, and every checksum of the run would still be right. Only an APK that was built
+somewhere else shows it. If the two are different, don't sign: find out why.
+
 ## What signing checks
-`scripts/sign-release.sh <run id> <new folder> [<unsigned APK built here>]` signs only when all of this holds:
+`scripts/sign-release.sh` signs only when all of this holds:
 - The run belongs to this repo's own workflow, is green, and built the commit that is checked out here, which is on GitHub's `main`.
 - The download has the checksum that GitHub states for the artifact, and holds nothing but the APK and `SHA256SUMS`.
 - The APK is unsigned, names that commit itself (`META-INF/version-control-info.textproto`), has the right package and version, is no debug build, and is aligned for 16 KB pages.
-- With an APK built here from the same commit: every file in both is the same.
+- Every file in it is the same as in the APK built here, byte for byte.
 
 Then it signs with `apksigner` (scheme v2, as every version so far), and checks that the certificate is Lectrice's, that nothing but the signature is new (`scripts/compare-apks.sh`), and what
 `assembleRelease` checks. The passwords come from `keystore.properties` and are given to `apksigner` alone, not on its command line.
