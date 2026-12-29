@@ -209,6 +209,7 @@ private fun LibraryList(state: LibraryUiState, actions: LibraryActions) {
     KeepRowsInPlace(listState, state)
     val stacked = LocalDensity.current.fontScale >= STACK_FONT_SCALE
     val bottomSpace = maxOf(LIST_BOTTOM_SPACE, WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + LocalBottomRoom.current)
+    val canExport = !state.isVoiceMissing
     LazyColumn(state = listState, contentPadding = PaddingValues(bottom = bottomSpace), modifier = Modifier.fillMaxSize()) {
         item("header") { LibraryHeader(actions::openSettings) }
         if (state.listFailed) {
@@ -219,7 +220,7 @@ private fun LibraryList(state: LibraryUiState, actions: LibraryActions) {
             }
         }
         state.banner?.let { banner -> item("banner") { LibraryBannerView(banner, actions::bannerAction, Modifier.padding(start = LectriceTheme.space.l, end = LectriceTheme.space.l, bottom = LectriceTheme.space.l)) } }
-        state.continueCard?.let { card -> item("card") { ContinueCardView(card, actions, stacked) } }
+        state.continueCard?.let { card -> item("card") { ContinueCardView(card, canExport, actions, stacked) } }
         item("recent") {
             Text(stringResource(R.string.library_recent), Modifier.padding(start = LectriceTheme.space.l, top = LectriceTheme.space.xl, end = LectriceTheme.space.l).semantics { heading() }, style = LectriceTheme.type.sectionHeader)
         }
@@ -229,7 +230,7 @@ private fun LibraryList(state: LibraryUiState, actions: LibraryActions) {
             Divider(inset = 72.dp)
         }
         itemsIndexed(state.recent, key = { _, row -> row.documentId }) { index, row ->
-            RecentRowView(row, actions, stacked)
+            RecentRowView(row, canExport, actions, stacked)
             if (index < state.recent.lastIndex) Divider(inset = 72.dp)
         }
         if (showPlaceholders && state.loading) {
@@ -282,9 +283,9 @@ private fun LibraryBannerView(banner: LibraryBanner, onAction: () -> Unit, modif
 }
 
 @Composable
-private fun ContinueCardView(card: ContinueCard, actions: LibraryActions, stacked: Boolean) {
+private fun ContinueCardView(card: ContinueCard, canExport: Boolean, actions: LibraryActions, stacked: Boolean) {
     val c = LectriceTheme.colors
-    val bookActions = bookActions(card.documentId, actions)
+    val bookActions = bookActions(card.documentId, canExport, actions)
     LectriceCard(
         Modifier
             .padding(horizontal = LectriceTheme.space.l)
@@ -330,7 +331,7 @@ private fun ContinueCardView(card: ContinueCard, actions: LibraryActions, stacke
 
 /** At [stacked] font sizes "34 %" moves under the title, start-aligned, so the text keeps the full width. */
 @Composable
-private fun RecentRowView(row: RecentRow, actions: LibraryActions, stacked: Boolean) {
+private fun RecentRowView(row: RecentRow, canExport: Boolean, actions: LibraryActions, stacked: Boolean) {
     val c = LectriceTheme.colors
     val action: @Composable (Modifier, Alignment.Horizontal) -> Unit = { modifier, align ->
         Column(modifier, horizontalAlignment = align, verticalArrangement = Arrangement.spacedBy(LectriceTheme.space.xs)) {
@@ -347,7 +348,7 @@ private fun RecentRowView(row: RecentRow, actions: LibraryActions, stacked: Bool
             onClick = { actions.openBook(row.documentId) },
             onLongClick = { actions.openBookSheet(row.documentId) },
             contentDescription = row.spoken(),
-            customActions = bookActions(row.documentId, actions),
+            customActions = bookActions(row.documentId, canExport, actions),
             leading = { CoverTile(row.initials, row.hue) },
             extra = {
                 FirstThatFits(factLines(row.pages, row.time?.shown, row.opened), style = LectriceTheme.type.rowMeta, color = c.fg2)
@@ -383,7 +384,8 @@ private fun factLines(pages: String, time: String?, opened: String): List<String
 
 /** What holding a book offers, for TalkBack. */
 @Composable
-private fun bookActions(documentId: String, actions: LibraryActions): List<CustomAccessibilityAction> = listOf(
+private fun bookActions(documentId: String, canExport: Boolean, actions: LibraryActions): List<CustomAccessibilityAction> = listOfNotNull(
+    if (canExport) CustomAccessibilityAction(stringResource(R.string.book_sheet_export)) { actions.exportBook(documentId); true } else null,
     CustomAccessibilityAction(stringResource(R.string.book_sheet_rename)) { actions.askRename(documentId); true },
     CustomAccessibilityAction(stringResource(R.string.book_sheet_remove)) { actions.askRemove(documentId); true },
 )

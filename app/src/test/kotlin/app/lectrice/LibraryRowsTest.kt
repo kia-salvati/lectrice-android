@@ -21,6 +21,7 @@ import app.lectrice.core.model.StatusPart
 import app.lectrice.feature.library.CardPlayLabel
 import app.lectrice.feature.library.ContinueCard
 import app.lectrice.feature.library.InPlayer
+import app.lectrice.feature.library.LibraryBanner
 import app.lectrice.feature.library.LibraryUiState
 import app.lectrice.feature.library.RecentRow
 import org.junit.After
@@ -153,6 +154,22 @@ class LibraryRowsTest {
             listOf("Harbour Notes, in the player, 34 percent read, 3 hours 55 minutes left, 589 pages, opened 2 hours ago", "Quiet Gardens, in the player, finished, 48 pages, opened last week"),
             spoken(),
         )
+    }
+
+    /** The actions of TalkBack's menu at the row or the card of a book. */
+    private fun actionsAt(title: String) = compose.onAllNodes(hasText(title)).fetchSemanticsNodes().firstNotNullOf { it.config.getOrNull(SemanticsActions.CustomActions) }
+
+    @Test
+    fun `TalkBack offers what the sheet of a held book does, and an export only where there is a voice`() {
+        open("w412dp-h2400dp-xhdpi")
+        then { app.library = app.library.copy(continueCard = card) }
+        for (title in listOf("Harbour Notes", card.title)) assertEquals(title, listOf("Export audiobook", "Rename…", "Remove from library"), actionsAt(title).map { it.label })
+        actionsAt("Harbour Notes").first().action()
+        actionsAt(card.title).first().action()
+        assertEquals(listOf<Any?>("begun", "card"), app.libraryAsked.filter { it.first == "exportBook" }.map { it.second })
+
+        then { app.library = app.library.copy(banner = LibraryBanner.VoiceNotInstalled) }
+        assertEquals(listOf("Rename…", "Remove from library"), actionsAt("Harbour Notes").map { it.label })
     }
 
     // ===== which rows are seen =====
