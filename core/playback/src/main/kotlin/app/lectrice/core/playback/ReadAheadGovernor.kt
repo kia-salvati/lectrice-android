@@ -1,5 +1,7 @@
 package app.lectrice.core.playback
 
+import app.lectrice.core.model.ShortPause
+
 /** File 08 §3.3. */
 enum class AheadMode { Full, Reduced, Off }
 
@@ -26,7 +28,6 @@ data class GovernorInputs(
  * Pure; [ReadAheadController] feeds it and applies its answer.
  */
 object ReadAheadGovernor {
-    const val PAUSE_STOP_MS = 60_000L
     const val COOL_DOWN_MS = 120_000L
     const val REDUCED_MINUTES = 2u
 
@@ -34,7 +35,7 @@ object ReadAheadGovernor {
 
     fun decide(input: GovernorInputs): Decision {
         val isUnderWay = input.reading == Reading.UnderWay
-        val pausedLong = !isUnderWay && input.pausedSinceMs != null && input.nowMs - input.pausedSinceMs >= PAUSE_STOP_MS
+        val pausedLong = !isUnderWay && input.pausedSinceMs != null && input.nowMs - input.pausedSinceMs >= ShortPause.MS
         val batteryLimited = input.batterySaver || input.batteryLowNotCharging
         return when {
             !input.hasBook -> Decision(AheadMode.Off, "no_book")

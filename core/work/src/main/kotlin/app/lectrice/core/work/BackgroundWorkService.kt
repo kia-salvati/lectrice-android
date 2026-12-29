@@ -19,6 +19,7 @@ import app.lectrice.core.model.AudioExport
 import app.lectrice.core.model.ExportStatus
 import app.lectrice.core.model.ModelInstallState
 import app.lectrice.core.model.Progress
+import app.lectrice.core.model.ShortPause
 import app.lectrice.core.model.SystemPauseCause
 import app.lectrice.core.model.suspendRunCatching
 import app.lectrice.core.model.whyWaiting
@@ -180,13 +181,13 @@ class BackgroundWorkService : Service() {
     }
 
     /**
-     * Nobody has listened for [LISTENER_GONE_MS]: a short pause doesn't count, so the player (which loads the engine on
+     * Nobody listens any more: a [ShortPause] doesn't count, so the player (which loads the engine on
      * the playback thread count while it buffers) and this loop never take turns reloading it.
      */
     private fun listenerGone(): Boolean {
         val now = System.currentTimeMillis()
         if (host.workCenter.listeningActive()) lastListeningMs = now
-        return now - lastListeningMs >= LISTENER_GONE_MS
+        return now - lastListeningMs >= ShortPause.MS
     }
 
     private fun holdEngine() {
@@ -318,7 +319,6 @@ class BackgroundWorkService : Service() {
     companion object {
         private const val SCOPE = "WorkService"
         private const val POLL_MS = 1_000L
-        private const val LISTENER_GONE_MS = 60_000L
         private const val PERCENT = 100
         private const val NOTIFICATION_ID = 41
         private const val RESULT_NOTIFICATION_ID = 42

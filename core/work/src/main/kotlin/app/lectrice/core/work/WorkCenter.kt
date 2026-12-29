@@ -175,7 +175,7 @@ class WorkCenter(
         if (hasRunnableExport() || prepare.hasWork()) startService()
     }
 
-    /** Listening is active: playing, or paused for less than a minute (file 10 §3.6). */
+    /** Whether a book is read now. Who counts a short pause as listening (file 10 §3.6) does that himself. */
     fun listeningActive(): Boolean = playback.state.value.isPlaying
 
     /**

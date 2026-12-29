@@ -3,6 +3,7 @@ package app.lectrice.core.data
 import app.lectrice.core.model.ModelInstallState
 import app.lectrice.core.model.Progress
 import app.lectrice.core.model.SettingsStore
+import app.lectrice.core.model.ShortPause
 import app.lectrice.core.model.VoiceAvailability
 import app.lectrice.core.model.VoiceState
 import kotlinx.coroutines.CoroutineDispatcher
@@ -293,7 +294,7 @@ class EngineHost(
 
     /** Also after a use that nobody holds it for: a voice sample, the computer helper, a sentence that is asked for while paused. */
     @Synchronized
-    private fun unloadWhenIdle() = if (isSomebodyThere) unloadUnusedAfter(IDLE_UNLOAD_MS, "idle") else unloadUnusedAfter(LEFT_UNLOAD_MS, "app left")
+    private fun unloadWhenIdle() = if (isSomebodyThere) unloadUnusedAfter(IDLE_UNLOAD_MS, "idle") else unloadUnusedAfter(ShortPause.MS, "app left")
 
     /** The app was closed. Not at once: an export that was asked for with the last touch holds it only a moment later. */
     fun unloadSoon() = unloadUnusedAfter(CLOSED_UNLOAD_MS, "app closed")
@@ -381,7 +382,6 @@ class EngineHost(
         const val SCOPE = "Engine"
         const val EXPORT_THREADS = 4
         const val IDLE_UNLOAD_MS = 5 * 60_000L
-        const val LEFT_UNLOAD_MS = 60_000L
         const val CLOSED_UNLOAD_MS = 3_000L
         const val NANOS_PER_MS = 1_000_000
     }

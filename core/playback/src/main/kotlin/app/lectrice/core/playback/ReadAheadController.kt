@@ -3,6 +3,7 @@ package app.lectrice.core.playback
 import app.lectrice.core.data.Log
 import app.lectrice.core.data.RustCore
 import app.lectrice.core.model.SettingsStore
+import app.lectrice.core.model.ShortPause
 import app.lectrice.core.model.suspendRunCatching
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -216,7 +217,7 @@ class ReadAheadController(
     private fun scheduleRecheck(now: Long) {
         recheck?.cancel()
         val waits = listOfNotNull(
-            pausedSinceMs?.let { ReadAheadGovernor.PAUSE_STOP_MS - (now - it) }?.takeIf { it > 0 },
+            pausedSinceMs?.let { ShortPause.MS - (now - it) }?.takeIf { it > 0 },
             coolSinceMs?.takeIf { heat != Heat.None }?.let { ReadAheadGovernor.COOL_DOWN_MS - (now - it) }?.takeIf { it > 0 },
         )
         val wait = waits.minOrNull() ?: return

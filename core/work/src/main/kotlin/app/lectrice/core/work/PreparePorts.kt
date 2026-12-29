@@ -1,9 +1,7 @@
 package app.lectrice.core.work
 
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.os.BatteryManager
+import app.lectrice.core.data.Battery
 import app.lectrice.core.data.Log
 import app.lectrice.core.data.RustCore
 import app.lectrice.core.data.toRecord
@@ -112,15 +110,5 @@ class PreferencesPrepareStore(context: Context) : PrepareStore {
 
 /** Plugged in and not low (file 14 §3). */
 class Charger(private val context: Context) {
-    fun isCharging(): Boolean {
-        val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return false
-        val plugged = battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
-        val level = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) * PERCENT / battery.getIntExtra(BatteryManager.EXTRA_SCALE, PERCENT).coerceAtLeast(1)
-        return plugged && level > LOW_PERCENT
-    }
-
-    private companion object {
-        const val PERCENT = 100
-        const val LOW_PERCENT = 15
-    }
+    fun isCharging(): Boolean = Battery.now(context).run { isPluggedIn && !isLow }
 }

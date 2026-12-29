@@ -7,6 +7,7 @@ import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.ErrorName
 import app.lectrice.core.model.LectriceError
 import app.lectrice.core.model.PlaybackStatus
+import app.lectrice.core.model.ShortPause
 import app.lectrice.core.model.SleepTimer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.drop
@@ -220,7 +221,7 @@ internal class ClosedAppTest : PlayerTest(hasService = true) {
         beginToListen()
         closeApp()
         phone.pressInCard("Pause")
-        pass(ReadAheadGovernor.PAUSE_STOP_MS + 1_000)
+        pass(ShortPause.MS + 1_000)
         val asked = speech.asked.size
         controller.onAppInFront(true)
         pass(LONG_MS)
@@ -396,7 +397,7 @@ internal class ClosedAppTest : PlayerTest(hasService = true) {
         const val FIRST = 40
         const val TURN_MS = 100L
         const val LONG_MS = 30_000L
-        const val PAUSE_IS_LONG_MS = ReadAheadGovernor.PAUSE_STOP_MS
+        const val PAUSE_IS_LONG_MS = ShortPause.MS
 
         /** A Galaxy S10+ makes speech about as fast as it is heard, a Galaxy S26 in a third of that. */
         const val SLOW_MS = SENTENCE_MS * 11 / 10
