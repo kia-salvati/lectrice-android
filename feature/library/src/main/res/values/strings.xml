@@ -21,7 +21,7 @@
     <string name="library_import_cancel">Cancel</string>
     <string name="library_import_cancel_a11y">Cancel, %1$s</string>
     <string name="library_empty_title">Open a PDF to start listening</string>
-    <string name="library_empty_body">Lectrice cleans up the text and reads it aloud with a voice that runs on this phone. Nothing leaves your device.</string>
+    <string name="library_empty_body">Lectrice cleans up the text and reads it aloud with a voice that runs on this phone. Nothing leaves your device, unless you pair your own computer.</string>
     <string name="library_empty_limits">PDFs with a text layer, up to 200 MB</string>
 
     <string name="library_banner_voice_missing">Voice not installed. You can read now and listen after the download.</string>

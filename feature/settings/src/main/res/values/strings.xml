@@ -191,7 +191,7 @@
     <string name="welcome_tagline">Your PDFs, read aloud.</string>
     <string name="welcome_point_clean">Cleans up the text: no running headers or page numbers. Footnotes stay as small notes.</string>
     <string name="welcome_point_voice">Reads with a natural voice that runs on this phone.</string>
-    <string name="welcome_point_offline">Works offline. Your books never leave your device.</string>
+    <string name="welcome_point_offline">Works offline. Nothing leaves your device, unless you pair your own computer.</string>
     <string name="welcome_get_voice">Get the voice</string>
     <string name="welcome_not_now">Not now, just read</string>
 
@@ -297,7 +297,7 @@
     <string name="helper_title">Computer helper</string>
     <string name="helper_switch">Let a computer make the audio</string>
     <string name="helper_pair_first">Pair a computer first</string>
-    <string name="helper_explain">When your phone and computer are on the same Wi-Fi, Lectrice on your computer makes the speech, so your phone stays cool and saves battery. If the computer isn’t reachable, your phone carries on by itself.</string>
+    <string name="helper_explain">When your phone and computer are on the same Wi-Fi, Lectrice on your computer gets the sentences, encrypted, and makes the speech, so your phone stays cool and saves battery. If the computer isn’t reachable, your phone carries on by itself.</string>
     <string name="helper_computers">Computers</string>
     <string name="helper_connected">Connected</string>
     <string name="helper_needs_attention">Needs attention</string>
