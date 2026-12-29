@@ -1,9 +1,9 @@
-package app.lectrice.core.work
+package app.lectrice
 
-import android.app.Application
 import android.content.Intent
 import android.os.BatteryManager
 import app.lectrice.core.playback.DeviceConditions
+import app.lectrice.core.work.Charger
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -13,7 +13,7 @@ import org.robolectric.annotation.Config
 
 /** Making speech ahead, exports and preparing call the same battery low. */
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class)
+@Config(application = AppWithoutCore::class)
 class LowBatteryTest {
     private val app = RuntimeEnvironment.getApplication()
 
