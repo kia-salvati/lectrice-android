@@ -39,6 +39,10 @@ Uses the core 0.6.0.
 - When Android has ended the app in the background, the book you listened to is back, paused, also if you had left it for another screen.
 
 ### Fixed
+- **Paused and closed, Lectrice no longer works in the background.** It already made no more speech ahead, but the player still made its next few sentences, up to 20 seconds of full work on a slow phone. Now only the sentence that is just being
+  made is finished. A minute later the voice leaves the phone's memory, too, which frees a few hundred MB.
+- A stop key on a headset or in a car pauses the book. It went silent, but Lectrice believed that it was still reading, kept making speech, and stayed in the notifications.
+- When you swipe the media card away, everything behind it ends, too. Some phones, such as those with Android 12, only hide the card and don't tell Lectrice.
 - **An export no longer loses its work when the voice fails.** One sentence that couldn't be read ended the export and deleted what was finished. Now that sentence is left out, and the finished audiobook says how many are missing. After three in a row, or
   when the voice has stopped altogether, the export is paused and keeps its finished parts. It goes on by itself when a voice works again; after three unreadable sentences you decide.
 - Exports that were paused because the phone was hot or the battery low go on by themselves when that is over. They waited until you opened the app. When the app is closed, Android can still make them wait for that.
