@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Binder
 import android.os.Build
 import android.service.notification.StatusBarNotification
@@ -32,12 +33,22 @@ internal class HostApplication : Application(), PlaybackHost {
 internal class ServiceOfAndroid : ShadowService() {
     private var isInForeground = false
 
+    /** How often it has kept the promise of a foreground start. */
+    var foregroundStarts = 0
+        private set
+
     @Implementation
     override fun startForeground(id: Int, notification: Notification, foregroundServiceType: Int) {
         if (isLastForegroundNotificationAttached && lastForegroundNotificationId != id) cancel(lastForegroundNotificationId)
         super.startForeground(id, notification, foregroundServiceType)
         isInForeground = true
+        foregroundStarts++
     }
+
+    /** Up to Android 13 it stays what it was when the service leaves the foreground. */
+    @Implementation
+    override fun getForegroundServiceType(): Int =
+        if (isInForeground || Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) super.getForegroundServiceType() else ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE
 
     @Implementation
     override fun stopForeground(notificationBehavior: Int) {
@@ -71,6 +82,8 @@ internal class ServiceOnPhone(private val app: HostApplication, controller: Medi
     val isThere: Boolean get() = service != null
 
     val isInForeground: Boolean get() = service?.get()?.let(::shadowOf)?.run { lastForegroundNotification != null && !isForegroundStopped } == true
+
+    val foregroundStarts: Int get() = (shadowOf(checkNotNull(service).get()) as ServiceOfAndroid).foregroundStarts
 
     /** The media card, unless it is gone. */
     val card: StatusBarNotification? get() = app.getSystemService(NotificationManager::class.java).activeNotifications.singleOrNull()

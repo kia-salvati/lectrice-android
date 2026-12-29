@@ -26,6 +26,10 @@ internal class MediaCard(private val service: Service) : MediaNotification.Provi
     /** Null: none is shown. */
     private var shown: MediaNotification? = null
 
+    /** The service is there with the card. Android itself can't be asked: up to 13 its answer stays yes after the service has left the foreground. */
+    var isInForeground = false
+        private set
+
     override fun createNotification(
         mediaSession: MediaSession,
         mediaButtonPreferences: ImmutableList<CommandButton>,
@@ -38,13 +42,18 @@ internal class MediaCard(private val service: Service) : MediaNotification.Provi
     override fun getNotificationChannelInfo(): MediaNotification.Provider.NotificationChannelInfo = drawing.notificationChannelInfo
 
     /** Around each [update] of Media3, which draws the card anew or takes it away, all of it before it returns. */
-    fun <T> keepWithService(isInForeground: Boolean, update: () -> T): T {
+    fun <T> keepWithService(isForeground: Boolean, update: () -> T): T {
         shown = null
-        if (isInForeground) return update()
+        isInForeground = isForeground
+        if (isForeground) return update()
         // Android 12 and later detach the card only while the service is in the foreground, so what Media3 asks for after this changes nothing.
         service.stopForeground(Service.STOP_FOREGROUND_LEGACY)
         // Android 10 and 11 detach it at any time, and let a service come to the foreground at any time.
         return update().also { if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) shown?.let(::tie) }
+    }
+
+    fun onForegroundRefused() {
+        isInForeground = false
     }
 
     /** Into the foreground and out again. False: no card is shown. Throws [IllegalStateException] where Android refuses it. */

@@ -54,7 +54,10 @@ class PlaybackService : MediaSessionService() {
         session = builder.build()
         setForegroundServiceTimeoutMs(ForegroundStay.afterPauseMs(Build.VERSION.SDK_INT))
         setListener(object : Listener {
-            override fun onForegroundServiceStartNotAllowedException() = Log.w(SCOPE, "foreground refused, it reads without")
+            override fun onForegroundServiceStartNotAllowedException() {
+                card.onForegroundRefused()
+                Log.w(SCOPE, "foreground refused, it reads without")
+            }
         })
     }
 
@@ -112,7 +115,7 @@ class PlaybackService : MediaSessionService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         if (intent == null) return START_NOT_STICKY
-        when (ForegroundPromise.answer(inForeground(), mediaKey = intent.action == Intent.ACTION_MEDIA_BUTTON)) {
+        when (ForegroundPromise.answer(card.isInForeground, mediaKey = intent.action == Intent.ACTION_MEDIA_BUTTON)) {
             ForegroundPromise.Answer.Nothing -> Unit
             ForegroundPromise.Answer.KeepIfStillIdle -> {
                 promisePending = true
@@ -127,12 +130,10 @@ class PlaybackService : MediaSessionService() {
         return START_NOT_STICKY
     }
 
-    private fun inForeground(): Boolean = foregroundServiceType != ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE
-
     private fun keepPendingPromise() {
         if (!promisePending) return
         promisePending = false
-        if (!inForeground()) keepForegroundPromise()
+        if (!card.isInForeground) keepForegroundPromise()
     }
 
     /**

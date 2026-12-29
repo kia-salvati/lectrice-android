@@ -362,20 +362,44 @@ internal class ClosedAppTest : PlayerTest(hasService = true) {
 
     /** Media3 takes the card away from the service there even when that isn't in the foreground any more. */
     @Test
-    fun `nor on Android 11`() {
-        val sdk = Build.VERSION.SDK_INT
-        ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", Build.VERSION_CODES.R)
+    fun `nor on Android 11`() = onAndroid(Build.VERSION_CODES.R) {
+        pausedForMinutes()
+        controller.jumpTo(FIRST + 20)
+        pass(1_000)
+        assertTrue("the card says where it stands now", phone.card != null)
+        phone.swipeApp()
+        assertNull(phone.card)
+    }
+
+    private fun onAndroid(sdk: Int, test: () -> Unit) {
+        val ours = Build.VERSION.SDK_INT
+        ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", sdk)
         try {
-            pausedForMinutes()
-            controller.jumpTo(FIRST + 20)
-            pass(1_000)
-            assertTrue("the card says where it stands now", phone.card != null)
-            phone.swipeApp()
-            assertNull(phone.card)
+            test()
         } finally {
-            ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", sdk)
+            ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", ours)
         }
     }
+
+    /** Android waits some seconds for a service in the foreground after such a Play, and then ends the app. */
+    private fun playInCardWithNothingToPlay() {
+        pausedForMinutes()
+        audiobooks.missing += "a"
+        controller.setAudioSource("a", AudioSource.Audiobook)
+        until("the missing file") { state.audiobookMissing }
+        val before = phone.foregroundStarts
+        phone.pressInCard("Play")
+        pass(3_000)
+        assertFalse(state.isPlaying)
+        assertTrue("Android waits for it", phone.foregroundStarts > before)
+        assertTrue("the card stays", phone.card != null)
+    }
+
+    @Test
+    fun `Play in the card with nothing to play is answered minutes after the pause`() = playInCardWithNothingToPlay()
+
+    @Test
+    fun `it is so on Android 11, too`() = onAndroid(Build.VERSION_CODES.R, ::playInCardWithNothingToPlay)
 
     @Test
     fun `nor after Play in the card and another pause`() {
