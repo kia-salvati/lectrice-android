@@ -91,7 +91,7 @@ impl AudioExporter for AndroidExporter {
         let marks = chapters.iter().map(|mark| ChapterMarkRecord { title: mark.title.clone(), start_ms: mark.start_ms }).collect();
         self.sink.assemble(audible, partial.display().to_string(), target.title.clone(), target.artist.clone(), marks).map_err(app_error)?;
         let path = directory.join(file_name);
-        fs::rename(&partial, &path).map_err(|error| storage_error(error, "renaming the export"))?;
+        rename_whole(&partial, &path).map_err(|error| storage_error(error, "renaming the export"))?;
         let size_bytes = fs::metadata(&path).map_err(|error| storage_error(error, "reading the export"))?.len();
         Ok(ExportedFile { path, size_bytes })
     }
@@ -159,7 +159,7 @@ impl ExportWriter for AacPartWriter {
     fn finish(mut self: Box<Self>) -> AppResult<ExportPart> {
         self.finished = true;
         self.sink.close_part(self.handle).map_err(app_error)?;
-        fs::rename(&self.partial, &self.path).map_err(|error| storage_error(error, "renaming a part"))?;
+        rename_whole(&self.partial, &self.path).map_err(|error| storage_error(error, "renaming a part"))?;
         Ok(ExportPart { index: self.index, path: self.path.clone(), samples: self.samples, sample_rate: self.sample_rate })
     }
 }
@@ -171,6 +171,19 @@ impl Drop for AacPartWriter {
             let _ = fs::remove_file(&self.partial);
         }
     }
+}
+
+/// The file is on the disk before it gets its name, and with it before the core notes down that it is finished: when the battery runs empty,
+/// no part counts that is empty or cut off.
+fn rename_whole(partial: &Path, path: &Path) -> io::Result<()> {
+    sync(partial)?;
+    fs::rename(partial, path)?;
+    path.parent().map_or(Ok(()), sync)
+}
+
+/// Of a folder: the names in it.
+fn sync(path: &Path) -> io::Result<()> {
+    fs::File::open(path)?.sync_all()
 }
 
 /// One path component, nothing that can climb out of the folder.

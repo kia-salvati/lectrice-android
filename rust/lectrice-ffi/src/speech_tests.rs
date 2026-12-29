@@ -1,5 +1,6 @@
 //! What Kotlin asks of the voice: pauses, samples, corrected words, audiobooks.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use lectrice_domain::{ErrorName, PauseKind, PauseStyle};
@@ -183,6 +184,62 @@ fn an_audiobook_is_paused_and_cancelled_also_without_a_voice() {
 
     phone.core.start_export(whole_book).unwrap();
     phone.wait_for(ExportStatusRecord::Done);
+}
+
+/// The battery runs empty, or Android ends the app: nobody pauses anything, and the last part is cut off in the middle.
+#[test]
+fn an_audiobook_goes_on_from_its_finished_parts_after_the_app_was_ended_in_the_middle_of_one() {
+    let phone = phone();
+    phone.core.set_encoder_sink(Arc::new(InventedEncoder::default()));
+    let whole_book = ExportRequest { range_from: None, range_to: None, ..phone.request(PauseStyleRecord::Short) };
+    phone.voice.stop_before("Boat 39");
+    let id = phone.core.start_export(whole_book).unwrap().id;
+    wait_until("a sentence near the end", || phone.voice.said().iter().any(|text| text.starts_with("Boat 38")));
+    let running = phone.wait_for(ExportStatusRecord::Running);
+    assert!(running.parts_done >= 1 && running.parts_done < running.parts_total, "{running:?}");
+
+    // What is on the disk in this moment, and the open file with half a frame at its end.
+    let after = tempfile::tempdir().unwrap();
+    let (data, left) = (phone.folder.path().join("data"), after.path().join("data"));
+    copy_folder(&data, &left);
+    phone.voice.go_on();
+    phone.wait_for(ExportStatusRecord::Done);
+    let Phone { core, folder, .. } = phone;
+    drop(core);
+    std::fs::remove_dir_all(&data).unwrap();
+    std::fs::rename(&left, &data).unwrap();
+    let parts = data.join("exports/parts").join(&id);
+    let cut_off = parts.join(format!(".partial-part-{:04}.aac", running.parts_done));
+    std::fs::write(&cut_off, [0xff, 0xf1, 0x58]).unwrap();
+    assert!(!folder.path().join("cache").exists(), "no clip is kept that would hide a part that is made again");
+
+    let (core, voice) = (open(folder.path()), Arc::new(InventedVoice::default()));
+    core.set_encoder_sink(Arc::new(InventedEncoder::default()));
+    core.use_engine(voice.clone());
+    let phone = Phone { core, voice, folder };
+    let paused = phone.export();
+    assert_eq!((paused.status, paused.paused_by), (ExportStatusRecord::Paused, Some(PauseReasonRecord::System)), "it waits for the app");
+    assert_eq!(paused.parts_done, running.parts_done);
+
+    phone.core.resume_export(id).unwrap();
+    let done = phone.wait_for(ExportStatusRecord::Done);
+    let file = std::fs::read(done.file_path.unwrap()).unwrap();
+    assert!(file.starts_with("a part".repeat(running.parts_total as usize).as_bytes()), "every part once, and nothing of the one that was cut off");
+    let said = phone.voice.said();
+    assert!(!said.iter().any(|text| text.starts_with("Boat 0 ")), "no finished part is made again: {}", said[0]);
+    assert!(said.iter().any(|text| text.starts_with("Boat 39")));
+}
+
+fn copy_folder(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in from.read_dir().unwrap().map(Result::unwrap) {
+        let target = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_folder(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
 }
 
 /// Kotlin stops the reading when no voice works. That would be wrong while a computer speaks: only the sentence that it refuses is left out.

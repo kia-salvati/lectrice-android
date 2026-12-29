@@ -49,6 +49,7 @@ Uses the core 0.6.0.
   when the voice has stopped altogether, the export is paused and keeps its finished parts. It goes on by itself when a voice works again; after three unreadable sentences you decide.
 - **Exports go on by themselves** when the phone has cooled down or the battery is charged enough, and after you pressed Play or changed the voice model. They could stay paused until you opened the app. When the app is closed, Android can still
   make them wait for that. "Export paused" goes away then, and isn't announced again each time you open the app.
+- When the battery runs empty in the middle of an export, its finished parts are safe, and it goes on from them.
 - **Several audiobooks** are finished one after the other, also with different voice models, and each one is announced as soon as it is ready. One with another voice model pushed the first one aside, one whose voice model was missing held up the
   others, and only the newest was announced, at the very end.
 - **When the voice stops, you see why and can go on.** "Try again" starts the reading again; it only loaded the voice. Three unreadable sentences in a row, and a phone whose sound output doesn't work, are named now; it always said that the voice
