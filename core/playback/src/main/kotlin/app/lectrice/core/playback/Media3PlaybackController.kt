@@ -567,7 +567,8 @@ class Media3PlaybackController(
     }
 
     private fun getReady(): Boolean {
-        val built = order ?: return false
+        // Without a sentence the player is at its end at once, and would keep the wish to play.
+        val built = order?.takeIf { it.sentenceIds.isNotEmpty() } ?: return false
         waits.forget()
         if (audiobookMissing) {
             publish()
@@ -835,14 +836,19 @@ class Media3PlaybackController(
     internal fun onSwipedAway() {
         withdraw()
         gaveWay.forget()
-        waits.forget()
         wasPlayed = false
+        endSession()
+        engine.unloadSoon()
+    }
+
+    /** A pause after which only the app itself waits for a Play: the player's sentences and the connection that holds the service go, too. Main thread. */
+    internal fun endSession() {
+        onPausePressed()
         pauseNow()
         player.stop()
         sentenceAudio.rest()
         controllerFuture?.let(MediaController::releaseFuture)
         controllerFuture = null
-        engine.unloadSoon()
     }
 
     /**

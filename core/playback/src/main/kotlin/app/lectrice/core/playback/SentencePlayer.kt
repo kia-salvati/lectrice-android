@@ -14,6 +14,7 @@ internal class SentencePlayer(
     private val prepareToPlay: () -> Boolean,
     private val onPause: () -> Unit,
     private val onPrevious: () -> Unit,
+    private val onStop: () -> Unit,
 ) : ForwardingPlayer(player) {
     override fun play() {
         if (prepareToPlay()) super.play()
@@ -23,6 +24,9 @@ internal class SentencePlayer(
         onPause()
         super.pause()
     }
+
+    /** The card was swiped away, or a stop key was pressed. The player's own way leaves the wish to play: silent, it would count as reading for ever. */
+    override fun stop() = onStop()
 
     override fun setPlayWhenReady(playWhenReady: Boolean) = if (playWhenReady) play() else pause()
 

@@ -58,7 +58,7 @@ internal abstract class PlayerTest {
     protected val controller = testController(context, scope, settings, library, audiobooks, voices, speech, engine, wordChanges) { FakeSlicer().also(slicers::add) }
 
     /** What the lock screen, a headset and a car talk to. */
-    protected val session by lazy { SentencePlayer(controller.player, controller::prepareToPlay, controller::onPausePressed, controller::previous) }
+    protected val session by lazy { SentencePlayer(controller.player, controller::prepareToPlay, controller::onPausePressed, controller::previous, controller::endSession) }
     protected val player: Player get() = controller.player
     protected val state: PlaybackState get() = controller.state.value
     protected val sentence get() = state.currentSentenceId

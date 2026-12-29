@@ -6,8 +6,9 @@ import androidx.media3.common.Player
 enum class Reading { UnderWay, Interrupted, Stopped }
 
 /**
- * Tells each change of [Reading]. `isPlaying` alone doesn't: a pause while the player waits for speech, and one during a call, leave it as it
- * was. Main thread, like the player's listeners.
+ * Tells each change of [Reading]: the read-ahead, the voice and the screens go by it. `isPlaying` alone doesn't: a pause while the player waits for
+ * speech, and one during a call, leave it as it was. It looks at the wish to play alone, so whoever makes the player silent for good takes that back.
+ * Main thread, like the player's listeners.
  */
 internal class ReadingWatch(private val player: Player, private val onChange: (Reading) -> Unit) : Player.Listener {
     private var last = Reading.Stopped
