@@ -7,6 +7,7 @@ import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.BookPlace
 import app.lectrice.core.model.Document
 import app.lectrice.core.model.PauseStyle
+import app.lectrice.core.model.PlaybackSpeed
 import app.lectrice.core.model.PlaybackStatus
 import app.lectrice.core.model.ReadAloud
 import app.lectrice.core.model.SleepTimer
@@ -458,6 +459,30 @@ internal class NewSoundTest : PlayerTest() {
 
     @Test
     fun `at the end of a chapter, too`() = assertSilentAfterItsWords(SleepTimer.EndOfChapter)
+
+    /** The player has stopped for the timer, and what tells it is still on its way. */
+    private fun changeJustWhenItHasStopped(change: () -> Unit) {
+        hearSentence10(atMs = SENTENCE_MS, text = book("a", 0, 11, 40))
+        controller.setSleepTimer(SleepTimer.EndOfChapter)
+        settle()
+        assertEquals(10 to true, sentence to player.isPlaying)
+        repeat(100) { letPlayerReadOn() }
+        change()
+        settle()
+        assertEquals("silent, and the timer is over", false to SleepTimer.Off, player.playWhenReady to state.sleep)
+    }
+
+    @Test
+    fun `another speed that comes in just when the timer has stopped it changes nothing about that`() {
+        changeJustWhenItHasStopped { settings.update { it.copy(speed = PlaybackSpeed.fromPercent(150)) } }
+        assertHeard("a", 11)
+    }
+
+    @Test
+    fun `a jump just when the timer has stopped it ends the timer, too, and Play begins there`() {
+        changeJustWhenItHasStopped { controller.jumpTo(20) }
+        assertHeard("a", 20)
+    }
 
     /** Asked for once more, so that the core plans its read-ahead anew, the same sentence can have another pause than the clip that is heard. */
     @Test

@@ -1023,7 +1023,7 @@ class Media3PlaybackController(
                 memory.onSound(false)
                 saveNow()
                 when (reason) {
-                    Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM -> sleepStopped()
+                    Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM -> sleepStopped(isSentenceOver = isAtItsEnd())
                     // Both are told in a pause, too.
                     Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> if (!isSoundLost) {
                         isSoundLost = true
@@ -1148,7 +1148,7 @@ class Media3PlaybackController(
         val isTimeToSleep = player.pauseAtEndOfMediaItems
         if (isTimeToSleep) {
             player.playWhenReady = false
-            sleepStopped()
+            sleepStopped(isSentenceOver = true)
         }
         when {
             next == null -> finish()
@@ -1258,11 +1258,15 @@ class Media3PlaybackController(
             }
     }
 
-    private fun sleepStopped() {
+    /** Not so if another sentence was put in when the player had stopped already. */
+    private fun isAtItsEnd(): Boolean = player.duration != C.TIME_UNSET && player.currentPosition >= player.duration
+
+    private fun sleepStopped(isSentenceOver: Boolean) {
         if (!sleep.hasStopped()) return
         // Without the timer it would read all night.
         silenceOpening()
         readAhead.onSleepTimerFired()
+        if (!isSentenceOver) return
         // Paused at the end of a sentence that was heard: a later play starts at the next one.
         val current = mutable.value.currentSentenceId ?: return
         val next = order?.stepFrom(current, 1) ?: return

@@ -41,6 +41,9 @@ class SleepWatch(
 
     /** The sentence that plays is the last one. It stays so until its end, also when the clocks differ by a moment. */
     private var isLast = false
+
+    /** [isLast] was true, up to when something else was put in. The player can have stopped by then, and tells it a moment later. */
+    private var wasLast = false
     private var ticker: Job? = null
     private var fade: Job? = null
 
@@ -49,6 +52,8 @@ class SleepWatch(
         if (countedTo != null) countedTo = elapsedMs()
         timer = next
         onChange(next)
+        isLast = false
+        wasLast = false
         decide()
         watch()
     }
@@ -62,6 +67,7 @@ class SleepWatch(
 
     /** Another sentence plays, or this one ends sooner or later than it was thought to: another speed, another next sentence. */
     fun decide() {
+        wasLast = wasLast || isLast
         isLast = false
         endFade()
         look()
@@ -75,9 +81,9 @@ class SleepWatch(
         if (isLast && countedTo != null) startFade() else endFade()
     }
 
-    /** The player paused at the end of a sentence. True: it was this timer, which is off now. */
+    /** The player paused at the end of a sentence. True: it was this timer, which is off now. False: another one was chosen just then. */
     fun hasStopped(): Boolean {
-        if (!isLast) return false
+        if (!isLast && !wasLast) return false
         set(SleepTimer.Off)
         return true
     }
