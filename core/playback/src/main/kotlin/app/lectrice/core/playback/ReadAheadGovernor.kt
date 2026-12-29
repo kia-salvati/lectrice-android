@@ -52,7 +52,7 @@ object ReadAheadGovernor {
 
     /**
      * Whether anybody waits for speech at all: with the app open a pause can end any moment, and after a call the reading goes on by itself. Without
-     * anybody nothing is made ahead.
+     * anybody the player gets no more sentences either, not even the few that it keeps for itself.
      */
     fun isSomebodyThere(reading: Reading, isAppInFront: Boolean): Boolean = reading != Reading.Stopped || isAppInFront
 

@@ -2,6 +2,7 @@ package app.lectrice.core.playback
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.SystemClock
 import app.lectrice.core.data.CoreEngine
 import app.lectrice.core.data.EngineFactory
 import app.lectrice.core.data.EngineHost
@@ -268,6 +269,9 @@ internal class FakeSpeech(context: Context) : CoreEngine, SentenceSpeech {
     /** Making these sentences takes time, until it is completed. */
     val slow = ConcurrentHashMap<Spoken, CompletableDeferred<Unit>>()
 
+    /** How long making a sentence takes, in ms of the phone's clock. */
+    @Volatile var takes: (SpeakArgs) -> Long = { 0 }
+
     /** Loading a model takes time, until it is completed. */
     @Volatile var slowLoad: CompletableDeferred<Unit>? = null
 
@@ -342,6 +346,7 @@ internal class FakeSpeech(context: Context) : CoreEngine, SentenceSpeech {
             if (engine.model in oneVoiced && args.voiceId != Voices.DEFAULT_VOICE_ID) throw LectriceError(ErrorName.VoiceUnknown)
             val sentence = Spoken(args.sentenceId.toInt(), engine.model, args.voiceId)
             slow[sentence].await()
+            work(takes(args))
             spoken += sentence
         } finally {
             synchronized(making) { making -= engine }
@@ -351,10 +356,17 @@ internal class FakeSpeech(context: Context) : CoreEngine, SentenceSpeech {
         return SpokenAudio(instead ?: silence(durationMs), durationMs.toUInt(), readyAheadMs = 0u, pauseMs.toUInt())
     }
 
+    private fun CompletableDeferred<Unit>?.await() = waitWhile { this?.isCompleted == false }
+
+    private fun work(ms: Long) {
+        val end = SystemClock.elapsedRealtime() + ms
+        waitWhile { SystemClock.elapsedRealtime() < end }
+    }
+
     /** Nobody can interrupt it, like a call of the core. */
-    private fun CompletableDeferred<Unit>?.await() {
+    private fun waitWhile(isSo: () -> Boolean) {
         var isInterrupted = false
-        while (this?.isCompleted == false) {
+        while (isSo()) {
             try {
                 Thread.sleep(1)
             } catch (_: InterruptedException) {

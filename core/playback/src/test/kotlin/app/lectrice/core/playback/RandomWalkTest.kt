@@ -1,6 +1,7 @@
 package app.lectrice.core.playback
 
 import android.os.Looper
+import androidx.media3.common.Player
 import app.lectrice.core.data.ModelSpec
 import app.lectrice.core.model.AudioSource
 import app.lectrice.core.model.Document
@@ -60,6 +61,9 @@ internal class RandomWalkTest : PlayerTest() {
         Step("new text of another", 3, quiet = true) { makeAnew(anotherBook()) },
         Step("bring back", 3, quiet = true) { answers += scope.async(Dispatchers.Main.immediate) { controller.bringBack() } },
         Step("swipe", 1, stops = true) { if (!player.playWhenReady) silence(controller::onSwipedAway) },
+        Step("stop key", 2, stops = true) { silence(session::stop) },
+        Step("app left", 3, quiet = true) { openOrLeave(isInFront = false) },
+        Step("app opened", 4, quiet = true) { openOrLeave(isInFront = true) },
         Step("next", 3) { controller.next() },
         Step("jump", 3) { controller.jumpTo(random.nextInt(SENTENCES)) },
         Step("source", 5) { state.documentId?.let { controller.setAudioSource(it, AudioSource.entries.random(random)) } },
@@ -79,6 +83,16 @@ internal class RandomWalkTest : PlayerTest() {
 
     /** The books that were heard since the start, so that their places may be written. */
     private val everHeard = mutableSetOf<String>()
+
+    private var isAppInFront = true
+
+    /** So many sentences were asked for until the voice was silent and the app left. Null while somebody is there. */
+    private var askedUntilThen: Int? = null
+
+    private fun openOrLeave(isInFront: Boolean) {
+        isAppInFront = isInFront
+        controller.onAppInFront(isInFront)
+    }
 
     private val ids = listOf("a", "b", "c")
 
@@ -181,6 +195,7 @@ internal class RandomWalkTest : PlayerTest() {
                 Thread.sleep(1)
             }
             check("$where, a moment later")
+            checkQuiet(where)
             if (false in plays) {
                 assertTrue("$where stopped $was, now $state", step.stops || isStopExplained(was))
                 // With another book it can also be off because that one has no chapters.
@@ -202,6 +217,8 @@ internal class RandomWalkTest : PlayerTest() {
         until("an answer for everybody, seed $seed") { state.onItsWay == null && (walk.looks + walk.answers + walk.newTexts).all { it.isCompleted } }
         settle()
         check("seed $seed at the end")
+        val isSilent = player.playbackState in setOf(Player.STATE_IDLE, Player.STATE_ENDED)
+        assertFalse("seed $seed: silent, and everybody believes that it reads: $state", isSilent && player.playWhenReady)
         checkText("seed $seed")
         checkListening("seed $seed", walk)
         val isFromFile = state.documentId != null && state.source == AudioSource.Audiobook
@@ -234,6 +251,21 @@ internal class RandomWalkTest : PlayerTest() {
         check("$where, listening to $id")
         assertEquals("$where: listening to $id", id to source, state.documentId to state.source)
         assertTrue("$where: $id is silent, $state", player.playWhenReady || isGone())
+    }
+
+    /** What is pressed meanwhile asks for no speech either. */
+    private fun checkQuiet(where: String) {
+        fun isAnybodyThere() = isAppInFront || player.playWhenReady
+        val asked = askedUntilThen
+        if (isAnybodyThere()) {
+            askedUntilThen = null
+        } else if (asked != null) {
+            assertEquals("$where: sentences that nobody waits for", asked, speech.asked.size)
+        } else {
+            // One can be on its way.
+            settle()
+            if (!isAnybodyThere()) askedUntilThen = speech.asked.size
+        }
     }
 
     /** The voice or the file, or what was left of the book. */

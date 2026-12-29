@@ -18,6 +18,7 @@ import app.lectrice.core.model.suspendRunCatching
 import uniffi.lectrice_ffi.SpeakArgs
 import uniffi.lectrice_ffi.SpokenAudio
 import java.io.IOException
+import java.io.InterruptedIOException
 
 /** What the next `speak_sentence` calls use; written by the controller (main thread), read on ExoPlayer's loader thread. */
 class SpeechParams {
@@ -114,10 +115,19 @@ class CoreSentenceSpeech(private val core: RustCore) : SentenceSpeech {
 class GeneratedSpeech(private val speech: SentenceSpeech, private val engine: EngineHost, private val params: SpeechParams, private val readAhead: ReadAheadController) : SentenceAudioSource {
     private val pauses = ClipPauses()
 
+    /** The player asks for the next sentence as soon as it has one, also in a pause, until it holds some seconds. */
     override fun audio(documentId: String, sentenceId: Int): ByteArray {
+        awaitSomebody()
         val spoken = speak(documentId, sentenceId)
         pauses.onClip(documentId, sentenceId, spoken.pauseMs.toLong())
         return spoken.wav
+    }
+
+    /** The player ends this wait with an interrupt, when it goes to another place or stops. */
+    private fun awaitSomebody() = try {
+        readAhead.awaitSomebody()
+    } catch (_: InterruptedException) {
+        throw InterruptedIOException()
     }
 
     override fun pauseMsAfter(documentId: String, sentenceId: Int): Long = pauses.msAfter(documentId, sentenceId)
