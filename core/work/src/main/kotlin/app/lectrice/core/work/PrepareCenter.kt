@@ -27,7 +27,8 @@ enum class PrepareVoice {
  * Prepare jobs (file 14): the requests are kept in [store], run by [BackgroundWorkService] only while the phone charges
  * and the battery isn't low, and lifted after 14 days or when the user turns them off.
  *
- * A range that can't be made isn't work ([hasWork]), so the service ends: without a voice that can load, and after [Tries].
+ * A range that can't be made isn't work ([hasWork]), so the service ends: without a voice that can load, and after [Tries]. What the computer
+ * doesn't make of a range, however often it is asked (it refuses a very long sentence), is left to the phone, by the phone's rules.
  * [tryAgain] brings it back.
  */
 class PrepareCenter(
@@ -52,11 +53,15 @@ class PrepareCenter(
 
     /** The starts of each range that made no new sentence. */
     private val tries = ConcurrentHashMap<String, Tries>()
+    private val computerTries = ConcurrentHashMap<String, Tries>()
+
+    /** Ranges of which the computer has made all that it can. */
+    private val leftToPhone: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     override fun prepare(request: PrepareRequest) {
         requests.update { it + (request.documentId to request) }
         store.save(requests.value)
-        tries.remove(request.documentId)
+        forgetTries(request.documentId)
         mutableStates.update { it + (request.documentId to waiting()) }
         onWork()
     }
@@ -64,15 +69,25 @@ class PrepareCenter(
     override fun cancel(documentId: String) {
         requests.update { it - documentId }
         store.save(requests.value)
-        tries.remove(documentId)
+        forgetTries(documentId)
         mutableStates.update { it - documentId }
         scope.launch { jobs.cancel(documentId) }
     }
 
-    fun hasWork(): Boolean = canLoadVoice() && isPowered() && requests.value.keys.any { id -> mutableStates.value[id].let { it !is PrepareState.Ready && it != PrepareState.Stopped } }
+    private fun forgetTries(documentId: String) {
+        tries.remove(documentId)
+        computerTries.remove(documentId)
+        leftToPhone.remove(documentId)
+    }
+
+    fun hasWork(): Boolean = hasWork(::isPowered)
+
+    private fun hasWork(canBeMade: (documentId: String) -> Boolean): Boolean = canLoadVoice() && requests.value.keys.any { id ->
+        canBeMade(id) && mutableStates.value[id].let { it !is PrepareState.Ready && it != PrepareState.Stopped }
+    }
 
     /** A range could be made now, but no voice can load. */
-    fun needsVoice(): Boolean = !canLoadVoice() && isPowered() && mutableStates.value.values.any { it == PrepareState.WaitingForVoice }
+    fun needsVoice(): Boolean = !canLoadVoice() && mutableStates.value.any { (id, state) -> state == PrepareState.WaitingForVoice && isPowered(id) }
 
     /** Something changed (a voice, the charger, the computer, the app came to the front): what waited or stopped may run again. */
     fun tryAgain() {
@@ -89,22 +104,25 @@ class PrepareCenter(
     private fun waiting(): PrepareState = if (canLoadVoice()) PrepareState.WaitingForCharger else PrepareState.WaitingForVoice
 
     /** A range is made on the computer, or will be in a moment: the helper must stay connected for it, also when nobody listens. */
-    fun needsHelper(): Boolean = mutableStates.value.values.any { it is PrepareState.Running && it.onComputer } || (helperConnected() && hasWork())
+    fun needsHelper(): Boolean = mutableStates.value.values.any { it is PrepareState.Running && it.onComputer } || hasWork(::isForComputer)
+
+    private fun isForComputer(documentId: String): Boolean = helperConnected() && documentId !in leftToPhone
 
     /** Charging and not low (file 14 §3), or the computer makes it. */
-    private fun isPowered(): Boolean = helperConnected() || isCharging()
+    private fun isPowered(documentId: String): Boolean = isForComputer(documentId) || isCharging()
 
     /** One step of the service loop: start, watch or stop each request. */
     suspend fun tick(nowMs: Long, voice: PrepareVoice) {
-        val onComputer = helperConnected()
-        val runnable = canLoadVoice() && isPowered()
         val looks = requests.value.values.mapNotNull { request ->
             if (nowMs - request.createdAtEpochMs > PIN_DAYS_MS) {
                 cancel(request.documentId)
                 return@mapNotNull null
             }
             val status = jobs.status(request.documentId)
-            status?.let { tries[request.documentId]?.saw(it.ready) }
+            status?.let {
+                tries[request.documentId]?.saw(it.ready)
+                computerTries.getOrPut(request.documentId) { Tries(COMPUTER_TRIES) }.saw(it.ready)
+            }
             Look(request, status, onHelper = status?.running == true && jobs.isOnHelper(request.documentId))
         }
         // The computer makes one range at a time: a second start replaces the first, so two books would take turns
@@ -112,6 +130,10 @@ class PrepareCenter(
         var computerTaken = looks.any { it.onHelper }
         for ((request, status, onHelper) in looks) {
             val documentId = request.documentId
+            // Looked at first, as the rest of the range can be the phone's after it.
+            val isComputerAskedLater = voice != PrepareVoice.AfterExports && isForComputer(documentId) && status != null && endedShort(documentId, status, nowMs)
+            val runnable = canLoadVoice() && isPowered(documentId)
+            val onComputer = isForComputer(documentId)
             // The job runs where it should: on the computer while it is there, else on the phone (charging only).
             val misplaced = status?.running == true && onHelper != onComputer
             val before = mutableStates.value[documentId]
@@ -130,8 +152,7 @@ class PrepareCenter(
                     PrepareState.WaitingForExport
                 }
                 status?.running == true -> running(status, onComputer)
-                // The computer refused some sentences (busy, security S15): ask it again a little later, not every tick.
-                status != null && onComputer && endedShort(documentId, status, nowMs) -> running(status, onComputer = true)
+                status != null && isComputerAskedLater -> running(status, onComputer = true)
                 onComputer && computerTaken -> PrepareState.Running(0, onComputer = true)
                 tries.getOrPut(documentId, ::Tries).isOver() -> {
                     Log.w(SCOPE, "prepare stopped, nothing new after ${Tries.MAX} starts doc=$documentId")
@@ -145,7 +166,7 @@ class PrepareCenter(
                         started.done -> PrepareState.Ready(request.upToLabel)
                         onComputer -> {
                             computerTaken = true
-                            // What the computer refuses has a pause of its own ([endedShort]).
+                            // Its tries are counted apart.
                             tries.remove(documentId)
                             running(started, onComputer = true)
                         }
@@ -157,12 +178,19 @@ class PrepareCenter(
         }
     }
 
-    /** The document's range on the computer stopped before its end; true while the retry pause after that runs. */
+    /**
+     * The document's range on the computer stopped before its end, as the computer refused some sentences. True while it isn't asked again yet (it
+     * can be busy, security S15). After [COMPUTER_TRIES] without a new sentence it isn't asked any more: [leftToPhone].
+     */
     private fun endedShort(documentId: String, status: PrepareProgress, nowMs: Long): Boolean {
         if (status.running || status.total == 0 || status.done) return false
         val retryAt = computerRetryAt.getOrPut(documentId) { nowMs + COMPUTER_RETRY_MS }
         if (nowMs < retryAt) return true
         computerRetryAt.remove(documentId)
+        if (computerTries.getValue(documentId).isOver()) {
+            Log.i(SCOPE, "the rest of the range is left to the phone ready=${status.ready} total=${status.total} doc=$documentId")
+            leftToPhone += documentId
+        }
         return false
     }
 
@@ -177,6 +205,8 @@ class PrepareCenter(
         const val PERCENT = 100
         const val PIN_DAYS_MS = 14L * 24 * 60 * 60 * 1000
         const val COMPUTER_RETRY_MS = 30_000L
+        /** Two minutes with the pauses. Desktop 0.3.1 refuses a phone for one minute at most, when it had many sentences made. */
+        const val COMPUTER_TRIES = 3
         val WAITS = setOf(PrepareState.WaitingForCharger, PrepareState.WaitingForVoice, PrepareState.WaitingForExport)
     }
 }
