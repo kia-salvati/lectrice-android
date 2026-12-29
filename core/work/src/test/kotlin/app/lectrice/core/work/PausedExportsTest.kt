@@ -21,6 +21,8 @@ class PausedExportsTest {
     private val wentOn = mutableListOf<String>()
     private var isVoiceThere = true
     private var isPhoneCalm = true
+    /** Their user has continued them on a low battery. */
+    private var continued = emptySet<String>()
     private var isServiceThere = true
     private var deletedModels = emptySet<String>()
     private val paused = PausedExports(
@@ -29,7 +31,7 @@ class PausedExportsTest {
             override val systemPauseCause = causes
             override suspend fun refresh() = Unit
         },
-        { isPhoneCalm },
+        { isPhoneCalm || it in continued },
         { isServiceThere },
         { it.engineId !in deletedModels },
     ) { id ->
@@ -82,6 +84,14 @@ class PausedExportsTest {
         isPhoneCalm = false
         oneOfEach()
         assertEquals(listOf("closed", "not loaded", "time limit", "voice gone"), after(Chance.AppInFront))
+    }
+
+    @Test
+    fun `one that may use the battery goes on when the phone has cooled down, though it still saves battery`() = runTest {
+        isPhoneCalm = false
+        continued = setOf("heat")
+        oneOfEach()
+        assertEquals(listOf("heat"), after(Chance.PhoneIsCalm))
     }
 
     @Test

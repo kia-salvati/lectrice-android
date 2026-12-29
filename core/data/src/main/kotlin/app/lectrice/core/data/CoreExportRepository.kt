@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -40,9 +41,19 @@ interface BackgroundExports : ExportRepository {
     /** Pauses this one, also when the core has paused it already because it has no engine, and keeps the [cause]. */
     suspend fun pauseForSystem(exportId: String, cause: SystemPauseCause)
 
+    /** Its user has continued it while the phone saved battery: that doesn't pause it any more ([BatteryChoices]). */
+    fun mayUseBattery(exportId: String): Boolean
+
+    /** The phone is another one by now: what paused for heat or battery says what holds it up now. [causeOf] null: nothing does, and it goes on soon. */
+    fun onPhoneChanged(causeOf: (exportId: String) -> SystemPauseCause?)
+
     /** [resume] without its user: not if he paused or cancelled it since the list was read. Without a voice it stays paused for that. */
     suspend fun goOn(exportId: String)
 }
+
+/** Causes that come and go with the phone's heat and battery. The others stay. */
+fun Map<String, SystemPauseCause>.followPhone(causeOf: (exportId: String) -> SystemPauseCause?): Map<String, SystemPauseCause> =
+    mapValues { (id, was) -> if (was == SystemPauseCause.Heat || was == SystemPauseCause.Battery) causeOf(id) ?: was else was }
 
 /** Exports through the core (file 10), plus the Android-only move to `Audiobooks/Lectrice/` (file 20 §3.4). */
 class CoreExportRepository(private val context: Context, private val core: RustCore, private val dataDir: File, private val engine: EngineHost) : BackgroundExports {
@@ -55,12 +66,18 @@ class CoreExportRepository(private val context: Context, private val core: RustC
     /** Held from the look at who paused an export to its end, so that a pause by hand can't come in between. */
     private val changing = Mutex()
 
-    private fun setSystemPauseCause(exportId: String, cause: SystemPauseCause?) {
-        causes.value = if (cause == null) causes.value - exportId else causes.value + (exportId to cause)
-    }
+    private val batteryChoices = BatteryChoices(context)
+
+    private fun setSystemPauseCause(exportId: String, cause: SystemPauseCause?) =
+        causes.update { if (cause == null) it - exportId else it + (exportId to cause) }
+
+    override fun mayUseBattery(exportId: String) = exportId in batteryChoices
+
+    override fun onPhoneChanged(causeOf: (exportId: String) -> SystemPauseCause?) = causes.update { it.followPhone(causeOf) }
 
     override suspend fun refresh() {
         state.value = core.call("list_all_exports") { it.listAllExports() }.map(::export)
+        batteryChoices.keepOnly(state.value.filter { it.isUnfinished }.mapTo(mutableSetOf()) { it.id })
     }
 
     /** The core plans and makes exports only while an engine is loaded (the model in use; the work service loads another export's model when nobody listens). */
@@ -92,10 +109,16 @@ class CoreExportRepository(private val context: Context, private val core: RustC
 
     override suspend fun pause(exportId: String) {
         changing.withLock { core.call("pause_export") { it.pauseExport(exportId, PauseReasonRecord.USER) } }
+        batteryChoices.onPausedByUser(exportId)
         refresh()
     }
 
     override suspend fun resume(exportId: String) {
+        batteryChoices.onContinued(exportId, causes.value[exportId])
+        queueAgain(exportId)
+    }
+
+    private suspend fun queueAgain(exportId: String) {
         withEngine(exportId)
         core.call("resume_export") { it.resumeExport(exportId) }
         setSystemPauseCause(exportId, null)
@@ -112,7 +135,7 @@ class CoreExportRepository(private val context: Context, private val core: RustC
         changing.withLock {
             refresh()
             val export = state.value.firstOrNull { it.id == exportId }
-            if (export?.status == ExportStatus.Paused && export.pausedBy != PauseReason.User) resume(exportId)
+            if (export?.status == ExportStatus.Paused && export.pausedBy != PauseReason.User) queueAgain(exportId)
         }
     }
 

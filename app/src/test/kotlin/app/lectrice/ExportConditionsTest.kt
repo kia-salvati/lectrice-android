@@ -22,4 +22,12 @@ class ExportConditionsTest {
         )
         for ((now, expected) in cases) assertEquals("$now", expected, now.exportPauseCause() to now.isCalm())
     }
+
+    @Test
+    fun `heat comes before the battery, and has its own end`() {
+        val saving = good.copy(batterySaver = true)
+        assertEquals(SystemPauseCause.Heat to false, saving.copy(thermalStatus = 4).run { exportPauseCause() to isCool() })
+        assertEquals(SystemPauseCause.Battery to false, saving.copy(thermalStatus = 3).run { exportPauseCause() to isCool() })
+        assertEquals(true, saving.copy(thermalStatus = 2).isCool())
+    }
 }

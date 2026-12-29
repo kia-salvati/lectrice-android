@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Looper
 import app.lectrice.core.data.BackgroundExports
+import app.lectrice.core.data.BatteryChoices
 import app.lectrice.core.data.CoreEngine
 import app.lectrice.core.data.EngineFactory
 import app.lectrice.core.data.EngineHost
@@ -17,6 +18,7 @@ import app.lectrice.core.data.ModelSpec.Fast
 import app.lectrice.core.data.ModelSpec.Full
 import app.lectrice.core.data.ModelSpec.Small
 import app.lectrice.core.data.ModelStore
+import app.lectrice.core.data.followPhone
 import app.lectrice.core.model.AppSettings
 import app.lectrice.core.model.AudioExport
 import app.lectrice.core.model.ErrorName
@@ -399,9 +401,10 @@ class TwoExportsTest {
         val settings = Settings()
         val player = MutableStateFlow(PlaybackState())
         val models by lazy { ModelStore(File(filesDir, "models")) }
-        val core = LikeTheCore { engineHost }
+        val core by lazy { LikeTheCore(this) { engineHost } }
         @Volatile var freeMemory: Long? = null
         @Volatile var isHot = false
+        @Volatile var savesBattery = false
         override lateinit var engineHost: EngineHost
         override lateinit var workCenter: WorkCenter
 
@@ -421,7 +424,7 @@ class TwoExportsTest {
             }
             workCenter = WorkCenter(
                 this, ModelInstaller(models, notUsed<InstallerDevice>()), core, prepare, ImportQueue(notUsed<LibraryRepository>(), scope), engineHost, playback, settings,
-                { if (isHot) SystemPauseCause.Heat else null }, scope,
+                { if (isHot) SystemPauseCause.Heat else if (savesBattery) SystemPauseCause.Battery else null }, scope,
             )
         }
 
@@ -433,7 +436,7 @@ class TwoExportsTest {
      * queue that fits the loaded engine (`claim_next`). A new engine comes with new jobs: what was active is paused by the system, the queue is empty,
      * and what was made of the open part is gone. Without an engine nothing can be made.
      */
-    class LikeTheCore(private val host: () -> EngineHost) : CoreEngine, BackgroundExports, ExportRepository by notUsed() {
+    class LikeTheCore(private val context: Context, private val host: () -> EngineHost) : CoreEngine, BackgroundExports, ExportRepository by notUsed() {
         override val exports = MutableStateFlow<List<AudioExport>>(emptyList())
         override val systemPauseCause = MutableStateFlow<Map<String, SystemPauseCause>>(emptyMap())
         val loads = CopyOnWriteArrayList<ModelSpec>()
@@ -537,6 +540,14 @@ class TwoExportsTest {
             loaded = null
         }
 
+        /** The process is gone without a word, and the app is started again: the jobs are what was saved of them, and nobody knows why they stopped. */
+        @Synchronized fun startAgain() {
+            active().forEach { pauseLocked(it, PauseReason.System) }
+            systemPauseCause.value = emptyMap()
+            batteryChoices = BatteryChoices(context)
+            publish()
+        }
+
         @Synchronized private fun <T> withJobs(change: () -> T): T {
             if (loaded == null) throw LectriceError(ErrorName.SpeechEngineUnavailable)
             return change().also { runner() }
@@ -553,14 +564,29 @@ class TwoExportsTest {
             if (!host().ensureAnyForExport(exports.value.first { it.id == exportId }.engineId)) throw LectriceError(ErrorName.SpeechEngineUnavailable)
         }
 
-        override suspend fun refresh() = look()
+        private var batteryChoices = BatteryChoices(context)
+
+        override fun mayUseBattery(exportId: String) = exportId in batteryChoices
+
+        override fun onPhoneChanged(causeOf: (exportId: String) -> SystemPauseCause?) = systemPauseCause.update { it.followPhone(causeOf) }
+
+        override suspend fun refresh() {
+            look()
+            batteryChoices.keepOnly(exports.value.filter { it.isUnfinished }.mapTo(mutableSetOf()) { it.id })
+        }
 
         override suspend fun pause(exportId: String) {
             synchronized(this) { pauseLocked(exportId, PauseReason.User) }
+            batteryChoices.onPausedByUser(exportId)
             refresh()
         }
 
         override suspend fun resume(exportId: String) {
+            batteryChoices.onContinued(exportId, systemPauseCause.value[exportId])
+            queueAgain(exportId)
+        }
+
+        private suspend fun queueAgain(exportId: String) {
             withEngine(exportId)
             withJobs {
                 if (jobs.getValue(exportId).status == ExportStatus.Paused) {
@@ -576,7 +602,7 @@ class TwoExportsTest {
             runCatching { withEngine(exportId) }.onFailure { systemPauseCause.update { it + (exportId to SystemPauseCause.NoVoice) } }.getOrThrow()
             refresh()
             val export = exports.value.first { it.id == exportId }
-            if (export.status == ExportStatus.Paused && export.pausedBy != PauseReason.User) resume(exportId)
+            if (export.status == ExportStatus.Paused && export.pausedBy != PauseReason.User) queueAgain(exportId)
         }
 
         override suspend fun pauseAllForSystem(cause: SystemPauseCause) {

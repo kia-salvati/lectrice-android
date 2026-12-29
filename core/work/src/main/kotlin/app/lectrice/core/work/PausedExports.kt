@@ -21,7 +21,8 @@ internal enum class Chance { AppInFront, Voice, PhoneIsCalm }
  */
 internal class PausedExports(
     private val exports: ExportRepository,
-    private val isPhoneCalm: () -> Boolean,
+    /** Neither heat nor battery holds it up now. */
+    private val mayRun: (exportId: String) -> Boolean,
     /** Starts it if need be. Without the service nobody looks after heat and battery while an export is made. */
     private val isServiceThere: () -> Boolean,
     /** Its voice model is installed. */
@@ -42,7 +43,7 @@ internal class PausedExports(
         val silent = mutableSetOf<String>()
         for (export in all.sortedBy { it.id }) {
             val why = export.whyPaused(exports.systemPauseCause.value[export.id]) ?: continue
-            if (export.engineId in silent || !mayEnd(why, chance)) continue
+            if (export.engineId in silent || !mayEnd(export, why, chance)) continue
             // Without its model it is no try: it goes on when that is installed again.
             if (why == WhyPaused.NoVoice && (!hasModel(export) || isGivenUp(export))) continue
             if (!isServiceThere()) break
@@ -52,10 +53,10 @@ internal class PausedExports(
         }
     }
 
-    private fun mayEnd(why: WhyPaused, chance: Chance): Boolean = when (why) {
+    private fun mayEnd(export: AudioExport, why: WhyPaused, chance: Chance): Boolean = when (why) {
         WhyPaused.ByHand, WhyPaused.Unreadable, WhyPaused.StorageFull -> false
         WhyPaused.NoVoice -> chance != Chance.PhoneIsCalm
-        WhyPaused.Heat, WhyPaused.Battery -> chance != Chance.Voice && isPhoneCalm()
+        WhyPaused.Heat, WhyPaused.Battery -> chance != Chance.Voice && mayRun(export.id)
         WhyPaused.System -> chance == Chance.AppInFront
     }
 

@@ -46,14 +46,15 @@ class WorkCenter(
     private val engine: EngineHost,
     private val playback: PlaybackController,
     private val settings: SettingsStore,
-    /** Heat or battery reasons to pause exports now (file 10 §3.7), else null. */
+    /** Heat or battery reasons to pause exports now, heat first (file 10 §3.7), else null. */
     val systemPauseCause: () -> SystemPauseCause?,
     private val scope: CoroutineScope,
 ) {
     private var downloadJob: Job? = null
     @Volatile private var isAppInFront = false
-    private val pausedExports = PausedExports(exports, isPhoneCalm = { systemPauseCause() == null }, isServiceThere = ::startService, hasModel = { engine.installedModel(it.engineId) != null }, exports::goOn)
+    private val pausedExports = PausedExports(exports, mayRun = { pauseCauseOf(it) == null }, isServiceThere = ::startService, hasModel = { engine.installedModel(it.engineId) != null }, exports::goOn)
     private val importFailure = ImportFailureNotice(context)
+    internal val exportNotices = ExportNotices(context)
 
     init {
         prepare.onWork = {
@@ -163,6 +164,16 @@ class WorkCenter(
         prepare.tryAgain()
         if (prepare.needsVoice() && engine.state.value is VoiceState.Failed) engine.retry()
         if (prepare.hasWork()) startService()
+    }
+
+    /** [systemPauseCause] for this export: to save battery is no reason any more once its user has continued it all the same. Heat always is. */
+    fun pauseCauseOf(exportId: String): SystemPauseCause? =
+        systemPauseCause().takeIf { it != SystemPauseCause.Battery || !exports.mayUseBattery(exportId) }
+
+    /** [systemPauseCause] is another one. */
+    fun onPhoneChanged() {
+        exports.onPhoneChanged(::pauseCauseOf)
+        exportNotices.renew(exports.exports.value, exports.systemPauseCause.value)
     }
 
     /** The phone has cooled down, or has power again (file 10 §3.7). */

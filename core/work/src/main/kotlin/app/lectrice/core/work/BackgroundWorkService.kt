@@ -100,7 +100,7 @@ class BackgroundWorkService : Service() {
             val running = inTurn(exports)
             ranBefore = running.map { it.id }
             // What was told of it is over.
-            ranBefore.filter(exportsThisRun::add).forEach { notifications.cancel(it, RESULT_NOTIFICATION_ID) }
+            ranBefore.filter(exportsThisRun::add).forEach(center.exportNotices::withdraw)
             tellEnded(exports.filter { it.status == ExportStatus.Done || it.status == ExportStatus.Failed })
             if (center.isDownloading) downloadedThisRun = true
             if (center.prepare.hasWork()) {
@@ -110,13 +110,8 @@ class BackgroundWorkService : Service() {
             center.prepare.tick(System.currentTimeMillis(), voiceToPrepare(running))
             if (running.isNotEmpty()) {
                 holdEngine()
-                val cause = center.systemPauseCause()
-                if (cause != null) {
-                    Log.i(SCOPE, "exports paused for the system ($cause)")
-                    center.exports.pauseAllForSystem(cause)
-                } else {
-                    pickEngine(running.first())
-                }
+                val held = running.mapNotNull { export -> center.pauseCauseOf(export.id)?.let { export.id to it } }
+                if (held.isEmpty()) pickEngine(running.first()) else pauseForPhone(held, isEach = held.size == running.size)
             } else if (!center.prepare.hasWork()) {
                 releaseEngine()
             }
@@ -129,6 +124,13 @@ class BackgroundWorkService : Service() {
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         // With the number: a start that is on its way keeps the service. Android closes an app whose service ends before it.
         stopSelf(lastStartId)
+    }
+
+    /** [held]: what heat or battery holds up, with the cause. [isEach]: nothing else is to be made. */
+    private suspend fun pauseForPhone(held: List<Pair<String, SystemPauseCause>>, isEach: Boolean) {
+        val exports = host.workCenter.exports
+        Log.i(SCOPE, "exports paused for the system count=${held.size} (${held.first().second})")
+        if (isEach) exports.pauseAllForSystem(held.first().second) else held.forEach { (id, cause) -> exports.pauseForSystem(id, cause) }
     }
 
     /**
@@ -281,7 +283,7 @@ class BackgroundWorkService : Service() {
     private fun notifyResult() {
         val center = host.workCenter
         val installed = center.download.value?.takeIf { downloadedThisRun && it.state == ModelInstallState.Installed }?.spec
-        if (installed != null) notifyResult(null, getString(R.string.work_voice_ready), installed.info.title, isSilent = false)
+        if (installed != null) center.exportNotices.show(null, getString(R.string.work_voice_ready), installed.info.title, isSilent = false)
         tellEnded(center.exports.exports.value, isHeard = installed == null)
     }
 
@@ -290,25 +292,10 @@ class BackgroundWorkService : Service() {
         var isFirst = isHeard
         for (export in exports) {
             if (export.id !in exportsThisRun || export.id in toldThisRun) continue
-            val (title, text) = exportResult(resources, export, host.workCenter.exports.systemPauseCause.value[export.id]) ?: continue
+            if (!host.workCenter.exportNotices.tell(export, host.workCenter.exports.systemPauseCause.value[export.id], isSilent = !isFirst)) continue
             toldThisRun += export.id
-            notifyResult(export.id, title, text, isSilent = !isFirst)
             isFirst = false
         }
-    }
-
-    /** On the results channel. Each export has its own. */
-    private fun notifyResult(exportId: String?, title: String, text: String?, isSilent: Boolean) {
-        val notification = NotificationCompat.Builder(this, CHANNEL_RESULTS)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setAutoCancel(true)
-            .setSilent(isSilent)
-            .setContentIntent(PendingIntent.getActivity(this, 0, host.launchIntent(), PendingIntent.FLAG_IMMUTABLE))
-            .build()
-        notifications.notify(exportId, RESULT_NOTIFICATION_ID, notification)
     }
 
     private fun action(action: String, exportId: String?): PendingIntent {
@@ -321,7 +308,6 @@ class BackgroundWorkService : Service() {
         private const val POLL_MS = 1_000L
         private const val PERCENT = 100
         private const val NOTIFICATION_ID = 41
-        private const val RESULT_NOTIFICATION_ID = 42
         const val CHANNEL_WORK = "work"
         const val CHANNEL_RESULTS = "work-results"
         private const val ACTION_PAUSE_DOWNLOAD = "app.lectrice.work.PAUSE_DOWNLOAD"

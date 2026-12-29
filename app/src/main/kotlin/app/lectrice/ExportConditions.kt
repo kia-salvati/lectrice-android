@@ -10,8 +10,11 @@ internal fun Conditions.exportPauseCause(): SystemPauseCause? = when {
     else -> null
 }
 
-/** Cooler than an export's pause asks for, so that it doesn't start and stop at the edge. What was paused goes on after [CALM_MS] of it. */
-internal fun Conditions.isCalm(): Boolean = exportPauseCause() == null && thermalStatus <= THERMAL_MODERATE
+/** Cooler than an export's pause asks for, so that it doesn't start and stop at the edge. After [CALM_MS] of it those go on that may use the battery. */
+internal fun Conditions.isCool(): Boolean = thermalStatus <= THERMAL_MODERATE
+
+/** The same for all the others. */
+internal fun Conditions.isCalm(): Boolean = exportPauseCause() == null && isCool()
 
 internal const val CALM_MS = 120_000L
 private const val THERMAL_MODERATE = 2

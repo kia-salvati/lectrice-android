@@ -315,6 +315,10 @@ class ExportWorkTest {
 
         override suspend fun pauseForSystem(exportId: String, cause: SystemPauseCause) = pauseAllForSystem(cause)
 
+        override fun mayUseBattery(exportId: String) = false
+
+        override fun onPhoneChanged(causeOf: (exportId: String) -> SystemPauseCause?) = Unit
+
         override suspend fun goOn(exportId: String) {
             isLoaded?.await()
             wentOn++

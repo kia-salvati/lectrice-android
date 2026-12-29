@@ -524,7 +524,9 @@ private fun ProgressBody(page: ExportPage.Progress, actions: ExportActions) {
                 LectriceTextButton(stringResource(R.string.export_battery), { runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } })
             }
         }
-        ProgressKind.PausedHeat, ProgressKind.PausedBattery, ProgressKind.PausedNoVoice -> WithCancel(actions) { PrimaryButton(stringResource(R.string.export_continue_now), actions::resume) }
+        // It would be paused again at once.
+        ProgressKind.PausedHeat -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { LectriceTextButton(stringResource(R.string.export_cancel), actions::askCancel) }
+        ProgressKind.PausedBattery, ProgressKind.PausedNoVoice -> WithCancel(actions) { PrimaryButton(stringResource(R.string.export_continue_now), actions::resume) }
         ProgressKind.OutOfSpaceParts, ProgressKind.OutOfSpaceAssemble -> {
             val fits = (page.neededBytes ?: 0) <= (page.freeBytes ?: 0)
             PrimaryButton(stringResource(R.string.export_continue), actions::resume, enabled = fits)

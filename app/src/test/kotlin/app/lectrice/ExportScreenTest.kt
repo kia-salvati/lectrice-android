@@ -147,8 +147,9 @@ class ExportScreenTest {
             then { app.export = running.copy(page = progress.copy(kind = kind)) }
             assertEquals("$kind", lines.map { true }, lines.map(::isSeen))
             assertFalse("$kind", isSeen("Exporting"))
-            for (button in listOf("Continue", "Cancel export")) {
-                assertEquals("$kind: $button", 1, compose.onAllNodes(hasText(button, substring = true) and hasClickAction()).fetchSemanticsNodes().size)
+            // On a hot phone it would be paused again at once.
+            for ((button, isThere) in listOf("Continue" to (kind != ProgressKind.PausedHeat), "Cancel export" to true)) {
+                assertEquals("$kind: $button", if (isThere) 1 else 0, compose.onAllNodes(hasText(button, substring = true) and hasClickAction()).fetchSemanticsNodes().size)
             }
         }
     }

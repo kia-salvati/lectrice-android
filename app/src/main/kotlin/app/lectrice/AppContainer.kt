@@ -144,9 +144,10 @@ class AppContainer(context: Context, debug: Boolean) {
         val filter = android.content.IntentFilter(android.content.Intent.ACTION_POWER_CONNECTED)
         ContextCompat.registerReceiver(appContext, powerConnected, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         scope.launch(Dispatchers.Main) { conditions.conditions.collect(media3.readAhead::onConditions) }
-        scope.launch {
-            conditions.conditions.map(Conditions::isCalm).distinctUntilChanged().collectLatest { isCalm ->
-                if (!isCalm) return@collectLatest
+        scope.launch { conditions.conditions.map(Conditions::exportPauseCause).distinctUntilChanged().collect { work.onPhoneChanged() } }
+        for (isOver in listOf(Conditions::isCalm, Conditions::isCool)) scope.launch {
+            conditions.conditions.map(isOver).distinctUntilChanged().collectLatest { isOverNow ->
+                if (!isOverNow) return@collectLatest
                 delay(CALM_MS)
                 work.onPhoneCalm()
             }

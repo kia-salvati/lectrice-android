@@ -31,6 +31,8 @@ Uses the core 0.6.0.
 ### Changed
 - **Another voice model no longer stops the reading.** The sentence you hear ends in the old voice, and after a moment the next one comes in the new one. If the new model can't be loaded, Lectrice goes on with the one before and says so.
 - The book you listen to is the first one in the library, with moving bars. The card "Continue listening" is there as long as you haven't listened since the app was started.
+- **"Continue now" at an export that is paused to save battery holds.** The audiobook is made to its end, also with battery saver on or a low battery, until you pause it yourself. It was paused again at once. While the phone is hot the
+  button isn't there: the export goes on by itself when the phone has cooled down.
 - An export that is paused says why, on its page and in its notification. One that waits for another audiobook says that, too; it could say that it waits while you listen. Settings → Storage shows both.
 - The time that is left counts the pauses. While you listen from an audiobook file, it comes from the file.
 - The sleep timer goes on when you go over to another book. If it was set to the end of the chapter and the new book has no chapters, it goes off, and a message says so.
