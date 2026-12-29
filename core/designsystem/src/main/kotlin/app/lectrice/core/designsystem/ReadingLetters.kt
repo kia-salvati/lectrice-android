@@ -68,12 +68,20 @@ fun rememberReadingLetters(look: PageLook): ReadingLetters {
     }
 }
 
-/** Compose has nothing for the room between words, so each space gets a span with this one instead of [TextStyle.letterSpacing]. */
+/**
+ * Compose has nothing for the room between words, so each space gets a span with this one instead of [TextStyle.letterSpacing]. The time that Android
+ * needs grows much faster than their number: a paragraph of more than [MOST_SPACED] keeps its usual room between words, or the app would stand still.
+ */
 fun AnnotatedString.Builder.spaceWords(spacing: TextUnit?) {
     if (spacing == null) return
+    val text = toAnnotatedString().text
+    if (text.count { it == ' ' } > MOST_SPACED) return
     val style = SpanStyle(letterSpacing = spacing)
-    toAnnotatedString().text.forEachIndexed { at, letter -> if (letter == ' ') addStyle(style, at, at + 1) }
+    text.forEachIndexed { at, letter -> if (letter == ' ') addStyle(style, at, at + 1) }
 }
+
+/** Several pages of a book without a new paragraph. */
+private const val MOST_SPACED = 1_500
 
 /** Some words as the page of a book shows them, where there is no book. */
 @Composable

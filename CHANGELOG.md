@@ -63,6 +63,7 @@ Uses the core 0.6.0.
 - After the app was closed, Play on a book that was read to its end starts it again. It read only the last sentence.
 - A book with a few sentences left no longer counts as finished. And at its end a book stands at 100 percent, also when lines come after it that aren't read, such as code or a caption.
 - With TalkBack, a book in the library also offers "Export audiobook" among its actions.
+- With wide spacing, a paragraph of very many pages no longer stops the app. The room between its words stays as usual there.
 - The first screen, without any books, scrolls when the letters are large or the phone lies on its side. The round button covered some of its words, and a line could be cut off.
 - On a phone on its side and on a tablet, the lines ran over the whole width. They have a comfortable length now and stand in the middle.
 - Adding a large PDF goes on when you swipe the app away. A notification says so, without the file's name, and another one if the PDF couldn't be added.
