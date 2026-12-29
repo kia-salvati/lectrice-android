@@ -8,10 +8,11 @@ Since 29 December 2026 GitHub keeps the releases of this repo as they are: once 
 `v` can't be moved or deleted at all, also without a release. So the tag and "Publish" come last, and a fault that is found after that gets a new version number.
 
 ## Making a release, in this order
-1. **Finish and test the commit on `main`.** The version, `CHANGELOG.md`, `docs/releases/`, the README and the core's tag are in it (`scripts/check-release-pins.sh`).
+1. **Finish and test the commit on `main`.** The version, `CHANGELOG.md`, `docs/releases/`, the README and the core's commit (`rev`, before its tag is made) are in it
+   (`scripts/check-release-pins.sh`).
 2. **Build it without a tag:** start the workflow by hand on `main`. It checks the same as with a tag, but for the tag's name. If it fails, correct it on `main` and start again; no version number is lost.
 3. **Sign the APK** that this run built, as below, and try the signed file on a phone, installed over the published version.
-4. **Tag that same commit** (`git tag vX.Y.Z <commit>`, `git push origin vX.Y.Z`), and only that one. The workflow runs once more for the tag; its APK isn't
+4. **When the core has its version tag, tag that same commit** (`git tag vX.Y.Z <commit>`, `git push origin vX.Y.Z`), and only that one. The workflow runs once more for the tag; its APK isn't
    needed, and a failure there means nothing for the one that is signed already.
 5. **Make the release as a draft** from that tag, with every file at once: `gh release create vX.Y.Z --draft --verify-tag --prerelease --title … --notes-file docs/releases/vX.Y.Z.md Lectrice-X.Y.Z.apk SHA256SUMS`.
    A draft can still be changed.
@@ -19,7 +20,7 @@ Since 29 December 2026 GitHub keeps the releases of this repo as they are: once 
 7. **Publish** (`gh release edit vX.Y.Z --draft=false`). From here on it stays as it is.
 
 ## What the workflow does
-1. Checks that the app's version, the core's tag in `rust/lectrice-ffi/Cargo.toml`, the commit in `Cargo.lock` and (on a tag) the tag agree, and fetches the core at that commit for its
+1. Checks that the app's version, the core's tag or commit in `rust/lectrice-ffi/Cargo.toml`, the commit in `Cargo.lock` and (on a tag) the tag agree, and fetches the core at that commit for its
    shared test cases (`scripts/check-release-pins.sh`).
 2. Installs the JDK, the Android SDK parts, Rust and `cargo-ndk` at fixed versions (`scripts/setup-android-builder.sh`).
 3. Tests the bridge to the core (`fmt`, `clippy`, tests, also those that read a PDF in a worker process) and the app (`testDebugUnitTest`), and runs lint.
