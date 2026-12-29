@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Signs the APK that GitHub built, on the computer that has the key. Before: the run belongs to this repo's own workflow and was green, it
-# built the commit that is checked out here, the download is what GitHub stored, and the APK is unsigned, aligned and of the right version.
+# built the commit that is checked out here, the download is what GitHub stored, the APK is unsigned, aligned and of the right version, and it
+# holds the same as one built here: a bad tool on GitHub's machine would show in nothing else.
 # After: the certificate is Lectrice's, nothing but the signature is new, and the checks of a release APK pass.
-# Usage: scripts/sign-release.sh <run id> <new folder for the result> [<unsigned APK built here from the same commit, to compare>]
+# Usage: scripts/sign-release.sh <run id> <new folder for the result> <unsigned APK built here from the same commit>
 # The key is read from keystore.properties, as Gradle does; LECTRICE_KEYSTORE_PROPERTIES names another file.
 # With LECTRICE_CERTIFICATE_SHA256 another certificate is expected (to try the script with a key made for that).
 # Needs gh (logged in), curl, node, unzip and the Android SDK.
@@ -16,15 +17,16 @@ CERTIFICATE_SHA256="${LECTRICE_CERTIFICATE_SHA256:-aef9c7f05e9da1e26e84f107ad267
 PAGE_KB=16
 DOWNLOAD_TRIES=5
 
-[ "$#" -ge 2 ] || { echo "usage: $0 <run id> <new folder> [<unsigned APK built here>]" >&2; exit 2; }
+[ "$#" = 3 ] || { echo "usage: $0 <run id> <new folder> <unsigned APK built here>" >&2; exit 2; }
 run="$1"
 out="$(realpath -m "$2")"
-local_apk="${3:+$(realpath "$3")}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 keystore_properties="$(realpath "${LECTRICE_KEYSTORE_PROPERTIES:-$root/keystore.properties}")"
 wrong() { echo "NOT SIGNED: $1" >&2; exit 1; }
 [[ "$run" =~ ^[0-9]+$ ]] || wrong "$run is no run id"
 [ ! -e "$out" ] || wrong "$out is there already"
+[ -f "$3" ] || wrong "there is no APK built here: $3"
+local_apk="$(realpath "$3")"
 cd "$root"
 
 work="$(mktemp -d)"
@@ -72,7 +74,7 @@ badging="$("$build_tools/aapt2" dump badging "$apk")"
 grep -Fq "package: name='$PACKAGE' versionCode='$version_code' versionName='$version'" <<<"$badging" || wrong "the APK is $(head -n 1 <<<"$badging")"
 ! grep -q '^application-debuggable' <<<"$badging" || wrong "the APK is a debug build"
 "$build_tools/zipalign" -c -P "$PAGE_KB" 4 "$apk" >/dev/null || wrong "the APK isn't aligned for $PAGE_KB KB pages"
-[ -z "$local_apk" ] || scripts/compare-apks.sh "$local_apk" "$apk" || wrong "the APK built here is different"
+scripts/compare-apks.sh "$local_apk" "$apk" || wrong "the APK built here is different"
 
 # 4. The signature, of the same kind (v2) as every version so far has it. The passwords go to apksigner alone, and not on its command line.
 property() { sed -n "s/^$1=//p" "$keystore_properties"; }
