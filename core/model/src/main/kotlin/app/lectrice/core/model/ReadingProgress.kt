@@ -1,5 +1,7 @@
 package app.lectrice.core.model
 
+import kotlin.math.ceil
+
 /** What decides how long a text takes to hear. [file]: it is heard from an audiobook, which says it itself, whatever the [pauses]. */
 data class ListeningPace(val speed: PlaybackSpeed = PlaybackSpeed.DEFAULT, val pauses: PauseStyle = PauseStyle.DEFAULT, val file: FileTimes? = null)
 
@@ -58,10 +60,21 @@ data class ReadingParts(
 
 /** Where the reader is in a book. [left]: from the start of the sentence at the place, or the whole book for a new one; within 1 % of the book. */
 data class ReadingProgress(
-    /** Nothing of the text comes after the place. */
+    /** Nothing more is read after the place, with settings of "read aloud" that lead there. They needn't be those of now: see [isNearAnEnd]. */
     val isFinished: Boolean,
     val left: ReadingParts,
 ) {
+    /**
+     * So near that only the order of what is read tells whether the book is finished here with the settings of now. The core counts a book in
+     * [COUNTED_PARTS] parts, and within one of them [left] is only close.
+     */
+    fun isNearAnEnd(readAloud: ReadAloud, sentenceCount: Int): Boolean =
+        isFinished || left.read(readAloud).run { sentenceBreaks + paragraphBreaks + titleBreaks } <= ceil(sentenceCount / COUNTED_PARTS)
+
     /** How long it takes to hear what is left, as [settings] have it read. For the book that is open, [PlaybackOrder.secondsLeft] tells the same. */
     fun secondsLeft(settings: AppSettings): Double = left.read(settings.readAloud).seconds(settings.pace)
+
+    private companion object {
+        const val COUNTED_PARTS = 200.0
+    }
 }

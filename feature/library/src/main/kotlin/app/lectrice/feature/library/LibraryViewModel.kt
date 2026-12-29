@@ -96,6 +96,8 @@ class LibraryViewModel(
     private var text: BookText? = null
     /** What [text] was last asked for, whether it came or not. It isn't asked for again before something is different. */
     private var textAsked: TextWish? = null
+    /** Of the books without a [text] that may be finished: the last sentence that is read. Null: it can't be known, or there is none. */
+    private val lastRead = mutableMapOf<EndWish, Int?>()
     private val seen = MutableStateFlow(emptySet<String>())
     /** Goes up whenever the list is made anew. */
     private val published = MutableStateFlow(0)
@@ -248,8 +250,13 @@ class LibraryViewModel(
         val wish = onTop?.let { TextWish(it, settings.settings.value.readAloud) }
         if (wish != null && wish != textAsked && text?.let { it.isOf(wish.book) && it.readAloud == wish.readAloud } != true) return wish
         if (!playing.hasTimeToSpare) return null
-        return summaries.firstOrNull { it.id in seen.value && uncounted.isWanted(it) }?.let { CountWish(it.id) }
+        val rows = summaries.filter { it.id in seen.value }
+        return rows.firstOrNull(uncounted::isWanted)?.let { CountWish(it.id) } ?: rows.filter { it != onTop && it.mayBeFinished() }.map(::endWish).firstOrNull { it !in lastRead }
     }
+
+    private fun DocumentSummary.mayBeFinished(): Boolean = lastSentenceId != null && reading?.isNearAnEnd(settings.settings.value.readAloud, sentenceCount) == true
+
+    private fun endWish(book: DocumentSummary) = EndWish(book.id, book.sentenceCount, settings.settings.value.readAloud)
 
     /** The voice needs the phone for itself, or will in a moment. */
     private val PlaybackState.isPreparing: Boolean get() = onItsWay != null || (isListenedTo && status != PlaybackStatus.Playing)
@@ -258,6 +265,10 @@ class LibraryViewModel(
         is TextWish -> readText(this)
         is CountWish -> {
             overview(documentId)
+            publishList()
+        }
+        is EndWish -> {
+            lastRead[this] = suspendRunCatching { library.playbackOrder(documentId, readAloud).lastOrNull() }.getOrNull()
             publishList()
         }
     }
@@ -291,7 +302,7 @@ class LibraryViewModel(
     private fun card(book: DocumentSummary): ContinueCard {
         val pace = settings.settings.value.pace
         val text = text?.takeIf { it.isOf(book) }
-        val progress = BookProgress.of(book, text?.order)
+        val progress = BookProgress.of(book, text?.order?.lastSentenceId)
         val isFinished = progress == BookProgress.Finished
         // A finished book shows where it ended (its saved place can be past the last sentence that is read).
         val sentence = text?.order?.run { if (isFinished) lastSentenceId else startingSentenceId(book.lastSentenceId) }
@@ -313,7 +324,7 @@ class LibraryViewModel(
         )
     }
 
-    private fun row(book: DocumentSummary): RecentRow = row(book, BookProgress.of(book), book.reading?.secondsLeft(settings.settings.value))
+    private fun row(book: DocumentSummary): RecentRow = row(book, BookProgress.of(book, lastRead[endWish(book)]), book.reading?.secondsLeft(settings.settings.value))
 
     /** By the player's sentence. The saved place follows it, and what the core said of that one counts only while it is the same. */
     private fun heardRow(book: DocumentSummary, playing: PlaybackState): RecentRow {
@@ -581,6 +592,9 @@ class LibraryViewModel(
     private data class TextWish(val book: DocumentSummary, val readAloud: ReadAloud) : Wish
 
     private data class CountWish(val documentId: String) : Wish
+
+    /** With the number of its sentences: another text ends elsewhere. */
+    private data class EndWish(val documentId: String, val sentenceCount: Int, val readAloud: ReadAloud) : Wish
 
     private companion object {
         const val PAGE_SIZE = 20

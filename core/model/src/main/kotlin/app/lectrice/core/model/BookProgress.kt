@@ -24,11 +24,15 @@ sealed interface BookProgress {
 
     companion object {
         /**
-         * By the saved place. A book that nobody has counted yet is finished at 100 percent. The [order], where it is known, goes by what is read
-         * aloud, too: with code read aloud a book can end in a listing.
+         * By the saved place. [lastRead]: the last sentence that is read aloud with the settings of now; where it is known it alone counts. The core
+         * goes by what the place tells of those settings: whoever finished a book without its footnotes has them before him once they are read aloud.
+         * A book that nobody has counted yet is finished at 100 percent.
          */
-        fun of(book: DocumentSummary, order: PlaybackOrder? = null): BookProgress =
-            at(book.lastSentenceId, book.sentenceCount, isFinished = if (order?.isFinishedAt(book.lastSentenceId) == true) true else book.reading?.isFinished)
+        fun of(book: DocumentSummary, lastRead: Int? = null): BookProgress =
+            at(book.lastSentenceId, book.sentenceCount, isFinished = if (lastRead != null) isFinishedAt(book.lastSentenceId, lastRead) else book.reading?.isFinished)
+
+        /** The place is the last sentence that is read, or behind it (a caption, a listing or a note that isn't read any more). */
+        internal fun isFinishedAt(place: Int?, lastRead: Int): Boolean = place != null && place >= lastRead
 
         /**
          * Of the heard book: where the player is, which the saved place follows. [isLast]: nothing that is read comes after its sentence. While

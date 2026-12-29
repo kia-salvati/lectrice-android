@@ -24,21 +24,13 @@ class BookProgressTest {
         assertEquals(BookProgress.Finished, BookProgress.of(book(999)))
     }
 
-    /** Two sentences and the listing at the end, of which only "Code example." is read as long as code isn't. */
     @Test
-    fun `where the text is at hand, what is read aloud counts, too`() {
-        val texts = List(4) { Sentence(it, "Words.", 1) }
-        val text = Document(
-            "d", "Harbour Notes", 1, 1, emptyList(), emptyList(), lastSentenceId = null,
-            blocks = listOf(Block(0, BlockKind.Paragraph, null, 1, true, null, texts.take(2), null), Block(1, BlockKind.Code, null, 1, false, null, listOf(texts[2]), cue = texts[3])),
-        )
-        val codeIsRead = PlaybackOrder(listOf(0, 1, 2), text)
-        val afterTheListing = book(2, isFinished = false).copy(sentenceCount = 4)
-        assertEquals(BookProgress.Started(75), BookProgress.of(afterTheListing))
-        assertEquals(BookProgress.Finished, BookProgress.of(afterTheListing, codeIsRead))
-        assertEquals(BookProgress.Started(50), BookProgress.of(afterTheListing.copy(lastSentenceId = 1), codeIsRead))
-        assertEquals("the core knows it, too", BookProgress.Finished, BookProgress.of(afterTheListing.copy(lastSentenceId = 1, reading = ReadingProgress(true, ReadingParts())), codeIsRead))
-        assertEquals(BookProgress.New, BookProgress.of(afterTheListing.copy(lastSentenceId = null), codeIsRead))
+    fun `where it is known what is read last, that alone counts`() {
+        fun at(place: Int?, isFinished: Boolean) = BookProgress.of(book(place, isFinished), lastRead = 989)
+        assertEquals("the notes are still to come, which others don't hear", BookProgress.Started(97), at(969, isFinished = true))
+        assertEquals("in notes that aren't read any more", BookProgress.Finished, at(990, isFinished = false))
+        assertEquals(BookProgress.Finished, at(989, isFinished = true))
+        assertEquals(BookProgress.New, at(null, isFinished = false))
     }
 
     @Test

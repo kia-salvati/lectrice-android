@@ -127,7 +127,7 @@ pub struct ReadingPartsRecord {
 /// Where the reader is in a book. `left` counts from the start of the sentence at the place, or the whole book for a new one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct ReadingProgressRecord {
-    /// Nothing of the text comes after the place.
+    /// Nothing more is read after the place, with settings of "read aloud" that lead there.
     pub is_finished: bool,
     pub left: ReadingPartsRecord,
 }

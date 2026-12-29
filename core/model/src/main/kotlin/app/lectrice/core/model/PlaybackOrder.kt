@@ -57,8 +57,8 @@ class PlaybackOrder(val sentenceIds: List<Int>, document: Document) {
         return listOfNotNull(nextById, fromBlock).minOrNull()
     }
 
-    /** The saved sentence (resolved), else the first playable one; null if nothing is playable. */
-    fun startingSentenceId(lastSentenceId: Int?): Int? = lastSentenceId?.let(::resolvePlayable) ?: sentenceIds.firstOrNull()
+    /** The saved sentence (resolved), or the last one if nothing that is read comes after it. The first one of a new book; null if nothing is playable. */
+    fun startingSentenceId(place: Int?): Int? = if (place == null) sentenceIds.firstOrNull() else resolvePlayable(place) ?: lastSentenceId
 
     /** The playable sentence [offset] steps away, or null past either end. */
     fun stepFrom(sentenceId: Int, offset: Int): Int? {
@@ -71,11 +71,8 @@ class PlaybackOrder(val sentenceIds: List<Int>, document: Document) {
 
     val lastSentenceId: Int? get() = sentenceIds.lastOrNull()
 
-    /** The saved place is the last sentence read aloud, or past it (a caption or code block that isn't read). */
-    fun isFinishedAt(savedSentenceId: Int?): Boolean {
-        val last = lastSentenceId ?: return false
-        return savedSentenceId != null && savedSentenceId >= last
-    }
+    /** See [BookProgress]. */
+    fun isFinishedAt(place: Int?): Boolean = lastSentenceId?.let { BookProgress.isFinishedAt(place, it) } ?: false
 
     /** Listening seconds from the start of [fromSentenceId] to the start of [toSentenceId] (null = the end of the book); 0 when that isn't after it. */
     fun secondsBetween(fromSentenceId: Int, toSentenceId: Int?, pace: ListeningPace): Double =

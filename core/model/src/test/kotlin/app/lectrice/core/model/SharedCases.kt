@@ -15,7 +15,7 @@ internal fun cases(file: Map<String, Any?>, name: String = "cases") = file.getVa
 internal fun Any?.int(): Int = (this as Double).toInt()
 
 /** The JVM tests have no JSON parser of their own (`org.json` is only a stub there); the case files need no more than this. */
-private class JsonReader(private val text: String) {
+internal class JsonReader(private val text: String) {
     private var at = 0
 
     fun value(): Any? = when (peek()) {

@@ -402,7 +402,7 @@ class Media3PlaybackController(
         val here = here() ?: return null
         val isSame = now.sentence(here.sentenceId) == order?.sentence(here.sentenceId)
         val sentenceId = if (isSame) here.sentenceId else text.lastSentenceId ?: here.sentenceId
-        return (now.resolvePlayable(sentenceId) ?: now.lastSentenceId)?.let { here.copy(sentenceId = it) }
+        return here.copy(sentenceId = sentenceId)
     }
 
     private fun here(): BookPlace? = mutable.value.currentSentenceId?.let { BookPlace(it, memory.heardAtMs) }
@@ -449,7 +449,9 @@ class Media3PlaybackController(
         val pressed = next?.sentenceId?.let(loaded.order::resolvePlayable)
         val start = pressed ?: own
         // At its last sentence a book from the library was read to its end, as the library says, too. One that is heard can be paused in it.
-        val isReadToEnd = if (isAnotherBook) next?.isFinished ?: (place != null) else finished
+        val wasReadToEnd = if (isAnotherBook) next?.isFinished ?: (place != null) else finished
+        // In notes that aren't read any more. Who is listening there hears the last sentence before them once more, and not the book from its start.
+        val isBehindEnd = !plays && place != null && loaded.order.lastSentenceId.let { it != null && place.sentenceId > it }
 
         document = opened
         order = loaded.order
@@ -477,9 +479,9 @@ class Media3PlaybackController(
         params.readAloud = loaded.readAloud
         params.pauses = settings.settings.value.pauses
         player.playbackParameters = PlaybackParameters(playerRate(speed))
+        finished = pressed == null && (isBehindEnd || (wasReadToEnd && loaded.order.isFinishedAt(place?.sentenceId)))
         if (!readsOn) {
             params.voiceId = usableVoice(loaded.voices)
-            finished = isReadToEnd && pressed == null && start != null && start == loaded.order.lastSentenceId
             startingUp = plays
         }
         val before = if (readsOn) mutable.value else PlaybackState(sleep = mutable.value.sleep)
@@ -890,7 +892,9 @@ class Media3PlaybackController(
     private fun keepPlayingAt(sentenceId: Int) {
         val built = order ?: return
         val position = built.positionOf(sentenceId) ?: return
-        val isInPlayer = player.playbackState != Player.STATE_IDLE && sentenceIdOf(player.currentMediaItem) == sentenceId
+        // Behind its last item the player stays where it is, whatever is added there.
+        val goesOnAfterEnd = player.playbackState == Player.STATE_ENDED && !finished
+        val isInPlayer = player.playbackState != Player.STATE_IDLE && !goesOnAfterEnd && sentenceIdOf(player.currentMediaItem) == sentenceId
         if (!isInPlayer) return restartAt(sentenceId)
         val index = player.currentMediaItemIndex
         val oldEnd = player.mediaItemCount

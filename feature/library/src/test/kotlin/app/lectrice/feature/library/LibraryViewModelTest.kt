@@ -608,6 +608,43 @@ class LibraryViewModelTest {
         assertEquals("for the row, and for the text", listOf("book-30", "book-30") to 1, library.overviews to library.opened)
     }
 
+    /** The core only knows which settings lead to a place, not those of now. */
+    @Test
+    fun `a row near the end of its book goes by the last sentence that is read now`() = runTest(dispatcher) {
+        library.lastSentenceId = 3
+        library.others = listOf(
+            invented("notes-to-come").copy(lastSentenceId = 89, reading = reading(9, isFinished = true, footnotes = 60)),
+            invented("in-old-notes").copy(lastSentenceId = 95, reading = reading(0, footnotes = 20)),
+            invented("begun").copy(lastSentenceId = 33, reading = reading(HOUR, paragraphBreaks = 60)),
+            invented("unknown").copy(lastSentenceId = 89, reading = reading(9, isFinished = true)),
+        )
+        library.lastRead = mapOf("notes-to-come" to { if (it.footnotes) 99 else 89 }, "in-old-notes" to { if (it.footnotes) 99 else 89 })
+        val model = viewModel()
+        model.rowsSeen(library.others.map { it.id }.toSet())
+        advanceUntilIdle()
+        assertEquals("without footnotes", listOf(BookProgress.Finished, BookProgress.Finished), listOf("notes-to-come", "in-old-notes").map { model.said(it).first })
+        assertEquals("the core's word stays", BookProgress.Finished, model.said("unknown").first)
+
+        settings.update { it.copy(readAloud = ReadAloud(footnotes = true)) }
+        advanceUntilIdle()
+        assertEquals(started(90) to "2 min left", model.said("notes-to-come"))
+        assertEquals(started(96), model.said("in-old-notes").first)
+        model.reload()
+        advanceUntilIdle()
+        assertEquals("each once for a setting, and none in the middle of its book", listOf("notes-to-come", "in-old-notes", "unknown").let { it + it }, library.ordersRead)
+    }
+
+    @Test
+    fun `the card's book isn't finished while notes are still to come, and Play goes on there`() = runTest(dispatcher) {
+        library.sentenceCount = 10
+        library.lastSentenceId = 7
+        library.reading = reading(MINUTE, isFinished = true)
+        library.document = tenSentences()
+        val card = viewModel().uiState.value.continueCard!!
+        assertEquals(started(80) to "3 min left", card.progress to card.timeLeft)
+        assertTrue(card.playLabel is CardPlayLabel.FromPage)
+    }
+
     /** As with code read aloud, and a listing at the end of the book. */
     @Test
     fun `the card's book is finished when nothing that is read comes after its place`() = runTest(dispatcher) {
@@ -1091,8 +1128,19 @@ private class FakeLibrary : LibraryRepository by unused() {
         opened++
         return document ?: throw LectriceError(ErrorName.DocumentNotFound)
     }
-    override suspend fun playbackOrder(documentId: String, readAloud: ReadAloud) =
-        document!!.blocks.filter { it.kind != BlockKind.Footnote || readAloud.footnotes }.flatMap { block -> block.sentences.map { it.id } }
+    /** The last sentence that is read of a book, by what is read aloud. */
+    var lastRead = emptyMap<String, (ReadAloud) -> Int>()
+
+    /** The books whose order was asked for without their text. */
+    val ordersRead = mutableListOf<String>()
+
+    override suspend fun playbackOrder(documentId: String, readAloud: ReadAloud): List<Int> {
+        if (documentId != BOOK) {
+            ordersRead += documentId
+            return listOf(0, (lastRead[documentId] ?: throw LectriceError(ErrorName.StorageFailed))(readAloud))
+        }
+        return document!!.blocks.filter { it.kind != BlockKind.Footnote || readAloud.footnotes }.flatMap { block -> block.sentences.map { it.id } }
+    }
     override suspend fun storageUsage() = StorageUsage(1, 20, 10, 0, 0, 0, 0, listOf(DocumentUsage(BOOK, 20, 10)))
     override suspend fun describe(source: PdfSource): PdfInfo {
         described += source
