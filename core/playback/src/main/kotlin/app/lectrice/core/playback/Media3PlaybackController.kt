@@ -776,8 +776,8 @@ class Media3PlaybackController(
 
     private fun useReadAloud(readAloud: ReadAloud) {
         val opened = document ?: return
-        // It came in with it already, or what is on its way comes with it ([load]).
-        if (readAloud == mutable.value.readAloud) return
+        // It came in with it already. What is on its way can have been read with another choice.
+        if (readAloud == mutable.value.readAloud && change == null) return
         // An audiobook reads what it was made with.
         if (fromFile() && settings.audioSource(opened.id) == AudioSource.Audiobook) return
         memory.onSoundChanged()

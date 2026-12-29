@@ -21,6 +21,7 @@ import org.junit.Test
 import org.robolectric.shadows.ShadowSystemClock
 import uniffi.lectrice_ffi.PauseStyleRecord
 import java.time.Duration
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The silence at the end of a clip, before the next sentence, and what is chosen anew while a book is read: other pauses, other words. The sentence
@@ -196,6 +197,26 @@ internal class NewSoundTest : PlayerTest() {
         settle()
         order.complete(Unit)
         settle()
+        assertEquals(ReadAloud(), state.readAloud)
+        assertHeardNext(Heard(10, HALF_MS, SENTENCE_MS + NATURAL_MS), Heard(11, 0, SENTENCE_MS + NATURAL_MS), Heard(13, 0, SENTENCE_MS + NATURAL_MS))
+    }
+
+    /** The new order is ready, and the core is just told to drop what it had planned. */
+    @Test
+    fun `switched back in the last moment it stays as it was, too`() {
+        library.footnotes["a"] = setOf(12)
+        hearSentence10()
+        val isSwitchedBack = AtomicBoolean()
+        speech.onCall = {
+            if (settings.settings.value.readAloud.footnotes && !isSwitchedBack.getAndSet(true)) {
+                readFootnotes(false)
+                // The player hears of the switch before the order comes in.
+                Thread.sleep(300)
+            }
+        }
+        readFootnotes(true)
+        until("the moment") { isSwitchedBack.get() }
+        repeat(4) { settle() }
         assertEquals(ReadAloud(), state.readAloud)
         assertHeardNext(Heard(10, HALF_MS, SENTENCE_MS + NATURAL_MS), Heard(11, 0, SENTENCE_MS + NATURAL_MS), Heard(13, 0, SENTENCE_MS + NATURAL_MS))
     }
